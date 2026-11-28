@@ -141,7 +141,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 
 | Done | Item | Reference | License |
 |---|---|---|---|
-| [ ] | Mayhem parity: NRF24 (`nrf_rx`), Sigfox (`ui_sigfrx`), Horus Binary (`horus_rx`), analog TV, AFSK RX | Mayhem; horusdemodlib | Mayhem GPL-3.0 ✔ · horusdemodlib LGPL-2.1 ✔ |
+| [x] | Horus Binary v1 / v2 (balloon telemetry) in Ham Radio → DIGITAL, positions to Ham Map | horusdemodlib (horus_l2.c, golay23.c, decoder.py) | LGPL-2.1 ✔ (LICENSE) |
+| [ ] | Mayhem parity: NRF24 (`nrf_rx`), Sigfox (`ui_sigfrx`), analog TV, AFSK RX | Mayhem | Mayhem GPL-3.0 ✔ |
 | [ ] | Pagers: GSC; more on-site pagers | spec / recordings | — |
 | [ ] | CubeSat telemetry: FUNcube BPSK 1200, GMSK 9600 beacons | gr-satellites | GPL-3.0 ✔ |
 | [ ] | GOES HRIT/LRIT/EMWIN, Meteor HRPT (dish + LNA; say so in UI) | goestools; SatDump | check |
@@ -1144,6 +1145,21 @@ for "or later" first.
   antenna switcher), a map with bearing lines. Hardware: a handheld on 146.565 MHz low power in a park, a phone with a
   compass, the HackRF / dongle with a small Yagi: turn slowly, the bearing should point at the handheld within one or
   two sectors; walk toward it and step the gain down as it saturates.
+- **Horus Binary** (`dsp/ham/horus.ts`; FORK edits in the worker (the decoder, its packets to the page) and main.ts
+  (the DIGITAL tile, packets with a position to Ham Map as DV stations "HORUS<id>"); `test/horus.test.ts`): layer 2
+  ported from horusdemodlib (LGPL-2.1): the "$$" unique word, Golay (23,12) parity per 12 payload bits, the algebraic
+  interleaver (b 337 / 389), the 16-bit DVB additive scrambler, CRC-16; the v1 / v2 layouts from decoder.py. Its
+  decoder never Golay-decodes the last, partial word: those bits are taken as sent (the code is systematic) and the CRC
+  decides. Modem written here: 4FSK at 100 baud, the tones as the strongest evenly spaced peaks of the last 4 s, fitted
+  to a line and smoothed (found on horusdemodlib's v2 sample: the raw peaks, smeared ±30 Hz at 270 Hz spacing,
+  decoded 1 packet of 8; the fit over 4 s decodes all 8), ten symbol phases, a collector for every unique word (a false
+  match in the preamble must not hide the real one: found while testing), the last 4 s replayed when the tones lock.
+  Tests: CRC check value, Golay, interleaver; v1 and v2 through the codec with 20 bit errors; the modem at 270 and
+  200 Hz spacing through noise; noise gives nothing; horusdemodlib's own samples (fixtures, LGPL-2.1): the v1 packet at
+  Eb/No 4.5 dB ending 1C9A9545 and all eight v2 packets including ...0102030405060708091DBB, as its CMake tests expect.
+  Not done: Horus v3 (ASN.1) and the payload-ID → callsign list (fetched from GitHub by horusdemodlib: a network
+  request), RTTY telemetry. Hardware: a Horus balloon launch (they are announced on the UKHAS / Project Horus lists),
+  usually 434.200-434.660 MHz USB; compare with horus-gui and the SondeHub-Amateur map.
 - **Feld Hell** (`dsp/ham/hell.ts`; FORK edits in the worker (the strip to SSTV's picture panel, PSK31's
   centre buttons) and main.ts (the DIGITAL tile, the panel without SSTV's or WEFAX's buttons, the caption);
   `test/hell.test.ts`): written from the mode's definition: one keyed tone, 245 pixels a second, 14 to a column. The

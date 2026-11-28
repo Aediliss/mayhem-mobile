@@ -90,6 +90,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "HF DSC and CCIR 493-4 selcall written from ITU-R M.493 (HF tones and rate), on the marine DSC decoder"],
   [false, "Q65 after WSJT-X (GPL-3.0-or-later): the QRA codec by Nico Palermo IV3NWV (q65.c, qracodes.c, the (65,15) GF(64) code tables), the frame and periods by Joe Taylor K1JT; test recording: WSJT-X's samples"],
   [false, "Rogue-cell heuristics after the ideas published by SeaGlass (Ney et al., University of Washington, PETS 2017) and EFF's Crocodile Hunter (no code used)"],
+  [false, "Horus Binary after horusdemodlib (LGPL-2.1: layer 2 by David Rowe: Golay (23,12), the interleaver and scrambler, CRC-16; packet layouts; Project Horus: Mark Jessop and contributors); test recordings: horusdemodlib's samples"],
   [false, "QPSK31 after fldigi (GPL-3.0: the K=5 code's polynomials and the phase mapping); PSK63 / PSK125 as PSK31 faster"],
   [false, "MSK144 after WSJT-X (GPL-3.0: frame and sync word, LDPC(128,90) tables, CRC-13, the short-ping decoder); MSK144 by Steven Franke K9AN and Joe Taylor K1JT; test recordings: WSJT-X's samples"],
   [false, "NAVTEX written from ITU-R M.625-4 (SITOR mode B: the 7-unit code, time diversity, phasing) and M.540-2 (the NAVTEX format)"],

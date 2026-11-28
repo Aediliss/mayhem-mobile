@@ -86,6 +86,7 @@ import { IfkDecoder } from './dsp/ham/ifk.js';   // FORK: DominoEX / Thor
 import { HfPacketDecoder } from './dsp/ham/hfpacket.js';   // FORK: HF packet
 import { AleDecoder } from './dsp/ham/ale.js';   // FORK: 2G ALE
 import { SelcallDecoder } from './dsp/ham/selcall.js';   // FORK: HF DSC / selcall
+import { HorusDecoder } from './dsp/ham/horus.js';   // FORK: Horus Binary
 import { Js8Decoder, type Js8Decode } from './dsp/js8/decoder.js';
 import { loadJsc } from './dsp/js8/varicode.js';
 import { DmrDecoder } from './dsp/ham/dmr.js';
@@ -297,6 +298,10 @@ hfpacket.onText = (t, meta) => { if (digiMode === 'packet') post({ type: 'digi',
 hfpacket.onFrame = bytes => post({ type: 'ax25', bytes });
 // FORK: 2G ALE and HF DSC / CCIR 493 selcall: their calls into DIGITAL's text
 const ale = new AleDecoder(), selcall = new SelcallDecoder();
+// FORK: Horus Binary (balloon telemetry): text into DIGITAL, each packet to the page (Ham Map)
+const horus = new HorusDecoder();
+horus.onText = (t, meta) => { if (digiMode === 'horus') post({ type: 'digi', from: 'HORUS', text: t, meta }); };
+horus.onPacket = h => post({ type: 'horus', h });
 for (const d of [ale, selcall]) d.onText = (t, meta) => { if (digiMode === d.name.toLowerCase()) post({ type: 'digi', from: d.name, text: t, meta }); };
 const hell = new HellDecoder();   // FORK: Feld Hell: its strip goes to the SSTV picture panel
 hell.onImage = img => post({ type: 'sstv', ...img }, [img.rows.buffer]);
@@ -387,7 +392,7 @@ function setDigital(mode: string, opts: Record<string, unknown>): void {
   if (typeof opts.q65Sub === 'number') q65.sub = opts.q65Sub;
   if (typeof opts.ifkSpeed === 'number') for (const d of ifk) d.setSpeed(opts.ifkSpeed);   // FORK: DominoEX / Thor
   if (typeof opts.rttyBaud === 'number') rtty.configure(opts.rttyMark as number ?? 2125, opts.rttyShift as number ?? 170, opts.rttyBaud, !!opts.rttyRev);
-  const wanted = mode === 'off' ? [] : mode === 'auto' ? digiAll : mode === 'ft8' ? [ft8] : mode === 'wspr' ? [wspr] : mode === 'fst4w' ? [fst4w] : mode === 'fst4' ? [fst4] : mode === 'jt65' ? [jt65] : mode === 'jt9' ? [jt9] : mode === 'q65' ? [q65] /* FORK: Q65 */ : mode === 'hell' ? [hell] : mode === 'olivia' ? [olivia] : mode === 'contestia' ? [contestia] : textMore.some(d => d.name.toLowerCase() === mode) ? textMore.filter(d => d.name.toLowerCase() === mode) : mode === 'wefax' ? [wefax] : mode === 'msk144' ? [msk144] : mode === 'packet' ? [hfpacket] : mode === 'ale' ? [ale] : mode === 'selcall' ? [selcall] /* FORK: WSPR, FST4W, WEFAX, MSK144, HF packet, ALE, selcall */ : mode === 'sstv' ? [sstv] : digiAll.filter(d => d.name.toLowerCase() === mode);
+  const wanted = mode === 'off' ? [] : mode === 'auto' ? digiAll : mode === 'ft8' ? [ft8] : mode === 'wspr' ? [wspr] : mode === 'fst4w' ? [fst4w] : mode === 'fst4' ? [fst4] : mode === 'jt65' ? [jt65] : mode === 'jt9' ? [jt9] : mode === 'q65' ? [q65] /* FORK: Q65 */ : mode === 'hell' ? [hell] : mode === 'olivia' ? [olivia] : mode === 'contestia' ? [contestia] : textMore.some(d => d.name.toLowerCase() === mode) ? textMore.filter(d => d.name.toLowerCase() === mode) : mode === 'wefax' ? [wefax] : mode === 'msk144' ? [msk144] : mode === 'packet' ? [hfpacket] : mode === 'ale' ? [ale] : mode === 'selcall' ? [selcall] : mode === 'horus' ? [horus] /* FORK: WSPR, FST4W, WEFAX, MSK144, HF packet, ALE, selcall, Horus */ : mode === 'sstv' ? [sstv] : digiAll.filter(d => d.name.toLowerCase() === mode);
   for (const d of wanted) if (!ham.digital.includes(d)) d.reset();
   ham.digital = wanted;
 }
