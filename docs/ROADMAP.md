@@ -134,8 +134,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | ★ | GPS L1 C/A monitor: acquisition (PRN, Doppler, C/N0), jamming + spoofing flags; fix = stretch (not done) | IS-GPS-200; GNSS-SDR | spec · GNSS-SDR GPL-3.0 ✔ |
 | [x] | ★ | Rogue cell heuristics on the LTE decoder (identity/metadata only) | 3GPP TS 36.331; SeaGlass/Crocodile Hunter papers | spec · ideas from the SeaGlass and Crocodile Hunter papers, no code used ✔ |
 | [x] | | RF baseline per site + new-emitter alerts, JSON + printable HTML report | own | — |
-| [ ] | | PowerG presence + supervision timing only (encrypted) | own measurements | — |
-| [ ] | | Fox hunt / DF: RSSI vs compass bearing plot | Mayhem fox hunt / signal hunter | GPL-3.0 ✔ |
+| [ ] | | PowerG presence + supervision timing only (encrypted) — **blocked**: no public air interface and no recording to build or check against; needs our own measurements of a PowerG panel and sensors | own measurements | — |
+| [x] | | Fox hunt / DF: RSSI vs compass bearing plot | own design (no Mayhem code used) | — |
 
 ## Phase 9 — Everything else
 
@@ -1128,6 +1128,22 @@ for "or later" first.
   are only caught when they fall in one; no absolute power calibration. Hardware: LEARN for 3-4 passes in a room, then
   WATCH and key a handheld or press a key fob on one of the preset frequencies: a NEW EMITTER at its frequency; SAVE,
   reload the page, LOAD: the baseline is back; REPORT opens and prints.
+- **Fox Hunt** (`dsp/foxhunt.ts`, `src/foxhunt.ts`; FORK edits in the worker (the processor, the channel from the app
+  message), main.ts (the Fox Hunt app: frequency and presets, width, gain, COMPASS / MANUAL heading, PEAK / NULL, the
+  level, the polar plot, CLEAR), radio.ts (APP_NEEDS); `test/foxhunt.test.ts`): our own design. The radio sits 250 kHz
+  above the fox (off the DC spike); 1024-point spectra about 40 times a tick give the channel's level (dBFS: a full-scale
+  tone reads 0) and its SNR over the span's median, and each 100 ms keeps its strongest moment (a fox keyed on and off
+  reads at its on level). The page bins levels by heading in 36 sectors of 10° (the strongest per sector, 2 minutes);
+  the bearing is the circular mean of sectors within 3 dB of the best (PEAK: a beam, or the radio held against the
+  chest; NULL: the weakest, for a loop). Heading from deviceorientationabsolute (Android) or webkitCompassHeading
+  (iOS, permission asked on the tap), or a slider. Found while testing: the level read 1.8 dB high (the Hann window's
+  Σw² is 3N/8, not N/4). Tests: a carrier in the channel reads (SNR > 25 dB), one 100 kHz away does not, 20 dB less
+  reads 20 dB less, the level is the tone's own power; an on/off fox reads as a steady one; a lobe toward 70° found
+  within 8°, a null toward 250° in NULL mode, too few or aged-out sectors give nothing; compass headings. Browser: the
+  app, MANUAL heading, presets, no console errors. Not done: time-difference or Doppler DF (needs two receivers or an
+  antenna switcher), a map with bearing lines. Hardware: a handheld on 146.565 MHz low power in a park, a phone with a
+  compass, the HackRF / dongle with a small Yagi: turn slowly, the bearing should point at the handheld within one or
+  two sectors; walk toward it and step the gain down as it saturates.
 - **Feld Hell** (`dsp/ham/hell.ts`; FORK edits in the worker (the strip to SSTV's picture panel, PSK31's
   centre buttons) and main.ts (the DIGITAL tile, the panel without SSTV's or WEFAX's buttons, the caption);
   `test/hell.test.ts`): written from the mode's definition: one keyed tone, 245 pixels a second, 14 to a column. The
