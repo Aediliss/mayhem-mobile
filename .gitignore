@@ -28,3 +28,4 @@ web/test/
 !web/test/fixtures/**
 app/src/test/
 web/replay_tmp/
+web/precache.json
