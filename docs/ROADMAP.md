@@ -143,7 +143,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 |---|---|---|---|
 | [x] | Horus Binary v1 / v2 (balloon telemetry) in Ham Radio → DIGITAL, positions to Ham Map | horusdemodlib (horus_l2.c, golay23.c, decoder.py) | LGPL-2.1 ✔ (LICENSE) |
 | [x] | NRF24 (nRF24L01+ Enhanced ShockBurst / ShockBurst, promiscuous) as its own app | Nordic nRF24L01+ Product Specification v1.0 | spec only (no Mayhem code used) |
-| [ ] | Mayhem parity: Sigfox (`ui_sigfrx`), analog TV, AFSK RX | Mayhem | Mayhem GPL-3.0 ✔ |
+| [x] | Analog broadcast TV (NTSC-M / PAL-B/G picture, black and white) as its own app | FCC 47 CFR 73.603 and CEPT channel plans (facts); the FPV app's video code | own |
+| [ ] | Mayhem parity: Sigfox (`ui_sigfrx`), AFSK RX | Mayhem | Mayhem GPL-3.0 ✔ |
 | [ ] | Pagers: GSC; more on-site pagers | spec / recordings | — |
 | [ ] | CubeSat telemetry: FUNcube BPSK 1200, GMSK 9600 beacons | gr-satellites | GPL-3.0 ✔ |
 | [ ] | GOES HRIT/LRIT/EMWIN, Meteor HRPT (dish + LNA; say so in UI) | goestools; SatDump | check |
@@ -1178,6 +1179,18 @@ for "or later" first.
   Bluetooth app). Hardware: a HackRF near a cheap 2.4 GHz wireless mouse or an nRF24 sensor (an Arduino with an
   nRF24L01 module and the RF24 library's GettingStarted sketch: channel 76, 1 Mbit/s, address "1Node"): its address
   and payloads should appear; compare with an nRF24 sniffer (e.g. a second module in promiscuous mode).
+- **Analog TV** (`dsp/atv.ts`; FORK edits in the worker (the processor; channel and IF from the app message), main.ts
+  (the Analog TV app, id `atvx`: US / Europe plans, channel chips, SCAN, the picture), radio.ts (APP_NEEDS);
+  `test/atv.test.ts`): the vision carrier (AM-VSB, negative modulation) mixed to 0 Hz, its envelope low-passed over 0.25
+  µs (video under ~4 MHz, the first null near the sound carrier's beat) and handed to the FPV app's own video code
+  (lookForVideo: the standard by line rate and the sync polarity; buildField: a field in grayscale). The vision carriers
+  of US channels 2-36 (FCC 47 CFR 73.603) and European E2-E12, 21-69. 40 ms looked at every 250 ms; 20 MS/s on a
+  HackRF (2 MHz off the carrier), 2.4 MS/s on a dongle (a blurred picture). Tests: NTSC and PAL with a sound carrier
+  and noise: the standard, and a field whose eight bars rise from black to white; noise is not video; the channel
+  plans. Browser: the app, region, a channel, no console errors. Not done: colour (NTSC / PAL chroma), the sound
+  carrier (FM, 4.5 / 5.5 MHz up), SECAM, teletext / closed captions. Hardware: an RF modulator (an old games console
+  or VCR's channel 3 / 4 output, or a CCTV modulator) into a dummy load or a short wire near the HackRF: its picture,
+  in black and white; where low-power analog stations still broadcast, SCAN finds them.
 - **Feld Hell** (`dsp/ham/hell.ts`; FORK edits in the worker (the strip to SSTV's picture panel, PSK31's
   centre buttons) and main.ts (the DIGITAL tile, the panel without SSTV's or WEFAX's buttons, the caption);
   `test/hell.test.ts`): written from the mode's definition: one keyed tone, 245 pixels a second, 14 to a column. The
