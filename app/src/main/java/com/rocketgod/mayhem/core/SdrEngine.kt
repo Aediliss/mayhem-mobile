@@ -216,7 +216,7 @@ object SdrEngine {
 
     /** Remember where the receivers are tuned, for the other apps and the next launch. */
     fun setDial(hz: Long, mode: Mode) {
-        radioFreqHz = hz.coerceIn(FREQ_MIN_HZ, FREQ_MAX_HZ)
+        radioFreqHz = hz.coerceIn(0L, FREQ_MAX_HZ)
         if (mode != Mode.NONE) radioMode = mode
         dialSaved = true
         prefs?.edit()?.putLong("dial", radioFreqHz)?.putString("dial_mode", radioMode.name)?.apply()
@@ -784,6 +784,8 @@ object SdrEngine {
         _radioVga.value = (v.coerceIn(0, vgaMax()) / VGA_STEP) * VGA_STEP
         _radioAmp.value = a
         _freqHz.value = freqHz.coerceIn(FREQ_MIN_HZ, FREQ_MAX_HZ)
+        // a receiver opened on a dial below the radio's floor (AM at 540 kHz) keeps it, in the span below the radio
+        if (proc == null && mode != Mode.NONE && freqHz < FREQ_MIN_HZ) _offsetHz.value = (maxOf(0L, freqHz) - _freqHz.value).toInt()
         syncDriver()
         processor = proc
         configured = true
@@ -802,6 +804,8 @@ object SdrEngine {
 
     /** Keep a tuned channel this far inside the span edge before the radio follows it. */
     private const val VIEW_GUARD = 100_000L
+    /** The lowest channel still inside the span with the radio at its floor: AM at 540 kHz is in view at 2 Msps. */
+    fun listenFloor(guard: Long): Long = maxOf(0L, FREQ_MIN_HZ - (_rateHz.value / 2 - guard))
 
     /** The frequency being listened to: the radio's LO plus where the channel sits in the span. */
     fun channelHz(): Long = _freqHz.value + _offsetHz.value
@@ -812,10 +816,10 @@ object SdrEngine {
      * history. Everything else (decoders working on the raw samples) retunes the radio itself.
      */
     fun tune(hz: Long, silent: Boolean = false) {
-        val f = hz.coerceIn(FREQ_MIN_HZ, FREQ_MAX_HZ)
+        val f = hz.coerceIn(if (channelInSpan()) listenFloor(VIEW_GUARD) else FREQ_MIN_HZ, FREQ_MAX_HZ)
         if (!channelInSpan()) { tuneLo(f); if (!silent && plain() && _mode.value == Mode.NONE) radioFreqHz = f; return }
         val lo = _freqHz.value
-        if (kotlin.math.abs(f - lo) > _rateHz.value / 2 - VIEW_GUARD) { tuneLo(f); _offsetHz.value = 0 }
+        if (kotlin.math.abs(f - lo) > _rateHz.value / 2 - VIEW_GUARD) { tuneLo(f); _offsetHz.value = (f - _freqHz.value).toInt() }
         else _offsetHz.value = (f - lo).toInt()
         if (!silent) setDial(f, _mode.value)
     }
@@ -1349,25 +1353,34 @@ object SdrEngine {
                         val wInc = 2.0 * Math.PI * 1500.0 / interRate
                         val off = _offsetHz.value
                         val stepR = cos(-2.0 * Math.PI * off / rate).toFloat(); val stepI = sin(-2.0 * Math.PI * off / rate).toFloat()
-                        // the channel mixed to DC
-                        if (mixBuf.size < 2 * nSamp) mixBuf = FloatArray(2 * nSamp)
-                        for (i in 0 until nSamp) {
-                            val iv = (item[2 * i].toInt() and 0xff) - 127.4f
-                            val qv = (item[2 * i + 1].toInt() and 0xff) - 127.4f
-                            if (off != 0) {
-                                mixBuf[2 * i] = iv * ncoR - qv * ncoI; mixBuf[2 * i + 1] = iv * ncoI + qv * ncoR
-                                val nr = ncoR * stepR - ncoI * stepI; ncoI = ncoR * stepI + ncoI * stepR; ncoR = nr
-                                if (++ncoN >= 4096) { ncoN = 0; val g = 1f / sqrt(ncoR * ncoR + ncoI * ncoI); ncoR *= g; ncoI *= g }
-                            } else { mixBuf[2 * i] = iv; mixBuf[2 * i + 1] = qv }
-                        }
                         var nChan = 0
                         if (m == Mode.WFM) {
-                            if (chanBuf.size < 2 * (nSamp / stage1 + 2)) chanBuf = FloatArray(2 * (nSamp / stage1 + 2))
+                            // mixed to DC and averaged in one pass, with no buffer in between (same sums, same order)
+                            if (chanBuf.size < 2 * ((s1n + nSamp) / stage1 + 2)) chanBuf = FloatArray(2 * ((s1n + nSamp) / stage1 + 2))
+                            var cr = ncoR; var ci = ncoI; var n = ncoN; var sI = s1I; var sQ = s1Q; var sn = s1n
                             for (i in 0 until nSamp) {
-                                s1I += mixBuf[2 * i]; s1Q += mixBuf[2 * i + 1]; s1n++
-                                if (s1n >= stage1) { chanBuf[2 * nChan] = s1I / s1n; chanBuf[2 * nChan + 1] = s1Q / s1n; nChan++; s1I = 0f; s1Q = 0f; s1n = 0 }
+                                val iv = (item[2 * i].toInt() and 0xff) - 127.4f
+                                val qv = (item[2 * i + 1].toInt() and 0xff) - 127.4f
+                                if (off != 0) {
+                                    sI += iv * cr - qv * ci; sQ += iv * ci + qv * cr
+                                    val nr = cr * stepR - ci * stepI; ci = cr * stepI + ci * stepR; cr = nr
+                                    if (++n >= 4096) { n = 0; val g = 1f / sqrt(cr * cr + ci * ci); cr *= g; ci *= g }
+                                } else { sI += iv; sQ += qv }
+                                if (++sn >= stage1) { chanBuf[2 * nChan] = sI / sn; chanBuf[2 * nChan + 1] = sQ / sn; nChan++; sI = 0f; sQ = 0f; sn = 0 }
                             }
+                            ncoR = cr; ncoI = ci; ncoN = n; s1I = sI; s1Q = sQ; s1n = sn
                         } else {
+                            // the channel mixed to DC
+                            if (mixBuf.size < 2 * nSamp) mixBuf = FloatArray(2 * nSamp)
+                            for (i in 0 until nSamp) {
+                                val iv = (item[2 * i].toInt() and 0xff) - 127.4f
+                                val qv = (item[2 * i + 1].toInt() and 0xff) - 127.4f
+                                if (off != 0) {
+                                    mixBuf[2 * i] = iv * ncoR - qv * ncoI; mixBuf[2 * i + 1] = iv * ncoI + qv * ncoR
+                                    val nr = ncoR * stepR - ncoI * stepI; ncoI = ncoR * stepI + ncoI * stepR; ncoR = nr
+                                    if (++ncoN >= 4096) { ncoN = 0; val g = 1f / sqrt(ncoR * ncoR + ncoI * ncoI); ncoR *= g; ncoI *= g }
+                                } else { mixBuf[2 * i] = iv; mixBuf[2 * i + 1] = qv }
+                            }
                             val cd = chanDec!!
                             if (chanBuf.size < cd.outSize(nSamp)) chanBuf = FloatArray(cd.outSize(nSamp))
                             nChan = cd.process(mixBuf, nSamp, chanBuf)

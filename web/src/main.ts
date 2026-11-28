@@ -62,6 +62,7 @@ import type { JamAlert, JamStatus } from './dsp/jam.js';   // FORK: jamming dete
 import { GPS_FS, GPS_L1_HZ, type GpsResult } from './dsp/gps/acq.js';   // FORK: GPS L1 monitor
 import type { SurveyPass } from './dsp/survey.js';   // FORK: Site Survey
 import { SiteSurvey, type SiteData } from './site-survey.js';   // FORK: Site Survey
+import { FoxPlot, headingOf } from './foxhunt.js';   // FORK: Fox Hunt
 import { NAVTEX_CENTRE_HZ, type NavtexMessage } from './dsp/navtex.js';   // FORK: NAVTEX
 import { ADSL_CATEGORY, ADSL_EMERGENCY, ADSL_STATE, amtName, econList, type AdslPacket } from './dsp/adsl/frame.js';   // FORK: ADS-L (Gliders)
 import { dmeFor, navKind, pairedIls, type NavaidMsg } from './dsp/navaid.js';   // FORK: Navaids (pure helpers; the processor lives in the worker)
@@ -139,7 +140,7 @@ type Mode = 'WFM' | 'NFM' | 'AM' | 'USB' | 'LSB' | 'NONE';
  * decoders (ADS-B, BTLE, …) keep their own 2 Msps — their timing is built around it and they make no audio.
  */
 const RX_RATE = 1_920_000;
-type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey';   // FORK: + jam, gps, survey, droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
+type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox';   // FORK: + jam, gps, survey, fox, droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -186,6 +187,7 @@ const APPS: AppDef[] = [
   { id: 'jam', title: 'Jamming', blurb: 'alarm bands · GPS L1 · alerts', cat: 'Analyze' },   // FORK: jamming detection
   { id: 'gps', title: 'GPS Monitor', blurb: 'satellites · jamming · spoofing', cat: 'Analyze' },   // FORK: GPS L1 monitor
   { id: 'survey', title: 'Site Survey', blurb: 'RF baseline · new emitters · report', cat: 'Analyze' },   // FORK: Site Survey
+  { id: 'fox', title: 'Fox Hunt', blurb: 'signal level vs bearing', cat: 'Analyze' },   // FORK: Fox Hunt
   { id: 'capture', title: 'Capture', blurb: 'record raw IQ', cat: 'Tools' },
   { id: 'transmit', title: 'Transmit', blurb: 'OOK · morse · replay', cat: 'Transmit' },
   { id: 'troll', title: 'Troll', blurb: 'novelty transmitters', cat: 'Transmit' },
@@ -446,7 +448,7 @@ function tune(hz: number, hold = false): void {
   if (state.app === 'ham') { hamTune(hz); return; }
   if (state.app === 'js8') { js8Tune(hz); return; }
   if (state.app === 'hd') { if (hdUi.auto) hdSetAuto(false); hdTune(hz); return; }
-  state.freq = Math.min(6_000_000_000, Math.max(1_000_000, Math.round(hz)));
+  state.freq = Math.min(6_000_000_000, Math.max(tunesInSpan() ? listenFloor(VIEW_GUARD) : LO_FLOOR_HZ, Math.round(hz)));
   // HAM+ measures every channel against the radio's center: it moves with it
   if (state.app === 'hamplus') { hpSend({ cmd: 'spurs', step: hpOwnSpurStep() }); hpSend({ cmd: 'center', hz: state.freq }); }
   if (state.app === 'cb') cbSend({ cmd: 'center', hz: state.freq });
@@ -465,7 +467,7 @@ function tune(hz: number, hold = false): void {
   if (tunesInSpan()) {
     // the channel moves inside the view; only when it leaves the view does the radio follow it
     const prevLo = state.viewLo;
-    if (Math.abs(state.freq - state.viewLo) > state.rate / 2 - VIEW_GUARD) state.viewLo = state.freq + (state.app === 'ais' || state.app === 'aprs' ? narrowShiftHz() : 0);   // FORK: narrowShiftHz
+    if (Math.abs(state.freq - state.viewLo) > state.rate / 2 - VIEW_GUARD) state.viewLo = Math.max(LO_FLOOR_HZ, state.freq + (state.app === 'ais' || state.app === 'aprs' ? narrowShiftHz() : 0));   // FORK: narrowShiftHz
     // When the LO does move, slide the waterfall history by the same amount so the spectrum that was already
     // painted stays under its true frequency. Only the genuinely new sliver at the leading edge comes up black,
     // instead of the whole picture restarting empty from the top when you step to a station outside the window.
@@ -477,6 +479,10 @@ function tune(hz: number, hold = false): void {
   qa('[data-bm]').forEach(b => b.classList.toggle('on', bookmarks[Number(b.dataset.bm)]?.hz === state.freq));
 }
 const VIEW_GUARD = 100_000;
+/** The radio's center goes no lower than this, but what you listen to may sit anywhere in the span below it. */
+const LO_FLOOR_HZ = 1_000_000;
+/** The lowest channel still inside the span with the center at its floor: AM at 540 kHz is in view at 2 Msps. */
+const listenFloor = (guard: number) => Math.max(0, LO_FLOOR_HZ - (state.rate / 2 - guard));
 /** The frequency being listened to, wherever you are: HAM keeps its own dial while the radio's LO sits elsewhere. */
 const tunedHz = () => state.app === 'ham' ? state.ham.freq : state.freq;
 /** The favorite matching what is tuned now, if there is one. */
@@ -924,15 +930,18 @@ function boardGains(lna: number, vga: number, amp: boolean): [number, number, bo
 }
 function configure(mode: Mode, freq: number, rate: number, lna: number, vga: number, amp: boolean, app: string, extra: Record<string, unknown> = {}): void {
   worker?.postMessage({ type: 'app', app: 'none' });
-  state.mode = mode; state.rate = rate; state.freq = freq; state.viewLo = freq;
+  // a receiver opened on a dial below the radio's floor (AM at 540 kHz) keeps it: the radio sits at its floor and
+  // the channel goes in the span below
+  const lo = mode !== 'NONE' && freq < LO_FLOOR_HZ ? LO_FLOOR_HZ : freq;
+  state.mode = mode; state.rate = rate; state.freq = freq; state.viewLo = lo;
   if (radio) {
     // Say it plainly at the moment the app opens. A dongle that cannot reach 2.4 GHz will show a waterfall of
     // noise on the Bluetooth screen and look broken; it is not, it just cannot go there.
-    const no = whyNot(radio.limits, freq, rate);
+    const no = whyNot(radio.limits, lo, rate);
     if (no) { log(`${radio.label}: this app ${no}.`); setStatus(`${radio.label} cannot do this one, ${no}`, true); }
     rate = nearestRate(radio.limits, rate);
     state.rate = rate;
-    radio.targetFreqHz = freq; radio.targetRateHz = rate;
+    radio.targetFreqHz = lo; radio.targetRateHz = rate;
   }
   if (!radio || radio.kind === 'hackrf') { [lna, vga, amp] = boardGains(lna, vga, amp); state.gainsScaled = isPro(); }
   // A gain set by hand outranks the app's own default, on every app, until it is changed again. Before there
@@ -945,7 +954,7 @@ function configure(mode: Mode, freq: number, rate: number, lna: number, vga: num
   // whose "amp" can be a bias-tee (DC out the antenna).
   else { lna = Math.max(lna, 32); vga = Math.max(vga, 32); if (radio && radio.kind === 'hackrf') amp = true; }
   setGains(lna, vga, amp);
-  worker?.postMessage({ type: 'config', mode, rate, offsetHz: 0 });
+  worker?.postMessage({ type: 'config', mode, rate, offsetHz: freq - lo });
   worker?.postMessage({ type: 'app', app, ...extra });
 }
 /** A sweep step is only as slow as the retune. Both radios put the frequency they have actually applied in
@@ -1191,6 +1200,7 @@ function open(app: AppId | null): void {
     case 'beacons': beaconsTune(); break;   // FORK: distress beacons
     case 'jam': jamTune(); break;   // FORK: jamming detection
     case 'survey': surveyTune(); break;   // FORK: Site Survey
+    case 'fox': foxTune(); break;   // FORK: Fox Hunt
     case 'gps': configure('NONE', GPS_L1_HZ, GPS_FS, 40, 40, true, 'gps'); break;   // FORK: GPS L1 monitor at 2.048 MS/s
     case 'navtex': configure('NONE', NAVTEX_CENTRE_HZ, 2e6, 40, 40, true, 'navtex'); break;   // FORK: NAVTEX, 490 and 518 kHz at once from 1 MHz
     case 'iridium': { const sp = IRIDIUM_SPANS[iriUi.span]; configure('NONE', sp.centreHz, sp.rateHz, 32, 32, true, 'iridium'); break; }   // FORK: Iridium
@@ -1948,6 +1958,7 @@ const EMPTY: Record<string, [string, string, string[]]> = {
   droneid: ['droneid', 'No DJI drones heard yet', ['A DJI drone sends DroneID about every 600 ms while it is powered, on one of a few 2.4 GHz channels: AUTO steps through them', 'It needs a HackRF at 15.36 MS/s (each burst is 10 MHz wide); an RTL-SDR cannot reach 2.4 GHz or that rate', 'Newer DJI models encrypt DroneID: those show nothing here']],   // FORK: DJI DroneID
   iridium: ['iridium', 'No Iridium satellites heard yet', ['Ring alerts come several times a second from every Iridium satellite in view: an antenna that sees the sky (a patch or an active GPS-style antenna outside) hears them within a minute', 'The whole band (10 MS/s) needs a HackRF and a fast computer; an RTL-SDR covers the ring-alert span at 2 MS/s']],   // FORK: Iridium
   navtex: ['navtex', 'No NAVTEX message yet', ['Every NAVTEX station sends on a schedule, in its own ten-minute slots every four hours; 518 kHz is in English, 490 kHz national; at night they carry hundreds of kilometers', 'This is long wave: a long wire outside (10 m or more) does much better than a whip. 518 kHz is under the HackRF\'s rated 1 MHz floor: it still hears strong stations; an upconverter, or an RTL-SDR that samples HF directly, hears more']],   // FORK: NAVTEX
+  fox: ['fox', 'Turn slowly', ['Set the fox\'s frequency, then turn a full circle slowly (about 30 s): each 10° keeps the strongest level heard while pointing there, and the bearing is where it peaks', 'A directional antenna (a Yagi, a tape-measure beam) gives a sharp peak; with the whip, hold the radio against your chest: your body shadows it, so it reads strongest facing the fox', 'Close in, the signal swamps everything: turn the gain down (LOW), or use an attenuator'],],   // FORK: Fox Hunt
   survey: ['survey', 'No new emitters', ['LEARN first, where you will watch: each span is visited in turn for 3 s, and every signal heard goes into the site\'s baseline (several passes, ideally at different times of day)', 'Then WATCH: a signal 10 dB or more above anything the baseline held at that frequency is a new emitter, listed here and in the report', 'SAVE keeps the site\'s baseline on this device; REPORT downloads a printable page, JSON the data'],],   // FORK: Site Survey
   gps: ['gps', 'No satellites yet', ['The first search covers ±40 kHz (a radio\'s clock can be that far off at 1.5 GHz) and takes about a minute; after it, searches are quick and follow the clock', 'A GPS antenna with a view of the sky: an active patch needs bias-tee power (HackRF: RADIO → bias tee; an RTL-SDR Blog V3/V4: its bias tee). Indoors, expect nothing', 'Satellites show at 35-50 dB-Hz. Four or more at the same strength, or one far above 50, is how a GPS simulator or spoofer looks'],],   // FORK: GPS L1 monitor
   jam: ['jam', 'No jamming seen', ['It learns each band first (10 s: keep it quiet), then alerts on a jammer: the noise floor up (BARRAGE), a steady carrier that was not there (CARRIER), or a signal sweeping the band (SWEEP)', 'Alarm sensors, key fobs and remotes send short bursts: they never count. A carrier that was there while it learned (a neighbour\'s beacon, a birdie) is left alone', 'GPS L1 needs a GPS antenna; an active one needs bias-tee power (HackRF: enable it in RADIO). 319.5 / 345 / 433.92 / 915 MHz: any radio here reaches them'],],   // FORK: jamming detection
@@ -2215,6 +2226,7 @@ function render(app: AppId | null): void {
     case 'jam': renderJam(view); break;   // FORK: jamming detection
     case 'gps': renderGps(view); break;   // FORK: GPS L1 monitor
     case 'survey': renderSurvey(view); break;   // FORK: Site Survey
+    case 'fox': renderFox(view); break;   // FORK: Fox Hunt
     case 'navtex': renderNavtex(view); break;   // FORK: NAVTEX
     case 'fpv': renderFpv(view); break;   // FORK: analog FPV video
     case 'vdl2': renderAcars(view, 'vdl2'); break;
@@ -2578,7 +2590,7 @@ const HAM_WIDTHS: Record<HamMode, [string, number][]> = {
 };
 const hamWidth = () => { const h = state.ham; return h.mode === 'USB' || h.mode === 'LSB' ? h.hi - h.lo : h.mode === 'CW' ? h.hi - h.lo : h.hi * 2; };
 /** Place the LO so the channel sits HAM_LO_OFFSET below it, clear of the DC spike, with the band to both sides. */
-const hamLoFor = (hz: number) => hz + HAM_LO_OFFSET;
+const hamLoFor = (hz: number) => Math.max(LO_FLOOR_HZ, hz + HAM_LO_OFFSET);
 /**
  * The satellite app. It was a tab inside HAM, which made no sense once there was more than one kind of satellite
  * to listen to: the amateur birds you track and talk through, and the constellations you simply receive.
@@ -2674,7 +2686,7 @@ const js8Host: Js8Host = {
 function monitorOpen(at?: number): void {
   const h = state.ham, band = bandOf(h.freq);
   const rate = h.mon.wide && window.innerWidth >= 720 ? 3_840_000 : HAM_RATE;
-  const center = at ?? (band && band.hi - band.lo <= rate ? Math.round((band.lo + band.hi) / 2) : h.freq + 10_000);
+  const center = Math.max(LO_FLOOR_HZ, at ?? (band && band.hi - band.lo <= rate ? Math.round((band.lo + band.hi) / 2) : h.freq + 10_000));
   state.hamLo = center;
   configure('NONE', center, rate, 32, 40, false, 'monitor');
   state.freq = h.freq;
@@ -2791,7 +2803,7 @@ function refreshMonitorChips(): void {
 }
 function hamTune(hz: number): void {
   const h = state.ham;
-  hz = Math.min(6_000_000_000, Math.max(1_000_000, Math.round(hz)));
+  hz = Math.min(6_000_000_000, Math.max(listenFloor(HAM_GUARD), Math.round(hz)));
   if (h.tab === 'monitor') {
     h.freq = hz; state.freq = hz; refreshReadout();
     // inside the monitored span: lock that channel; outside it: move the whole monitor there
@@ -4793,6 +4805,88 @@ function refreshSurvey(): void {
   if (cards) cards.innerHTML = al.length ? al.slice(0, 40).map(a => `<div class="mt-card ${now - a.lastMs < 120_000 ? '' : 'dim'}"${now - a.lastMs < 60_000 ? ' style="border-color:var(--danger)"' : ''}><div class="mt-h"><span class="mt-id">${(a.hz / 1e6).toFixed(3)} MHz</span><span class="mt-k"><b>NEW EMITTER</b><small>${(a.bwHz / 1e3).toFixed(0)} kHz wide · +${a.relDb.toFixed(0)} dB over the floor</small></span><span class="mt-live ${now - a.lastMs < 60_000 ? 'on' : ''}"><i></i>${bleAgo(now - a.lastMs)}</span></div><div class="mt-clk"><b>${a.passes}×</b><small>first ${new Date(a.firstMs).toTimeString().slice(0, 8)}</small><em>${((a.spanHz) / 1e6).toFixed(1)} MHz span</em></div></div>`).join('') : emptyState('survey');
 }
 // FORK: end Site Survey
+
+// FORK: ----------------------------------------------------------------------------- Fox Hunt (dsp/foxhunt.ts, foxhunt.ts)
+const FOX_SHIFT = 250_000;
+const FOX_GAIN: Record<string, [number, number, boolean]> = { HIGH: [40, 40, true], MID: [24, 20, false], LOW: [0, 0, false] };
+const foxUi = { hz: 146_565_000, bw: 25_000, gain: 'MID', src: 'compass' as 'compass' | 'manual', heading: null as number | null, manual: 0, plot: new FoxPlot(), level: -200, snr: 0, peak: -200, drawn: 0, listening: false };
+function foxTune(): void {
+  const u = foxUi, [lna, vga, amp] = FOX_GAIN[u.gain];
+  configure('NONE', u.hz + FOX_SHIFT, 2e6, lna, vga, amp, 'fox', { foxOffsetHz: -FOX_SHIFT, foxBw: u.bw });
+}
+function foxOrient(e: Event): void {
+  if (state.app !== 'fox') { foxListen(false); return; }
+  const h = headingOf(e as DeviceOrientationEvent & { webkitCompassHeading?: number });
+  if (h !== null) foxUi.heading = h;
+}
+function foxListen(on: boolean): void {
+  if (on === foxUi.listening) return;
+  foxUi.listening = on;
+  for (const ev of ['deviceorientationabsolute', 'deviceorientation']) { if (on) window.addEventListener(ev, foxOrient); else window.removeEventListener(ev, foxOrient); }
+}
+function onFox(levelDb: number, snrDb: number): void {
+  const u = foxUi; u.level = levelDb; u.snr = snrDb; u.peak = Math.max(u.peak, levelDb);
+  const h = u.src === 'manual' ? u.manual : u.heading;
+  if (h !== null && snrDb > 3) u.plot.add(h, levelDb);
+  if (state.app === 'fox' && Date.now() - u.drawn > 200) { u.drawn = Date.now(); refreshFox(); }
+}
+function renderFox(view: HTMLElement): void {
+  const u = foxUi;
+  view.innerHTML = `
+    <section class="${visCls('fox')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="controls">
+      <div class="ctlrow"><span class="rl">MHZ</span><input id="fx-hz" class="txin num" type="number" step="0.0001" value="${(u.hz / 1e6).toFixed(4)}" style="width:120px">${segHtml([146.565, 433.92, 121.5, 216.0].map(f => `<button data-fxf="${f}" class="${Math.abs(u.hz - f * 1e6) < 1 ? 'on' : ''}">${f}</button>`))}</div>
+      <div class="ctlrow"><span class="rl">WIDTH</span>${segHtml([[12_500, '12.5k'], [25_000, '25k'], [200_000, '200k']].map(([v, l]) => `<button data-fxbw="${v}" class="${u.bw === v ? 'on' : ''}">${l}</button>`))}<span class="rl">GAIN</span>${segHtml(Object.keys(FOX_GAIN).map(g => `<button data-fxg="${g}" class="${u.gain === g ? 'on' : ''}">${g}</button>`))}</div>
+      <div class="ctlrow">${segHtml([['compass', 'COMPASS'], ['manual', 'MANUAL']].map(([k, l]) => `<button data-fxs="${k}" class="${u.src === k ? 'on' : ''}">${l}</button>`))}${segHtml([['peak', 'PEAK'], ['null', 'NULL']].map(([k, l]) => `<button data-fxm="${k}" class="${u.plot.mode === k ? 'on' : ''}">${l}</button>`))}<button id="fx-clear" class="chip">CLEAR</button></div>
+      ${u.src === 'manual' ? `<div class="ctlrow"><span class="rl">HEADING</span><input id="fx-man" type="range" min="0" max="359" value="${u.manual}" style="flex:1"><b id="fx-manv">${u.manual}°</b></div>` : ''}
+      <div id="fx-now" class="panel"></div>
+      <div id="fx-polar" class="panel" style="display:flex;justify-content:center"></div>
+      <div class="note about">Fox hunting by signal level, receive only. Tune the fox's frequency and channel width; the meter reads that channel's level (the strongest moment of each 100 ms, so a fox that keys on and off reads at its on level) and how far it stands over the noise. Turn a full circle slowly: each 10° sector keeps the strongest level heard while pointing there, and the bearing is where it peaks (PEAK: a directional antenna, or the radio held against your chest so your body shadows it from behind) or dips (NULL: a loop or a null antenna). The heading comes from the phone's compass (COMPASS; iPhone and iPad ask permission; keep the phone flat and away from metal) or the slider (MANUAL, on a computer). Close to the fox, the level saturates: GAIN LOW, then an attenuator. Take bearings from two or three places and cross them on a map.</div>
+    </section>`;
+  scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
+  const retune = () => { u.plot.clear(); u.peak = -200; foxTune(); render('fox'); };
+  const hz = $('fx-hz') as HTMLInputElement; hz.onchange = () => { const v = Number(hz.value) * 1e6; if (v > 1e6) { u.hz = Math.round(v); retune(); } };
+  qa<HTMLButtonElement>('[data-fxf]', view).forEach(b => b.onclick = () => { u.hz = Math.round(Number(b.dataset.fxf) * 1e6); retune(); });
+  qa<HTMLButtonElement>('[data-fxbw]', view).forEach(b => b.onclick = () => { u.bw = Number(b.dataset.fxbw); retune(); });
+  qa<HTMLButtonElement>('[data-fxg]', view).forEach(b => b.onclick = () => { u.gain = b.dataset.fxg!; u.plot.clear(); u.peak = -200; foxTune(); render('fox'); });
+  qa<HTMLButtonElement>('[data-fxm]', view).forEach(b => b.onclick = () => { u.plot.mode = b.dataset.fxm as 'peak' | 'null'; u.plot.clear(); render('fox'); });
+  qa<HTMLButtonElement>('[data-fxs]', view).forEach(b => b.onclick = () => {
+    u.src = b.dataset.fxs as 'compass' | 'manual'; u.plot.clear();
+    // iOS asks for permission, from a tap
+    const D = (window as unknown as { DeviceOrientationEvent?: { requestPermission?: () => Promise<string> } }).DeviceOrientationEvent;
+    if (u.src === 'compass' && D?.requestPermission) void D.requestPermission().then(r => { if (r === 'granted') foxListen(true); }).catch(() => undefined);
+    render('fox');
+  });
+  $('fx-clear').onclick = () => { u.plot.clear(); u.peak = -200; refreshFox(); };
+  const man = q('#fx-man') as HTMLInputElement | null;
+  if (man) man.oninput = () => { u.manual = Number(man.value); const v = q('#fx-manv'); if (v) v.textContent = `${u.manual}°`; refreshFox(); };
+  if (u.src === 'compass') foxListen(true);
+  refreshFox();
+}
+function refreshFox(): void {
+  if (state.app !== 'fox') return;
+  const u = foxUi, now = Date.now(), live = u.plot.live(now), best = u.plot.best(now), h = u.src === 'manual' ? u.manual : u.heading;
+  const nowEl = q('#fx-now');
+  if (nowEl) {
+    const pct = Math.max(0, Math.min(100, (u.snr + 5) * 2));
+    nowEl.innerHTML = `<div class="navaid-big">${u.level > -150 ? `${u.level.toFixed(1)} dBFS` : '—'}<small>${(u.hz / 1e6).toFixed(4)} MHz · ${(u.bw / 1e3).toFixed(1)} kHz · ${u.snr.toFixed(0)} dB over the noise · peak ${u.peak > -150 ? u.peak.toFixed(1) : '—'} · heading ${h === null ? (u.src === 'compass' ? 'no compass (use MANUAL)' : '—') : `${Math.round(h)}°`}</small></div><div class="navaid-bar"><i style="left:${pct.toFixed(0)}%"></i></div>`
+      + `<div class="caption">${best ? `BEARING ${best.deg}° (±${best.spreadDeg}°, ${best.sectors} sectors)` : `turn a full circle: ${live.length} of 36 sectors so far`}</div>`;
+  }
+  const pol = q('#fx-polar');
+  if (pol) {
+    const R = 100, lv = live.map(s => s.levelDb), lo = Math.min(...lv, 0), hi = Math.max(...lv, -200), span = Math.max(1, hi - lo);
+    const wedge = (s: { deg: number; levelDb: number }) => { const r = 12 + (R - 12) * (s.levelDb - lo) / span, a0 = (s.deg - 5) * Math.PI / 180, a1 = (s.deg + 5) * Math.PI / 180, p = (a: number, rr: number) => `${(R + rr * Math.sin(a)).toFixed(1)},${(R - rr * Math.cos(a)).toFixed(1)}`; return `<path d="M${R},${R} L${p(a0, r)} A${r.toFixed(1)},${r.toFixed(1)} 0 0 1 ${p(a1, r)} Z" fill="var(--accent)" fill-opacity="0.6"/>`; };
+    const line = (deg: number, color: string, len: number, w: number) => { const a = deg * Math.PI / 180; return `<line x1="${R}" y1="${R}" x2="${(R + len * Math.sin(a)).toFixed(1)}" y2="${(R - len * Math.cos(a)).toFixed(1)}" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`; };
+    pol.innerHTML = `<svg viewBox="0 0 ${2 * R} ${2 * R}" width="220" height="220" role="img" aria-label="level by bearing">`
+      + [R, R * 0.66, R * 0.33].map(r => `<circle cx="${R}" cy="${R}" r="${(r - 1).toFixed(1)}" fill="none" stroke="currentColor" stroke-opacity="0.25"/>`).join('')
+      + ['N', 'E', 'S', 'W'].map((t, i) => `<text x="${R + (R - 10) * Math.sin(i * Math.PI / 2)}" y="${R - (R - 10) * Math.cos(i * Math.PI / 2) + 4}" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.7">${t}</text>`).join('')
+      + live.map(wedge).join('')
+      + (best ? line(best.deg, 'var(--danger)', R - 4, 3) : '')
+      + (h !== null ? line(h, 'currentColor', R * 0.55, 2) : '')
+      + `</svg>`;
+  }
+}
+// FORK: end Fox Hunt
 
 // FORK: ------------------------------------------------------------------------------------------- NAVTEX (dsp/navtex.ts)
 const navtexUi = { msgs: [] as { m: NavtexMessage; ms: number; n: number }[] };
@@ -11136,6 +11230,7 @@ function renderSettings(view: HTMLElement): void {
       <div class="row"><button id="install" class="chip" ${installPrompt ? '' : 'disabled'}>${installPrompt ? 'INSTALL TO HOME SCREEN' : 'INSTALLED / NOT OFFERED'}</button><a class="chip primary" href="https://play.google.com/store/apps/details?id=com.rocketgod.mayhem" target="_blank" rel="noopener">GET IT ON GOOGLE PLAY</a></div>
       ${isAndroid() ? `<div class="kv"><span>Android app</span><span>On Google Play. It opens by itself when the radio is plugged in and keeps running in the background.</span></div>` : ''}
       <div class="kv"><span>Mayhem Mobile</span><span>${versionText} — one build, two shells: this web app in any Chrome/Edge browser, and the Android app on Google Play</span></div>
+      <div class="kv"><span>Offline</span><span id="offline-state">${esc(offlineText)}</span></div>
       <div class="kv"><span>Device</span><span>${state.board ? esc(radio?.kind === 'rtlsdr' || radio?.kind === 'file' ? state.board : `${state.board} · fw ${state.firmware}`) : 'no radio attached'}${'' /* FORK: escaped (a recording's file name lands here) */}</span></div>
       <div class="kv"><span>What it is</span><span>PortaPack Mayhem's receivers ported to run in the browser from raw HackRF IQ over WebUSB</span></div>
       ${'' /* FORK: this build, its source and its upstream */}<div class="kv"><span>This build</span><span>${esc(FORK_NAME)} · ${versionText} · web only</span></div>
@@ -11176,6 +11271,7 @@ function renderSettings(view: HTMLElement): void {
     if (html !== cardShown) { cardShown = html; el.innerHTML = html; }
   }, 500);
   $('install').onclick = async () => { if (installPrompt) { await installPrompt.prompt(); installPrompt = null; refreshSettings(); } };
+  void checkOffline();
   attachCreditsScroller($('credits'), $('credits-roll'));
 }
 
@@ -11382,6 +11478,7 @@ function clearApp(id: string): void {
   if (id === 'fpv') { fpvUi.seen.clear(); refreshFpv(); }   // FORK: analog FPV video
   if (id === 'navtex') { navtexUi.msgs = []; refreshNavtex(); }   // FORK: NAVTEX
   if (id === 'beacons') { beaconUi.seen.clear(); beaconUi.sel = ''; refreshBeacons(); }   // FORK: distress beacons
+  if (id === 'fox') { foxUi.plot.clear(); foxUi.peak = -200; refreshFox(); }   // FORK: Fox Hunt
   if (id === 'survey') { surveyUi.site.clearAlerts(); surveyUi.lastGone = []; refreshSurvey(); }   // FORK: Site Survey (the baseline stays: NEW SITE starts another)
   if (id === 'gps') { gpsUi.result = null; gpsUi.history = []; refreshGps(); }   // FORK: GPS L1 monitor (the worker searches wide again)
   if (id === 'jam') { jamUi.alerts.clear(); jamUi.status = null; refreshJam(); }   // FORK: jamming detection (the worker forgets its baselines on CLEAR)
@@ -11947,6 +12044,7 @@ function ensureWorker(): Worker {
       case 'jamAlert': onJamAlert(String(m.band ?? ''), m.alert as JamAlert); break;   // FORK: jamming detection
       case 'gps': onGps(m); break;   // FORK: GPS L1 monitor
       case 'surveyPass': onSurveyPass(m.pass as SurveyPass); break;   // FORK: Site Survey
+      case 'fox': onFox(m.levelDb as number, m.snrDb as number); break;   // FORK: Fox Hunt
       case 'surveyTick': if (state.app === 'survey') refreshSurvey(); break;
       case 'homing': beaconUi.homing = m.s as HomingState; beaconUi.homingAt = Date.now(); refreshBeacons(); break;   // FORK: 121.5 MHz homing
       case 'adsl': onAdsl(m.p as AdslPacket, m.mhz as number, m.levelDb as number); break;   // FORK: ADS-L
@@ -12761,7 +12859,7 @@ const CARD_TITLE: Partial<Record<AppId, [string, string]>> = {
 const APP_TECH: Partial<Record<AppId, string>> = {
   audio: 'WFM · NFM · AM · SSB · RDS', hd: 'NRSC-5 · IBOC · FM HYBRID', fleet: 'P25 · DMR · NXDN · TETRA · SMARTNET',
   pager: 'POCSAG · FLEX · REFLEX', lora: 'LORA · MESHTASTIC · MESHCORE · LORAWAN', adsb: 'ADS-B · MODE S · 1090 MHZ',
-  uat: 'UAT · FIS-B · 978 MHZ', navaid: 'VOR · ILS · DME' /* FORK */, adsl: 'ADS-L · 868.2 / 868.4 MHZ' /* FORK */, dsc: 'DSC · CH 70 · 156.525 MHZ' /* FORK */, beacons: '406.0–406.1 MHZ · 121.5 MHZ' /* FORK */, jam: '319.5 · 345 · 433.92 · 915 MHZ · GPS L1' /* FORK */, gps: 'GPS L1 C/A · 1575.42 MHZ' /* FORK */, survey: 'SPECTRUM BASELINE · 300 MHZ–6 GHZ' /* FORK */, navtex: 'NAVTEX · 518 / 490 KHZ' /* FORK */, iridium: 'IRIDIUM · 1616–1626.5 MHZ' /* FORK */, acars: 'ACARS · VHF AIRBAND', vdl2: 'VDL MODE 2 · 136.975 MHZ', hfdl: 'HFDL · 3-22 MHZ' /* FORK */, trains: 'EOT · HOT · PTC 220 MHZ',
+  uat: 'UAT · FIS-B · 978 MHZ', navaid: 'VOR · ILS · DME' /* FORK */, adsl: 'ADS-L · 868.2 / 868.4 MHZ' /* FORK */, dsc: 'DSC · CH 70 · 156.525 MHZ' /* FORK */, beacons: '406.0–406.1 MHZ · 121.5 MHZ' /* FORK */, jam: '319.5 · 345 · 433.92 · 915 MHZ · GPS L1' /* FORK */, gps: 'GPS L1 C/A · 1575.42 MHZ' /* FORK */, survey: 'SPECTRUM BASELINE · 300 MHZ–6 GHZ' /* FORK */, fox: 'RDF · LEVEL VS BEARING' /* FORK */, navtex: 'NAVTEX · 518 / 490 KHZ' /* FORK */, iridium: 'IRIDIUM · 1616–1626.5 MHZ' /* FORK */, acars: 'ACARS · VHF AIRBAND', vdl2: 'VDL MODE 2 · 136.975 MHZ', hfdl: 'HFDL · 3-22 MHZ' /* FORK */, trains: 'EOT · HOT · PTC 220 MHZ',
   ais: 'AIS · 161.975 / 162.025 MHZ', satcom: 'INMARSAT · STD-C EGC · AERO · L-BAND', cell: 'LTE · SIB · WEA · ETWS', devices: 'OOK · FSK · TPMS · Z-WAVE · 315–915 MHZ',
   js8: 'JS8 · 8-FSK · HF USB', ham: 'SSB · CW · FM · FT8 · SSTV',
   hamplus: 'FM · DMR · D-STAR · FUSION · P25 · NXDN · M17', cb: 'CB · 26.965–27.405 MHZ · AM · FM · SSB', gmrs: 'GMRS · FRS · MURS · NFM · CTCSS · DCS', aprs: 'APRS · AX.25 · 144.390 MHZ',
@@ -12792,6 +12890,31 @@ function closeSettings(): void {
   if (!settingsOpen()) return;
   $('setmodal').hidden = true; $('setview').innerHTML = '';
   refreshShell();
+}
+/** Whether the app is saved for use with no signal (sw.js saves every file listed in precache.json, then the list). */
+let offlineText = 'checking…';
+let offlineTimer = 0;
+async function checkOffline(): Promise<void> {
+  let t: string, saving = false;
+  try {
+    if (!('serviceWorker' in navigator) || !('caches' in window)) t = 'not available in this browser';
+    else {
+      const c = await caches.open('mayhem-mobile-v3');
+      const listRes = await c.match('./precache.json');
+      if (!listRes) { saving = navigator.onLine; t = saving ? 'saving the app for use with no signal…' : 'not saved yet: open it once with internet'; }
+      else {
+        const list = await listRes.json() as { files: string[] };
+        const missing = (await Promise.all(list.files.map(f => c.match(f)))).filter(r => !r).length;
+        const tiles = (await (await caches.open('mayhem-tiles-v1')).keys()).length;
+        t = missing ? `${missing} file${missing === 1 ? '' : 's'} not saved yet: open it once with internet`
+          : `ready to use with no signal · ${tiles ? `${tiles} map tiles saved` : 'no map areas saved yet'} (maps show only areas viewed with internet)`;
+      }
+    }
+  } catch { t = 'could not be checked'; }
+  offlineText = t;
+  const el = q('#offline-state'); if (el) el.textContent = t;
+  clearTimeout(offlineTimer);
+  if (saving && settingsOpen()) offlineTimer = window.setTimeout(() => void checkOffline(), 3000);
 }
 function drawSettings(): void {
   const view = $('setview'), top = view.scrollTop;
