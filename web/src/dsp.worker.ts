@@ -15,6 +15,7 @@ import { JamProcessor } from './dsp/jam.js';   // FORK: jamming detection
 import { GpsProcessor } from './dsp/gps/acq.js';   // FORK: GPS L1 monitor
 import { SurveyProcessor } from './dsp/survey.js';   // FORK: Site Survey
 import { FoxProcessor } from './dsp/foxhunt.js';   // FORK: Fox Hunt
+import { NrfProcessor } from './dsp/nrf24.js';   // FORK: nRF24
 import { NavtexDecoder } from './dsp/navtex.js';   // FORK: NAVTEX
 import { CarrierMeter } from './dsp/ppm.js';
 import { fft, hann, loadIqAt, accumulatePower, powerDbFrom } from './fft.js';
@@ -172,6 +173,7 @@ const jam = new JamProcessor(emit);   // FORK: jamming detection (dsp/jam.ts)
 const gps = new GpsProcessor(emit);   // FORK: GPS L1 monitor (dsp/gps/acq.ts)
 const survey = new SurveyProcessor(emit);   // FORK: Site Survey (dsp/survey.ts)
 const fox = new FoxProcessor(emit);   // FORK: Fox Hunt (dsp/foxhunt.ts)
+const nrf = new NrfProcessor(emit);   // FORK: nRF24 (dsp/nrf24.ts)
 const tpms = new TpmsDecoder(emit);
 const acars = new AcarsDecoder(emit);
 const vdl2 = new Vdl2Decoder(emit);
@@ -671,6 +673,7 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'beacon406': beacon406.centerHz = centreHz; return beacon406;   // FORK: 406 MHz beacons
     case 'homing': homing.centerHz = centreHz; return homing;   // FORK: 121.5 MHz homing
     case 'navtex': navtex.centerHz = centreHz; return navtex;   // FORK: NAVTEX
+    case 'nrf': nrf.rx.rateBps = Number(m.nrfRate ?? 2e6); nrf.rx.offsetHz = Number(m.nrfOffset ?? -1e6); nrf.rx.legacy = !!m.nrfLegacy; return nrf;   // FORK: nRF24
     case 'fox': fox.meter.offsetHz = Number(m.foxOffsetHz ?? -250_000); fox.meter.bwHz = Number(m.foxBw ?? 25_000); return fox;   // FORK: Fox Hunt
     case 'survey': survey.begin(Number(m.surveyHz) || centreHz); return survey;   // FORK: Site Survey (each span's pass goes out on the next)
     case 'gps': if (typeof m.gpsClockHz === 'number') gps.setClock(m.gpsClockHz); return gps;   // FORK: GPS L1 monitor

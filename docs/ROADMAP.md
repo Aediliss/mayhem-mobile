@@ -142,7 +142,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | Done | Item | Reference | License |
 |---|---|---|---|
 | [x] | Horus Binary v1 / v2 (balloon telemetry) in Ham Radio → DIGITAL, positions to Ham Map | horusdemodlib (horus_l2.c, golay23.c, decoder.py) | LGPL-2.1 ✔ (LICENSE) |
-| [ ] | Mayhem parity: NRF24 (`nrf_rx`), Sigfox (`ui_sigfrx`), analog TV, AFSK RX | Mayhem | Mayhem GPL-3.0 ✔ |
+| [x] | NRF24 (nRF24L01+ Enhanced ShockBurst / ShockBurst, promiscuous) as its own app | Nordic nRF24L01+ Product Specification v1.0 | spec only (no Mayhem code used) |
+| [ ] | Mayhem parity: Sigfox (`ui_sigfrx`), analog TV, AFSK RX | Mayhem | Mayhem GPL-3.0 ✔ |
 | [ ] | Pagers: GSC; more on-site pagers | spec / recordings | — |
 | [ ] | CubeSat telemetry: FUNcube BPSK 1200, GMSK 9600 beacons | gr-satellites | GPL-3.0 ✔ |
 | [ ] | GOES HRIT/LRIT/EMWIN, Meteor HRPT (dish + LNA; say so in UI) | goestools; SatDump | check |
@@ -1160,6 +1161,23 @@ for "or later" first.
   Not done: Horus v3 (ASN.1) and the payload-ID → callsign list (fetched from GitHub by horusdemodlib: a network
   request), RTTY telemetry. Hardware: a Horus balloon launch (they are announced on the UKHAS / Project Horus lists),
   usually 434.200-434.660 MHz USB; compare with horus-gui and the SondeHub-Amateur map.
+- **NRF24** (`dsp/nrf24.ts`; FORK edits in the worker (the processor; rate, IF and legacy from the app message), main.ts
+  (the NRF24 app: channel, SCAN, rate, LEGACY, devices by address, the log), radio.ts (APP_NEEDS 2.4 GHz);
+  `test/nrf24.test.ts`): written from the nRF24L01+ specification: GFSK at 250 kbit/s, 1 or 2 Mbit/s, MSB first, the
+  preamble 0xAA / 0x55 by the address's first bit, 3-5 byte address, ESB's 9-bit control field, 0-32 byte payload, CRC-8
+  (0x07 from 0xFF) or CRC-16 (0x1021 from 0xFFFF) over address, control field and payload. Promiscuous, as Travis
+  Goodspeed's sniffing: after a preamble every address width and frame shape is tried and the CRC decides. The channel
+  1 MHz off the radio's centre (DC spike), mixed down, a one-bit low-pass, the FM discriminator; bursts gated on energy
+  10× the floor and searched only at their start (one preamble byte alone would find frames in noise), the carrier
+  offset as the mean of the first 8 bits, one bit stream per sample phase. Found while testing: the floor must start from
+  the first samples' mean (from zero, the first noise was a burst that never ended). Tests: ESB at 2 Mbit/s (5-byte
+  address, PID, 10-byte payload, CRC-16, 80 kHz off, 20 dB), 1 Mbit/s (3-byte address, CRC-8, no-ack), 250 kbit/s
+  (4-byte), an empty ACK; legacy ShockBurst with LEGACY; a flipped bit and noise give nothing; the CRC-16 check value.
+  Browser: the app, rate and channel, no console errors. Not done: following frequency-hopping devices (SCAN finds them
+  on one channel at a time), decrypting anything (many keyboards encrypt; by design), Bluetooth-mode nRF52s (the
+  Bluetooth app). Hardware: a HackRF near a cheap 2.4 GHz wireless mouse or an nRF24 sensor (an Arduino with an
+  nRF24L01 module and the RF24 library's GettingStarted sketch: channel 76, 1 Mbit/s, address "1Node"): its address
+  and payloads should appear; compare with an nRF24 sniffer (e.g. a second module in promiscuous mode).
 - **Feld Hell** (`dsp/ham/hell.ts`; FORK edits in the worker (the strip to SSTV's picture panel, PSK31's
   centre buttons) and main.ts (the DIGITAL tile, the panel without SSTV's or WEFAX's buttons, the caption);
   `test/hell.test.ts`): written from the mode's definition: one keyed tone, 245 pixels a second, 14 to a column. The

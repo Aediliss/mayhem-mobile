@@ -64,6 +64,7 @@ import type { SurveyPass } from './dsp/survey.js';   // FORK: Site Survey
 import { SiteSurvey, type SiteData } from './site-survey.js';   // FORK: Site Survey
 import { FoxPlot, headingOf } from './foxhunt.js';   // FORK: Fox Hunt
 import type { HorusPacket } from './dsp/ham/horus.js';   // FORK: Horus Binary
+import type { NrfFrame } from './dsp/nrf24.js';   // FORK: nRF24
 import { NAVTEX_CENTRE_HZ, type NavtexMessage } from './dsp/navtex.js';   // FORK: NAVTEX
 import { ADSL_CATEGORY, ADSL_EMERGENCY, ADSL_STATE, amtName, econList, type AdslPacket } from './dsp/adsl/frame.js';   // FORK: ADS-L (Gliders)
 import { dmeFor, navKind, pairedIls, type NavaidMsg } from './dsp/navaid.js';   // FORK: Navaids (pure helpers; the processor lives in the worker)
@@ -141,7 +142,7 @@ type Mode = 'WFM' | 'NFM' | 'AM' | 'USB' | 'LSB' | 'NONE';
  * decoders (ADS-B, BTLE, …) keep their own 2 Msps — their timing is built around it and they make no audio.
  */
 const RX_RATE = 1_920_000;
-type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox';   // FORK: + jam, gps, survey, fox, droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
+type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf';   // FORK: + jam, gps, survey, fox, nrf, droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -169,6 +170,7 @@ const APPS: AppDef[] = [
   { id: 'ert', title: 'Utility Meters', blurb: 'ERT · Gridstream · 802.15.4g', cat: 'Receive' },
   { id: 'btle', title: 'Bluetooth', blurb: 'BLE advertising · 2.4 GHz', cat: 'Receive' },
   { id: 'droneid', title: 'Drones', blurb: 'DJI DroneID · 2.4 GHz', cat: 'Receive' },   // FORK: DJI DroneID
+  { id: 'nrf', title: 'NRF24', blurb: 'keyboards · mice · toys · 2.4 GHz', cat: 'Receive' },   // FORK: nRF24
   { id: 'iridium', title: 'Iridium', blurb: 'Satellites · ring alerts · ACARS · 1.6 GHz', cat: 'Receive' },   // FORK: Iridium
   { id: 'navaid', title: 'Navaids', blurb: 'VOR radial · ILS · DME · idents', cat: 'Receive' },   // FORK: Navaids
   { id: 'adsl', title: 'Gliders', blurb: 'ADS-L traffic · 868 MHz (Europe)', cat: 'Receive' },   // FORK: ADS-L
@@ -1202,6 +1204,7 @@ function open(app: AppId | null): void {
     case 'jam': jamTune(); break;   // FORK: jamming detection
     case 'survey': surveyTune(); break;   // FORK: Site Survey
     case 'fox': foxTune(); break;   // FORK: Fox Hunt
+    case 'nrf': nrfTune(); break;   // FORK: nRF24
     case 'gps': configure('NONE', GPS_L1_HZ, GPS_FS, 40, 40, true, 'gps'); break;   // FORK: GPS L1 monitor at 2.048 MS/s
     case 'navtex': configure('NONE', NAVTEX_CENTRE_HZ, 2e6, 40, 40, true, 'navtex'); break;   // FORK: NAVTEX, 490 and 518 kHz at once from 1 MHz
     case 'iridium': { const sp = IRIDIUM_SPANS[iriUi.span]; configure('NONE', sp.centreHz, sp.rateHz, 32, 32, true, 'iridium'); break; }   // FORK: Iridium
@@ -1959,6 +1962,7 @@ const EMPTY: Record<string, [string, string, string[]]> = {
   droneid: ['droneid', 'No DJI drones heard yet', ['A DJI drone sends DroneID about every 600 ms while it is powered, on one of a few 2.4 GHz channels: AUTO steps through them', 'It needs a HackRF at 15.36 MS/s (each burst is 10 MHz wide); an RTL-SDR cannot reach 2.4 GHz or that rate', 'Newer DJI models encrypt DroneID: those show nothing here']],   // FORK: DJI DroneID
   iridium: ['iridium', 'No Iridium satellites heard yet', ['Ring alerts come several times a second from every Iridium satellite in view: an antenna that sees the sky (a patch or an active GPS-style antenna outside) hears them within a minute', 'The whole band (10 MS/s) needs a HackRF and a fast computer; an RTL-SDR covers the ring-alert span at 2 MS/s']],   // FORK: Iridium
   navtex: ['navtex', 'No NAVTEX message yet', ['Every NAVTEX station sends on a schedule, in its own ten-minute slots every four hours; 518 kHz is in English, 490 kHz national; at night they carry hundreds of kilometers', 'This is long wave: a long wire outside (10 m or more) does much better than a whip. 518 kHz is under the HackRF\'s rated 1 MHz floor: it still hears strong stations; an upconverter, or an RTL-SDR that samples HF directly, hears more']],   // FORK: NAVTEX
+  nrf: ['nrf', 'No nRF24 packets yet', ['Wireless keyboards and mice, toy drones and their remotes and many hobby sensors use Nordic nRF24 radios: 2400-2525 MHz in 1 MHz channels, at 2 Mbit/s, 1 Mbit/s or 250 kbit/s', 'SCAN steps through the channels and stays where packets turn up; set the rate the device uses (2M is the most common)', 'Packets are found without knowing the address: the CRC decides. A HackRF is needed (2.4 GHz)'],],   // FORK: nRF24
   fox: ['fox', 'Turn slowly', ['Set the fox\'s frequency, then turn a full circle slowly (about 30 s): each 10° keeps the strongest level heard while pointing there, and the bearing is where it peaks', 'A directional antenna (a Yagi, a tape-measure beam) gives a sharp peak; with the whip, hold the radio against your chest: your body shadows it, so it reads strongest facing the fox', 'Close in, the signal swamps everything: turn the gain down (LOW), or use an attenuator'],],   // FORK: Fox Hunt
   survey: ['survey', 'No new emitters', ['LEARN first, where you will watch: each span is visited in turn for 3 s, and every signal heard goes into the site\'s baseline (several passes, ideally at different times of day)', 'Then WATCH: a signal 10 dB or more above anything the baseline held at that frequency is a new emitter, listed here and in the report', 'SAVE keeps the site\'s baseline on this device; REPORT downloads a printable page, JSON the data'],],   // FORK: Site Survey
   gps: ['gps', 'No satellites yet', ['The first search covers ±40 kHz (a radio\'s clock can be that far off at 1.5 GHz) and takes about a minute; after it, searches are quick and follow the clock', 'A GPS antenna with a view of the sky: an active patch needs bias-tee power (HackRF: RADIO → bias tee; an RTL-SDR Blog V3/V4: its bias tee). Indoors, expect nothing', 'Satellites show at 35-50 dB-Hz. Four or more at the same strength, or one far above 50, is how a GPS simulator or spoofer looks'],],   // FORK: GPS L1 monitor
@@ -2228,6 +2232,7 @@ function render(app: AppId | null): void {
     case 'gps': renderGps(view); break;   // FORK: GPS L1 monitor
     case 'survey': renderSurvey(view); break;   // FORK: Site Survey
     case 'fox': renderFox(view); break;   // FORK: Fox Hunt
+    case 'nrf': renderNrf(view); break;   // FORK: nRF24
     case 'navtex': renderNavtex(view); break;   // FORK: NAVTEX
     case 'fpv': renderFpv(view); break;   // FORK: analog FPV video
     case 'vdl2': renderAcars(view, 'vdl2'); break;
@@ -4888,6 +4893,48 @@ function refreshFox(): void {
   }
 }
 // FORK: end Fox Hunt
+
+// FORK: --------------------------------------------------------------------------------------------- nRF24 (dsp/nrf24.ts)
+interface NrfDev { address: string; esb: boolean; ch: number; rate: number; count: number; first: number; last: number; payload: number[]; crc: number }
+const nrfUi = { ch: 76, rate: 2e6, legacy: false, scan: true, devs: new Map<string, NrfDev>(), timer: 0, holdUntil: 0 };
+function nrfTune(): void {
+  const u = nrfUi, fs = u.rate >= 2e6 ? 8e6 : 4e6;
+  configure('NONE', 2_400_000_000 + u.ch * 1e6 + 1e6, fs, 32, 40, true, 'nrf', { nrfRate: u.rate, nrfOffset: -1e6, nrfLegacy: u.legacy });
+  clearTimeout(u.timer);
+  if (u.scan) u.timer = window.setTimeout(() => { if (state.app !== 'nrf' || !u.scan) return; if (Date.now() < u.holdUntil) { nrfTune(); return; } u.ch = (u.ch + 1) % 126; nrfTune(); refreshNrf(); }, 300);
+}
+function onNrf(f: NrfFrame): void {
+  const u = nrfUi, now = Date.now(), d = u.devs.get(f.address) ?? { address: f.address, esb: f.esb, ch: u.ch, rate: f.rateBps, count: 0, first: now, last: now, payload: [], crc: f.crcBytes };
+  d.count++; d.last = now; d.ch = u.ch; d.payload = f.payload; d.esb = f.esb; d.crc = f.crcBytes;
+  u.devs.set(f.address, d); u.holdUntil = now + 5000;   // SCAN stays a while where packets are
+  if (state.app === 'nrf') refreshNrf();
+}
+function renderNrf(view: HTMLElement): void {
+  const u = nrfUi;
+  view.innerHTML = `
+    <section class="${visCls('nrf')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="controls">
+      <div class="ctlrow"><span class="rl">CH</span><input id="nrf-ch" class="txin num" type="number" min="0" max="125" value="${u.ch}" style="width:70px"><button id="nrf-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button>${segHtml([[2e6, '2M'], [1e6, '1M'], [250e3, '250K']].map(([v, l]) => `<button data-nrfr="${v}" class="${u.rate === v ? 'on' : ''}">${l}</button>`))}<button id="nrf-legacy" class="chip${u.legacy ? ' on' : ''}">LEGACY</button></div>
+      <div id="nrf-stats" class="caption"></div>
+      <div id="nrf-cards"></div>
+      <div id="nrf-log">${logHtml('nrf', 'listening…')}</div>
+      <div class="note about">nRF24L01+ packets, receive only, written from Nordic's product specification: Enhanced ShockBurst frames (and legacy ShockBurst with LEGACY) on 2400-2525 MHz at 2 Mbit/s, 1 Mbit/s or 250 kbit/s. The address is not known, so every address width and frame shape is tried after each preamble and the CRC decides (promiscuous sniffing). Only the start of each burst is searched, which keeps noise from making frames. SCAN steps through the 126 channels and stays 5 s where packets turn up. Payloads are shown as sent: many keyboards and mice encrypt them (Logitech Unifying, Microsoft); nothing here tries to break that. Needs a HackRF (2.4 GHz; 8 MS/s for 2 Mbit/s).</div>
+    </section>`;
+  scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
+  const ch = $('nrf-ch') as HTMLInputElement; ch.onchange = () => { const v = Math.round(Number(ch.value)); if (v >= 0 && v <= 125) { u.ch = v; u.scan = false; nrfTune(); render('nrf'); } };
+  $('nrf-scan').onclick = () => { u.scan = !u.scan; nrfTune(); render('nrf'); };
+  $('nrf-legacy').onclick = () => { u.legacy = !u.legacy; nrfTune(); render('nrf'); };
+  qa<HTMLButtonElement>('[data-nrfr]', view).forEach(b => b.onclick = () => { u.rate = Number(b.dataset.nrfr); nrfTune(); render('nrf'); });
+  refreshList('nrf'); refreshNrf();
+}
+function refreshNrf(): void {
+  if (state.app !== 'nrf') return;
+  const u = nrfUi, now = Date.now(), list = [...u.devs.values()].sort((a, b) => b.last - a.last);
+  const st = q('#nrf-stats'); if (st) st.textContent = `${u.scan ? 'SCANNING · ' : ''}CH ${u.ch} (${2400 + u.ch} MHz) · ${u.rate >= 1e6 ? `${u.rate / 1e6}M` : '250K'} · ${list.length} ADDRESS${list.length === 1 ? '' : 'ES'}`;
+  const cards = q('#nrf-cards');
+  if (cards) cards.innerHTML = list.length ? list.slice(0, 60).map(d => `<div class="mt-card ${now - d.last < 60_000 ? '' : 'dim'}"><div class="mt-h"><span class="mt-id">${esc(d.address)}</span><span class="mt-k"><b>${d.esb ? 'ESB' : 'SHOCKBURST'}</b><small>ch ${d.ch} · ${2400 + d.ch} MHz · ${d.rate >= 1e6 ? `${d.rate / 1e6} Mbit/s` : '250 kbit/s'} · CRC-${d.crc * 8}</small></span><span class="mt-live ${now - d.last < 5000 ? 'on' : ''}"><i></i>${bleAgo(now - d.last)}</span></div><div class="mt-clk"><b>${d.count}</b><small>${d.payload.length} B · ${esc(d.payload.map(x => x.toString(16).padStart(2, '0')).join(' ') || '(empty: an ACK)')}</small></div></div>`).join('') : emptyState('nrf');
+}
+// FORK: end nRF24
 
 // FORK: ------------------------------------------------------------------------------------------- NAVTEX (dsp/navtex.ts)
 const navtexUi = { msgs: [] as { m: NavtexMessage; ms: number; n: number }[] };
@@ -11479,6 +11526,7 @@ function clearApp(id: string): void {
   if (id === 'fpv') { fpvUi.seen.clear(); refreshFpv(); }   // FORK: analog FPV video
   if (id === 'navtex') { navtexUi.msgs = []; refreshNavtex(); }   // FORK: NAVTEX
   if (id === 'beacons') { beaconUi.seen.clear(); beaconUi.sel = ''; refreshBeacons(); }   // FORK: distress beacons
+  if (id === 'nrf') { nrfUi.devs.clear(); refreshNrf(); }   // FORK: nRF24
   if (id === 'fox') { foxUi.plot.clear(); foxUi.peak = -200; refreshFox(); }   // FORK: Fox Hunt
   if (id === 'survey') { surveyUi.site.clearAlerts(); surveyUi.lastGone = []; refreshSurvey(); }   // FORK: Site Survey (the baseline stays: NEW SITE starts another)
   if (id === 'gps') { gpsUi.result = null; gpsUi.history = []; refreshGps(); }   // FORK: GPS L1 monitor (the worker searches wide again)
@@ -12046,6 +12094,7 @@ function ensureWorker(): Worker {
       case 'gps': onGps(m); break;   // FORK: GPS L1 monitor
       case 'surveyPass': onSurveyPass(m.pass as SurveyPass); break;   // FORK: Site Survey
       case 'fox': onFox(m.levelDb as number, m.snrDb as number); break;   // FORK: Fox Hunt
+      case 'nrf': onNrf(m.f as NrfFrame); break;   // FORK: nRF24
       case 'horus': { const h = m.h as HorusPacket; if (h.lat || h.lon) hamSpots.dv(`HORUS${h.id}`, h.lat, h.lon, { dial: state.ham.freq, ms: Date.now(), text: `Horus Binary v${h.version} · ${h.alt} m · ${h.sats} sats` }); break; }   // FORK: Horus Binary → Ham Map
       case 'surveyTick': if (state.app === 'survey') refreshSurvey(); break;
       case 'homing': beaconUi.homing = m.s as HomingState; beaconUi.homingAt = Date.now(); refreshBeacons(); break;   // FORK: 121.5 MHz homing
@@ -12861,7 +12910,7 @@ const CARD_TITLE: Partial<Record<AppId, [string, string]>> = {
 const APP_TECH: Partial<Record<AppId, string>> = {
   audio: 'WFM · NFM · AM · SSB · RDS', hd: 'NRSC-5 · IBOC · FM HYBRID', fleet: 'P25 · DMR · NXDN · TETRA · SMARTNET',
   pager: 'POCSAG · FLEX · REFLEX', lora: 'LORA · MESHTASTIC · MESHCORE · LORAWAN', adsb: 'ADS-B · MODE S · 1090 MHZ',
-  uat: 'UAT · FIS-B · 978 MHZ', navaid: 'VOR · ILS · DME' /* FORK */, adsl: 'ADS-L · 868.2 / 868.4 MHZ' /* FORK */, dsc: 'DSC · CH 70 · 156.525 MHZ' /* FORK */, beacons: '406.0–406.1 MHZ · 121.5 MHZ' /* FORK */, jam: '319.5 · 345 · 433.92 · 915 MHZ · GPS L1' /* FORK */, gps: 'GPS L1 C/A · 1575.42 MHZ' /* FORK */, survey: 'SPECTRUM BASELINE · 300 MHZ–6 GHZ' /* FORK */, fox: 'RDF · LEVEL VS BEARING' /* FORK */, navtex: 'NAVTEX · 518 / 490 KHZ' /* FORK */, iridium: 'IRIDIUM · 1616–1626.5 MHZ' /* FORK */, acars: 'ACARS · VHF AIRBAND', vdl2: 'VDL MODE 2 · 136.975 MHZ', hfdl: 'HFDL · 3-22 MHZ' /* FORK */, trains: 'EOT · HOT · PTC 220 MHZ',
+  uat: 'UAT · FIS-B · 978 MHZ', navaid: 'VOR · ILS · DME' /* FORK */, adsl: 'ADS-L · 868.2 / 868.4 MHZ' /* FORK */, dsc: 'DSC · CH 70 · 156.525 MHZ' /* FORK */, beacons: '406.0–406.1 MHZ · 121.5 MHZ' /* FORK */, jam: '319.5 · 345 · 433.92 · 915 MHZ · GPS L1' /* FORK */, gps: 'GPS L1 C/A · 1575.42 MHZ' /* FORK */, survey: 'SPECTRUM BASELINE · 300 MHZ–6 GHZ' /* FORK */, fox: 'RDF · LEVEL VS BEARING' /* FORK */, nrf: 'NRF24L01+ · ENHANCED SHOCKBURST · 2.4 GHZ' /* FORK */, navtex: 'NAVTEX · 518 / 490 KHZ' /* FORK */, iridium: 'IRIDIUM · 1616–1626.5 MHZ' /* FORK */, acars: 'ACARS · VHF AIRBAND', vdl2: 'VDL MODE 2 · 136.975 MHZ', hfdl: 'HFDL · 3-22 MHZ' /* FORK */, trains: 'EOT · HOT · PTC 220 MHZ',
   ais: 'AIS · 161.975 / 162.025 MHZ', satcom: 'INMARSAT · STD-C EGC · AERO · L-BAND', cell: 'LTE · SIB · WEA · ETWS', devices: 'OOK · FSK · TPMS · Z-WAVE · 315–915 MHZ',
   js8: 'JS8 · 8-FSK · HF USB', ham: 'SSB · CW · FM · FT8 · SSTV',
   hamplus: 'FM · DMR · D-STAR · FUSION · P25 · NXDN · M17', cb: 'CB · 26.965–27.405 MHZ · AM · FM · SSB', gmrs: 'GMRS · FRS · MURS · NFM · CTCSS · DCS', aprs: 'APRS · AX.25 · 144.390 MHZ',
