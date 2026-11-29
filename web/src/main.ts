@@ -16,6 +16,7 @@ import { btleChannelFreq } from './dsp/btle.js';
 import { WIDE_CENTRE, WIDE_RATE } from './dsp/blewide.js';   // FORK: BLE long range
 import { wifiFreq, WIFI_RATE } from './dsp/wifi/proc.js';   // FORK: Wi-Fi
 import { zbFreq } from './dsp/zigbee.js';   // FORK: Zigbee / Thread
+import { brFreq } from './dsp/btbr.js';   // FORK: Bluetooth Classic
 import { BleTracker, KIND_LABEL, parseAdv, type BleDevice } from './ble.js';
 import { AcarsPlanes, labelMeaning, normReg, parseAcarsLine, type AcarsMsg } from './acars-planes.js';
 import { HFDL_BANDS, HFDL_FREQS, type HfdlPdu } from './dsp/hfdl/pdu.js';   // FORK: HFDL
@@ -152,7 +153,7 @@ type Mode = 'WFM' | 'NFM' | 'AM' | 'USB' | 'LSB' | 'NONE';
  * decoders (ADS-B, BTLE, …) keep their own 2 Msps — their timing is built around it and they make no audio.
  */
 const RX_RATE = 1_920_000;
-type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' | 'wifi' | 'zigbee' /* FORK: Wi-Fi, Zigbee */ /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
+type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' | 'wifi' | 'zigbee' | 'btbr' /* FORK: Wi-Fi, Zigbee, BT Classic */ /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -188,6 +189,7 @@ const APPS: AppDef[] = [
   { id: 'atsc3', title: 'ATSC 3.0', blurb: 'NextGen TV · bootstrap signalling', cat: 'Receive' },   // FORK: ATSC 3.0
   { id: 'wifi', title: 'Wi-Fi', blurb: 'beacons · Remote ID drones', cat: 'Receive' },   // FORK: Wi-Fi (802.11 OFDM)
   { id: 'zigbee', title: 'Zigbee / Thread', blurb: '802.15.4 · smart home mesh · 2.4 GHz', cat: 'Receive' },   // FORK: 802.15.4
+  { id: 'btbr', title: 'BT Classic', blurb: 'Bluetooth BR piconets · LAPs · 2.4 GHz', cat: 'Receive' },   // FORK: Bluetooth Classic
   { id: 'iridium', title: 'Iridium', blurb: 'Satellites · ring alerts · ACARS · 1.6 GHz', cat: 'Receive' },   // FORK: Iridium
   { id: 'navaid', title: 'Navaids', blurb: 'VOR radial · ILS · DME · idents', cat: 'Receive' },   // FORK: Navaids
   { id: 'adsl', title: 'Gliders', blurb: 'ADS-L traffic · 868 MHz (Europe)', cat: 'Receive' },   // FORK: ADS-L
@@ -1232,6 +1234,7 @@ function open(app: AppId | null): void {
     case 'atsc3': atsc3Tune(); break;   // FORK: ATSC 3.0
     case 'wifi': wifiTune(); break;   // FORK: Wi-Fi
     case 'zigbee': zbTune(); break;   // FORK: Zigbee / Thread
+    case 'btbr': brTune(); break;   // FORK: Bluetooth Classic
     case 'gps': configure('NONE', GPS_L1_HZ, GPS_FS, 40, 40, true, 'gps'); break;   // FORK: GPS L1 monitor at 2.048 MS/s
     case 'navtex': configure('NONE', NAVTEX_CENTRE_HZ, 2e6, 40, 40, true, 'navtex'); break;   // FORK: NAVTEX, 490 and 518 kHz at once from 1 MHz
     case 'iridium': { const sp = IRIDIUM_SPANS[iriUi.span]; configure('NONE', sp.centreHz, sp.rateHz, 32, 32, true, 'iridium'); break; }   // FORK: Iridium
@@ -1996,6 +1999,7 @@ const EMPTY: Record<string, [string, string, string[]]> = {
   atvx: ['atvx', 'No analog TV found', ['Most countries have switched analog TV off: SCAN looks for what is left (low-power stations, some countries, CCTV modulators, old consoles and VCRs on channel 3 / 4 or E36)', 'The picture is black and white: colour and sound are not decoded', 'A HackRF (20 MS/s) gives the full picture; a dongle (2.4 MS/s) only a blurred one, but enough to see a station is there'],],   // FORK: analog TV
   nrf: ['nrf', 'No nRF24 packets yet', ['Wireless keyboards and mice, toy drones and their remotes and many hobby sensors use Nordic nRF24 radios: 2400-2525 MHz in 1 MHz channels, at 2 Mbit/s, 1 Mbit/s or 250 kbit/s', 'SCAN steps through the channels and stays where packets turn up; set the rate the device uses (2M is the most common)', 'Packets are found without knowing the address: the CRC decides. A HackRF is needed (2.4 GHz)'],],   // FORK: nRF24
   zigbee: ['zigbee', 'No 802.15.4 frames yet', ['Zigbee, Thread and Matter-over-Thread devices (smart bulbs, plugs, sensors, locks) talk on 2.4 GHz channels 11-26, 5 MHz apart', 'SCAN steps through the channels and stays where frames turn up; a busy home network is often on 15, 20 or 25', 'A HackRF is needed (2.4 GHz)'],],   // FORK: Zigbee / Thread
+  btbr: ['btbr', 'No Bluetooth Classic access codes yet', ['Headsets, speakers, car kits and keyboards talk Bluetooth Classic: every packet starts with its piconet\'s LAP', 'Any channel will do: a piconet hops over all 79, so a busy one turns up within seconds', 'A HackRF is needed (2.4 GHz)'],],   // FORK: Bluetooth Classic
   fox: ['fox', 'Turn slowly', ['Set the fox\'s frequency, then turn a full circle slowly (about 30 s): each 10° keeps the strongest level heard while pointing there, and the bearing is where it peaks', 'A directional antenna (a Yagi, a tape-measure beam) gives a sharp peak; with the whip, hold the radio against your chest: your body shadows it, so it reads strongest facing the fox', 'Close in, the signal swamps everything: turn the gain down (LOW), or use an attenuator'],],   // FORK: Fox Hunt
   survey: ['survey', 'No new emitters', ['LEARN first, where you will watch: each span is visited in turn for 3 s, and every signal heard goes into the site\'s baseline (several passes, ideally at different times of day)', 'Then WATCH: a signal 10 dB or more above anything the baseline held at that frequency is a new emitter, listed here and in the report', 'SAVE keeps the site\'s baseline on this device; REPORT downloads a printable page, JSON the data'],],   // FORK: Site Survey
   gps: ['gps', 'No satellites yet', ['The first search covers ±40 kHz (a radio\'s clock can be that far off at 1.5 GHz) and takes about a minute; after it, searches are quick and follow the clock', 'A GPS antenna with a view of the sky: an active patch needs bias-tee power (HackRF: RADIO → bias tee; an RTL-SDR Blog V3/V4: its bias tee). Indoors, expect nothing', 'Satellites show at 35-50 dB-Hz. Four or more at the same strength, or one far above 50, is how a GPS simulator or spoofer looks'],],   // FORK: GPS L1 monitor
@@ -2273,6 +2277,7 @@ function render(app: AppId | null): void {
     case 'atsc3': renderAtsc3(view); break;   // FORK: ATSC 3.0
     case 'wifi': renderWifi(view); break;   // FORK: Wi-Fi
     case 'zigbee': renderZb(view); break;   // FORK: Zigbee / Thread
+    case 'btbr': renderBr(view); break;   // FORK: Bluetooth Classic
     case 'navtex': renderNavtex(view); break;   // FORK: NAVTEX
     case 'fpv': renderFpv(view); break;   // FORK: analog FPV video
     case 'vdl2': renderAcars(view, 'vdl2'); break;
@@ -5290,6 +5295,32 @@ function refreshZb(): void {
   if (cards) cards.innerHTML = list.slice(0, 40).map(n => `<div class="mt-card ${now - n.last < 60_000 ? '' : 'dim'}"><div class="mt-h"><span class="mt-id">PAN ${esc(n.pan)}</span><span class="mt-k"><b>${esc(n.network.split(' · ')[0] || '802.15.4')}</b><small>ch ${n.ch} · ${n.frames} frames${n.secured ? ` · ${n.secured} secured` : ''}</small></span></div>${n.network ? `<div class="li"><small>${esc(n.network)}</small></div>` : ''}<div class="li"><small>${n.devices.size} device${n.devices.size === 1 ? '' : 's'}: ${esc([...n.devices].slice(0, 8).join(', '))}${n.devices.size > 8 ? '…' : ''} · ${esc(Object.entries(n.types).map(([k, v]) => `${k} ${v}`).join(', '))}</small></div></div>`).join('');
 }
 // FORK: end Zigbee / Thread
+
+// FORK: ------------------------------------------------------------------------------------- Bluetooth Classic (dsp/btbr.ts)
+type BrLap = { lap: number; count: number; first: number; last: number; db: number; channels: number[]; name: string };
+const brUi = { ch: 39, laps: [] as BrLap[] };
+function brTune(): void { configure('NONE', brFreq(brUi.ch), 2e6, 32, 40, true, 'btbr', { brCh: brUi.ch }); }
+function renderBr(view: HTMLElement): void {
+  const u = brUi;
+  view.innerHTML = `
+    <section class="${visCls('btbr')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="controls">
+      <div class="ctlrow"><span class="rl">CH</span><input id="br-ch" class="txin num" type="number" min="0" max="78" value="${u.ch}" style="width:70px"><span id="br-stats" class="caption"></span></div>
+      <div id="br-cards" class="panel list"></div>
+      <div id="br-log">${logHtml('btbr', 'listening…')}</div>
+      <div class="note about">Bluetooth Classic (BR / EDR), receive only: every packet opens with an access code built from the LAP, the lower 24 bits of the piconet master's address, so one channel shows which piconets are near (headsets, speakers, cars, keyboards). A piconet hops 1600 times a second over channels 0–78 (2402–2480 MHz), so any one channel catches about one packet in 79. Nothing is followed or decoded past the access code. LAP 9E8B33 is the inquiry code of a device looking for others. The sync word's generator is libbtbb's (GPL-2.0-or-later). A HackRF is needed (2.4 GHz).</div>
+    </section>`;
+  scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
+  const ch = $('br-ch') as HTMLInputElement; ch.onchange = () => { const v = Math.round(Number(ch.value)); if (v >= 0 && v <= 78) { u.ch = v; brTune(); render('btbr'); } };
+  refreshList('btbr'); refreshBr();
+}
+function refreshBr(): void {
+  if (state.app !== 'btbr') return;
+  const u = brUi, now = Date.now(), list = [...u.laps].sort((a, b) => b.last - a.last);
+  const st = q('#br-stats'); if (st) st.textContent = `${brFreq(u.ch) / 1e6} MHz · ${list.length} LAP${list.length === 1 ? '' : 's'}`;
+  const c = q('#br-cards'); if (c) c.innerHTML = list.length ? list.slice(0, 60).map(l => `<div class="li${now - l.last < 60_000 ? '' : ' dim'}"><b>${l.lap.toString(16).toUpperCase().padStart(6, '0')}</b> <small>${l.name ? `${esc(l.name)} · ` : ''}${l.count} packets · ${l.db.toFixed(0)} dB · last ${Math.round((now - l.last) / 1000)} s ago</small></div>`).join('') : '<div class="li"><small>no access codes yet</small></div>';
+}
+// FORK: end Bluetooth Classic
 
 // FORK: ------------------------------------------------------------------------------------------- NAVTEX (dsp/navtex.ts)
 const navtexUi = { msgs: [] as { m: NavtexMessage; ms: number; n: number }[] };
@@ -12526,6 +12557,7 @@ function ensureWorker(): Worker {
       case 'atsc3': case 'atsc3Tick': onAtsc3(m); break;   // FORK: ATSC 3.0
       case 'wifi': onWifi(m); break;   // FORK: Wi-Fi
       case 'zigbee': onZb(m); break;   // FORK: Zigbee / Thread
+      case 'btbr': brUi.laps = m.laps as BrLap[]; refreshBr(); break;   // FORK: Bluetooth Classic
       case 'atvField': onAtvField(m as unknown as { ch: string; width: number; lines: number; pixels: Uint8ClampedArray }); break;
       case 'horus': { const h = m.h as HorusPacket; if (h.lat || h.lon) hamSpots.dv(`HORUS${h.id}`, h.lat, h.lon, { dial: state.ham.freq, ms: Date.now(), text: `Horus Binary v${h.version} · ${h.alt} m · ${h.sats} sats` }); break; }   // FORK: Horus Binary → Ham Map
       case 'surveyTick': if (state.app === 'survey') refreshSurvey(); break;
