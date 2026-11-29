@@ -37,6 +37,17 @@ export function eepPlan(e: Eep): { bits: number; plan: Uint8Array } | null {
   return { bits, plan: Uint8Array.from(plan) };
 }
 
+/** Table 15 (UEP protection profiles): kbit/s, level, L1-L4, PI1-PI4 (0 when L4 is 0), padding bits. */
+const UEP_PROFILES: number[][] = [[32,5,3,4,17,0,5,3,2,0,0], [32,4,3,3,18,0,11,6,5,0,0], [32,3,3,4,14,3,15,9,6,8,0], [32,2,3,4,14,3,22,13,8,13,0], [32,1,3,5,13,3,24,17,12,17,4], [48,5,4,3,26,3,5,4,2,3,0], [48,4,3,4,26,3,9,6,4,6,0], [48,3,3,4,26,3,15,10,6,9,4], [48,2,3,4,26,3,24,14,8,15,0], [48,1,3,5,25,3,24,18,13,18,0], [56,5,6,10,23,3,5,4,2,3,0], [56,4,6,10,23,3,9,6,4,5,0], [56,3,6,12,21,3,16,7,6,9,0], [56,2,6,10,23,3,23,13,8,13,8], [64,5,6,9,31,2,5,3,2,3,0], [64,4,6,9,33,0,11,6,5,0,0], [64,3,6,12,27,3,16,8,6,9,0], [64,2,6,10,29,3,23,13,8,13,8], [64,1,6,11,28,3,24,18,12,18,4], [80,5,6,10,41,3,6,3,2,3,0], [80,4,6,10,41,3,11,6,5,6,0], [80,3,6,11,40,3,16,8,6,7,0], [80,2,6,10,41,3,23,13,8,13,8], [80,1,6,10,41,3,24,17,12,18,4], [96,5,7,9,53,3,5,4,2,4,0], [96,4,7,10,52,3,9,6,4,6,0], [96,3,6,12,51,3,16,9,6,10,4], [96,2,6,10,53,3,22,12,9,12,0], [96,1,6,13,50,3,24,18,13,19,0], [112,5,14,17,50,3,5,4,2,5,0], [112,4,11,21,49,3,9,6,4,8,0], [112,3,11,23,47,3,16,8,6,9,0], [112,2,11,21,49,3,23,12,9,14,4], [128,5,12,19,62,3,5,3,2,4,0], [128,4,11,21,61,3,11,6,5,7,0], [128,3,11,22,60,3,16,9,6,10,4], [128,2,11,21,61,3,22,12,9,14,0], [128,1,11,20,62,3,24,17,13,19,8], [160,5,11,19,87,3,5,4,2,4,0], [160,4,11,23,83,3,11,6,5,9,0], [160,3,11,24,82,3,16,8,6,11,0], [160,2,11,21,85,3,22,11,9,13,0], [160,1,11,22,84,3,24,18,12,19,0], [192,5,11,20,110,3,6,4,2,5,0], [192,4,11,22,108,3,10,6,4,9,0], [192,3,11,24,106,3,16,10,6,11,0], [192,2,11,20,110,3,22,13,9,13,8], [192,1,11,21,109,3,24,20,13,24,0], [224,5,12,22,131,3,8,6,2,6,4], [224,4,12,26,127,3,12,8,4,11,0], [224,3,11,20,134,3,16,10,7,9,0], [224,2,11,22,132,3,24,16,10,15,0], [224,1,11,24,130,3,24,20,12,20,4], [256,5,11,24,154,3,6,5,2,5,0], [256,4,11,24,154,3,12,9,5,10,4], [256,3,11,27,151,3,16,10,7,10,0], [256,2,11,22,156,3,24,14,10,13,8], [256,1,11,26,152,3,24,19,14,18,4], [320,5,11,26,200,3,8,5,2,6,4], [320,4,11,25,201,3,13,9,5,10,8], [320,2,11,26,200,3,24,17,9,17,0], [384,5,11,27,247,3,8,6,2,7,0], [384,3,11,24,250,3,16,9,7,10,4], [384,1,12,28,245,3,24,20,14,23,8]];
+/** A UEP sub-channel's logical frame (classic DAB audio): I bits and the plan (its padding bits are not coded). */
+export function uepPlan(kbps: number, level: number): { bits: number; plan: Uint8Array; padding: number } | null {
+  const r = UEP_PROFILES.find(x => x[0] === kbps && x[1] === level); if (!r) return null;
+  const [, , L1, L2, L3, L4, P1, P2, P3, P4, padding] = r, plan: number[] = [];
+  [[L1, P1], [L2, P2], [L3, P3], [L4, P4]].forEach(([L, P]) => { for (let b = 0; b < L; b++) { const v = PUNCT[P - 1]; for (let k = 0; k < 4; k++) plan.push(...v); } });
+  plan.push(...VT);
+  return { bits: kbps * 24, plan: Uint8Array.from(plan), padding };
+}
+
 /** Soft bits (positive = 1) of a punctured codeword → the I data bits, by a full Viterbi (terminated). */
 export function viterbiPlan(soft: ArrayLike<number>, plan: Uint8Array, nBits: number): Uint8Array {
   const steps = nBits + 6, m = new Float32Array(4 * steps); let k = 0;
@@ -69,8 +80,9 @@ export function convPlan(a: ArrayLike<number>, plan: Uint8Array): Uint8Array {
 export class SubChannelRx {
   onFrame: (bytes: Uint8Array) => void = () => {};
   private readonly ring: Float32Array[] = []; private readonly plan: Uint8Array; private readonly bits: number; private readonly pr: Uint8Array;
-  constructor(readonly startCu: number, readonly e: Eep) {
-    const p = eepPlan(e); if (!p) throw new Error('not an EEP size');
+  /** [e]: an EEP sub-channel, or a UEP one given as its plan. */
+  constructor(readonly startCu: number, readonly e: Eep | { sizeCu: number; plan: { bits: number; plan: Uint8Array } }) {
+    const p = 'plan' in e ? e.plan : eepPlan(e); if (!p) throw new Error('not an EEP size');
     this.plan = p.plan; this.bits = p.bits; this.pr = prbs(this.bits);
   }
   /** A whole CIF (55 296 soft bits). */
@@ -85,6 +97,28 @@ export class SubChannelRx {
     const b = viterbiPlan(soft, this.plan, this.bits), out = new Uint8Array(this.bits >> 3);
     for (let i = 0; i < this.bits; i++) if (b[i] ^ this.pr[i]) out[i >> 3] |= 0x80 >> (i & 7);
     this.onFrame(out);
+  }
+}
+
+/** Classic DAB audio: logical frames → MPEG Audio Layer II frames, found by their sync word and the length the header
+ *  gives (one frame a logical frame at 48 kHz; at 24 kHz a frame spans two). */
+export class Mp2Framer {
+  onFrame: (f: Uint8Array) => void = () => {};
+  private buf = new Uint8Array(0);
+  push(b: Uint8Array): void {
+    const n = new Uint8Array(this.buf.length + b.length); n.set(this.buf); n.set(b, this.buf.length); this.buf = n;
+    let i = 0;
+    while (i + 4 <= this.buf.length) {
+      if (this.buf[i] !== 0xFF || (this.buf[i + 1] & 0xF6) !== 0xF4) { i++; continue; }
+      const br = (this.buf[i + 2] >> 4) - 1, sf = (this.buf[i + 2] >> 2) & 3, m1 = (this.buf[i + 1] & 8) !== 0;
+      if (br < 0 || br > 13 || sf === 3) { i++; continue; }
+      const kb = (m1 ? [32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384] : [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160])[br];
+      const hz = (m1 ? [44100, 48000, 32000] : [22050, 24000, 16000])[sf], len = Math.floor(144000 * kb / hz) + ((this.buf[i + 2] >> 1) & 1);
+      if (i + len > this.buf.length) break;
+      this.onFrame(this.buf.slice(i, i + len)); i += len;
+    }
+    this.buf = this.buf.slice(i);
+    if (this.buf.length > 8192) this.buf = this.buf.slice(-4096);
   }
 }
 
@@ -158,7 +192,7 @@ export function superframe(aus: Uint8Array[], params: DabPlusParams, kbps: numbe
 /** For tests: logical frames of a sub-channel → each frame's CIF slice (scrambled, coded, interleaved). */
 export class SubChannelTx {
   private readonly hist: Uint8Array[] = []; private readonly plan: Uint8Array; private readonly bits: number; private readonly pr: Uint8Array;
-  constructor(readonly e: Eep) { const p = eepPlan(e)!; this.plan = p.plan; this.bits = p.bits; this.pr = prbs(this.bits); }
+  constructor(readonly e: Eep | { sizeCu: number; plan: { bits: number; plan: Uint8Array } }) { const p = 'plan' in e ? e.plan : eepPlan(e)!; this.plan = p.plan; this.bits = p.bits; this.pr = prbs(this.bits); }
   next(bytes: Uint8Array): Uint8Array {
     const a = new Uint8Array(this.bits); for (let i = 0; i < this.bits; i++) a[i] = ((bytes[i >> 3] >> (7 - (i & 7))) & 1) ^ this.pr[i];
     this.hist.unshift(convPlan(a, this.plan)); if (this.hist.length > 16) this.hist.pop();

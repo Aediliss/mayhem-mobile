@@ -79,7 +79,7 @@ export function ficDecode(soft: ArrayLike<number>): Uint8Array {
 }
 
 // ---- FIGs -------------------------------------------------------------------------------------------------------------
-export interface DabSubCh { id: number; start: number; size: number; protection: string; kbps: number; eep?: { set: 'A' | 'B'; level: number } }
+export interface DabSubCh { id: number; start: number; size: number; protection: string; kbps: number; eep?: { set: 'A' | 'B'; level: number }; uep?: { level: number } }
 export interface DabService { sid: number; label: string; components: { subCh: number; ascty: number; tmid: number; primary: boolean }[] }
 export interface DabEnsemble { eid: number; label: string; cifCount: number; subChannels: Map<number, DabSubCh>; services: Map<number, DabService> }
 export function newEnsemble(): DabEnsemble { return { eid: -1, label: '', cifCount: -1, subChannels: new Map(), services: new Map() }; }
@@ -126,7 +126,7 @@ function fig0(d: Uint8Array, e: DabEnsemble): void {
       const id = d[q] >> 2, start = ((d[q] & 3) << 8) | d[q + 1], long = d[q + 2] >> 7;
       if (!long) {
         const u = UEP[d[q + 2] & 63];
-        if (u) e.subChannels.set(id, { id, start, size: u[0], protection: `UEP ${u[1]}`, kbps: u[2] });
+        if (u) e.subChannels.set(id, { id, start, size: u[0], protection: `UEP ${u[1]}`, kbps: u[2], uep: { level: u[1] } });
         q += 3;
       } else {
         if (q + 4 > d.length) break;

@@ -5,7 +5,9 @@
 import type { Emit, IqProcessor } from '../core.js';
 import { DabOfdm, FS } from './ofdm.js';
 import { ficDecode, newEnsemble, parseFib, type DabEnsemble } from './fic.js';
-import { CIF_BITS, SubChannelRx, SuperframeRx } from './msc.js';
+import { CIF_BITS, Mp2Framer, SubChannelRx, SuperframeRx, uepPlan } from './msc.js';
+import { Mp2Decoder } from './mp2.js';
+import { SincResampler } from '../audiorate.js';
 import { DabAudio } from './aac.js';
 
 export function ensembleView(e: DabEnsemble): { eid: number; label: string; services: { sid: number; label: string; kind: string; kbps: number; protection: string; subCh: number }[] } {
@@ -51,6 +53,28 @@ export class DabProcessor implements IqProcessor {
       if (this.sfr && this.frames - this.lastStat >= 5) { this.lastStat = this.frames; this.emit({ type: 'dabAudio', state: 'playing', sid: this.want, ...this.sfr.stats }); }
     };
   }
+  private mp2Ok = 0; private mp2Bad = 0;
+  /** Classic DAB: the sub-channel's logical frames are MPEG Layer II frames. */
+  private mp2Path(start: number, size: number, kbps: number, uepLevel: number | undefined, eep: { set: 'A' | 'B'; level: number } | undefined): void {
+    const plan = uepLevel ? uepPlan(kbps, uepLevel) : null;
+    if (!plan && !eep) { this.emit({ type: 'dabAudio', state: 'error', msg: `no protection profile for ${kbps} kbit/s` }); return; }
+    this.sub = new SubChannelRx(start, plan ? { sizeCu: size, plan } : { set: eep!.set, level: eep!.level, sizeCu: size });
+    this.sfr = null; this.mp2Ok = 0; this.mp2Bad = 0;
+    const framer = new Mp2Framer(), dec = new Mp2Decoder(); let rs: SincResampler[] = [], rsRate = 48000;
+    this.sub.onFrame = b => framer.push(b);
+    framer.onFrame = f => {
+      const p = dec.decode(f); if (!p) { this.mp2Bad++; return; }
+      this.mp2Ok++;
+      if (p.rate !== 48000) {
+        if (rsRate !== p.rate) { rsRate = p.rate; rs = [new SincResampler(p.rate, 48000), new SincResampler(p.rate, 48000)]; }
+        const m = Math.ceil(1152 * 48000 / p.rate) + 64, l = new Float32Array(m), r = new Float32Array(m);
+        const k = rs[0].process(p.left, 1152, l); rs[1].process(p.channels > 1 ? p.right : p.left, 1152, r);
+        this.audio.onPcm(l.slice(0, k), r.slice(0, k));
+      } else this.audio.onPcm(p.left, p.channels > 1 ? p.right : p.left.slice());
+      if ((this.mp2Ok + this.mp2Bad) % 40 === 0) this.emit({ type: 'dabAudio', state: 'playing', sid: this.want, auOk: this.mp2Ok, auBad: this.mp2Bad, fixed: 0 });
+    };
+    this.emit({ type: 'dabAudio', state: 'starting', sid: this.want, kbps });
+  }
   /** Play service [sid] (-1: stop). */
   play(sid: number): void { this.want = sid; this.subKey = ''; this.sub = null; this.sfr = null; this.audio.close(); this.ofdm.wantMsc = sid >= 0; this.follow(); }
   /** (Re)build the sub-channel receivers when the wanted service's sub-channel is known or changes. */
@@ -60,7 +84,8 @@ export class DabProcessor implements IqProcessor {
     if (!s || !c || !sc) return;
     const key = `${sc.id}/${sc.start}/${sc.size}/${sc.protection}`; if (key === this.subKey) return;
     this.subKey = key;
-    if (c.tmid !== 0 || c.ascty !== 63) { this.emit({ type: 'dabAudio', state: 'error', msg: c.ascty === 0 ? 'DAB (MP2) audio is not decoded yet: DAB+ services play' : 'not an audio service' }); this.sub = null; this.sfr = null; return; }
+    if (c.tmid === 0 && c.ascty === 0) { this.mp2Path(sc.start, sc.size, sc.kbps, sc.uep?.level, sc.eep); return; }
+    if (c.tmid !== 0 || c.ascty !== 63) { this.emit({ type: 'dabAudio', state: 'error', msg: 'not an audio service' }); this.sub = null; this.sfr = null; return; }
     if (!sc.eep) { this.emit({ type: 'dabAudio', state: 'error', msg: 'unequal error protection: not a DAB+ sub-channel' }); return; }
     this.sub = new SubChannelRx(sc.start, { set: sc.eep.set, level: sc.eep.level, sizeCu: sc.size });
     this.sfr = new SuperframeRx(sc.kbps);
