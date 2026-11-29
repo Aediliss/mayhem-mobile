@@ -26,6 +26,7 @@ import { DectProcessor } from './dsp/dect.js';   // FORK: DECT
 import { GsmProcessor, type GsmBand } from './dsp/gsm/rx.js';   // FORK: GSM BCCH
 import { NrProcessor } from './dsp/nr/proc.js';   // FORK: 5G NR SSB / MIB
 import { GoesProcessor } from './dsp/goes/proc.js';   // FORK: GOES HRIT
+import { MeteorProcessor } from './dsp/meteor/proc.js';   // FORK: Meteor HRPT
 import { NavtexDecoder } from './dsp/navtex.js';   // FORK: NAVTEX
 import { CarrierMeter } from './dsp/ppm.js';
 import { fft, hann, loadIqAt, accumulatePower, powerDbFrom } from './fft.js';
@@ -204,6 +205,7 @@ const dect = new DectProcessor(emit);   // FORK: DECT (dsp/dect.ts)
 const gsm = new GsmProcessor(emit);   // FORK: GSM BCCH (dsp/gsm)
 const nr = new NrProcessor(emit);   // FORK: 5G NR SSB / MIB (dsp/nr)
 const goes = new GoesProcessor(emit);   // FORK: GOES HRIT (dsp/goes)
+const meteor = new MeteorProcessor(emit);   // FORK: Meteor HRPT (dsp/meteor)
 dab.onPcm = (l, r) => { if (audioPort && processor === dab) audioPort.postMessage({ l, r }, [l.buffer, r.buffer]); };   // FORK: DAB+ audio
 const tpms = new TpmsDecoder(emit);
 const acars = new AcarsDecoder(emit);
@@ -757,6 +759,7 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'atsc3': atsc3.tune(Number(m.atsc3Ch ?? 0)); return atsc3;   // FORK: ATSC 3.0
     case 'btbr': btbr.channel = Number(m.brCh ?? 39); return btbr;   // FORK: Bluetooth Classic
     case 'dect': dect.channel = Number(m.dectCh ?? 0); return dect;   // FORK: DECT
+    case 'meteor': return meteor;   // FORK: Meteor HRPT
     case 'goes': goes.baud = Number(m.goesBaud ?? 927_000); return goes;   // FORK: GOES HRIT
     case 'nr': nr.gscn = Number(m.nrGscn ?? 0); nr.freqHz = Number(m.nrHz ?? 0); nr.scs = Number(m.nrScs ?? 30) === 15 ? 15 : 30; nr.lmax = Number(m.nrLmax ?? 4); nr.sib1 = (m.nrSib1 ?? null) as typeof nr.sib1; return nr;   // FORK: 5G NR (+ SIB1 mode)
     case 'gsm': gsm.arfcn = Number(m.gsmArfcn ?? 1); gsm.band = (m.gsmBand ?? 'GSM900') as GsmBand; return gsm;   // FORK: GSM BCCH

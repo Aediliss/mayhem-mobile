@@ -20,6 +20,7 @@ import { gsmArfcnHz, GSM_BANDS, GSM_RATE, GSM_OFFSET, type GsmBand } from './dsp
 import { NR_BANDS, bandGscns, gscnHz, lmaxFor, NFFT as NR_NFFT } from './dsp/nr/ssb.js';   // FORK: 5G NR
 import { coreset0 as nrCoreset0, sib1Tuning, SIB1_FS } from './dsp/nr/sib1.js';   // FORK: 5G NR SIB1
 import { GOES_RATE, GOES_HRIT_HZ } from './dsp/goes/proc.js';   // FORK: GOES HRIT
+import { HRPT_HZ, HRPT_RATE, MSU_W } from './dsp/meteor/hrpt.js';   // FORK: Meteor HRPT
 import type { WlanSnap } from './dsp/wlan/model.js';
 import { WLAN_STOPS, WLAN_DWELL_MS, loadOui, netCard, netDetail, clientCard, clientDetail, panCard, panDetail } from './wlan-ui.js';
 import { BleTracker, KIND_LABEL, parseAdv, type BleDevice } from './ble.js';
@@ -162,7 +163,7 @@ type Mode = 'WFM' | 'NFM' | 'AM' | 'USB' | 'LSB' | 'NONE';
  * decoders (ADS-B, BTLE, …) keep their own 2 Msps — their timing is built around it and they make no audio.
  */
 const RX_RATE = 1_920_000;
-type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' /* FORK: BT Classic, DECT, GSM, 5G NR, GOES */ /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
+type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' /* FORK: BT Classic, DECT, GSM, 5G NR, GOES, Meteor */ /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -200,6 +201,7 @@ const APPS: AppDef[] = [
   { id: 'btbr', title: 'BT Classic', blurb: 'Bluetooth BR piconets · LAPs · 2.4 GHz', cat: 'Receive' },   // FORK: Bluetooth Classic
   { id: 'dect', title: 'DECT', blurb: 'cordless phone base stations · RFPI · 1.9 GHz', cat: 'Receive' },   // FORK: DECT (identity only)
   { id: 'gsm', title: 'GSM Cells', blurb: '2G base stations · network · cell ID · BCCH', cat: 'Receive' },   // FORK: GSM BCCH (identity only)
+  { id: 'meteor', title: 'Meteor HRPT', blurb: 'MSU-MR images · 6 channels · 1.7 GHz', cat: 'Receive' },   // FORK: Meteor HRPT
   { id: 'goes', title: 'GOES HRIT', blurb: 'weather satellite images · EMWIN · 1694.1 MHz', cat: 'Receive' },   // FORK: GOES HRIT
   { id: 'nr', title: '5G NR Cells', blurb: 'SSB · PCI · beams · MIB', cat: 'Receive' },   // FORK: 5G NR (identity only)
   { id: 'iridium', title: 'Iridium', blurb: 'Satellites · ring alerts · ACARS · 1.6 GHz', cat: 'Receive' },   // FORK: Iridium
@@ -1252,6 +1254,7 @@ function open(app: AppId | null): void {
     case 'gsm': gsmTune(); break;   // FORK: GSM BCCH
     case 'nr': nrTune(); break;   // FORK: 5G NR
     case 'goes': goesTune(); break;   // FORK: GOES HRIT
+    case 'meteor': configure('NONE', HRPT_HZ, HRPT_RATE, 40, 40, true, 'meteor'); break;   // FORK: Meteor HRPT
     case 'gps': configure('NONE', GPS_L1_HZ, GPS_FS, 40, 40, true, 'gps'); break;   // FORK: GPS L1 monitor at 2.048 MS/s
     case 'navtex': configure('NONE', NAVTEX_CENTRE_HZ, 2e6, 40, 40, true, 'navtex'); break;   // FORK: NAVTEX, 490 and 518 kHz at once from 1 MHz
     case 'iridium': { const sp = IRIDIUM_SPANS[iriUi.span]; configure('NONE', sp.centreHz, sp.rateHz, 32, 32, true, 'iridium'); break; }   // FORK: Iridium
@@ -2017,6 +2020,7 @@ const EMPTY: Record<string, [string, string, string[]]> = {
   atvx: ['atvx', 'No analog TV found', ['Most countries have switched analog TV off: SCAN looks for what is left (low-power stations, some countries, CCTV modulators, old consoles and VCRs on channel 3 / 4 or E36)', 'The picture is black and white: colour and sound are not decoded', 'A HackRF (20 MS/s) gives the full picture; a dongle (2.4 MS/s) only a blurred one, but enough to see a station is there'],],   // FORK: analog TV
   nrf: ['nrf', 'No nRF24 packets yet', ['Wireless keyboards and mice, toy drones and their remotes and many hobby sensors use Nordic nRF24 radios: 2400-2525 MHz in 1 MHz channels, at 2 Mbit/s, 1 Mbit/s or 250 kbit/s', 'SCAN steps through the channels and stays where packets turn up; set the rate the device uses (2M is the most common)', 'Packets are found without knowing the address: the CRC decides. A HackRF is needed (2.4 GHz)'],],   // FORK: nRF24
   btbr: ['btbr', 'No Bluetooth Classic access codes yet', ['Headsets, speakers, car kits and keyboards talk Bluetooth Classic: every packet starts with its piconet\'s LAP', 'Any channel will do: a piconet hops over all 79, so a busy one turns up within seconds', 'A HackRF is needed (2.4 GHz)'],],   // FORK: Bluetooth Classic
+  meteor: ['meteor', 'No Meteor pass yet', ['Meteor-M N2-3 and N2-4 send HRPT on 1700 MHz during each pass (about 15 minutes, a few times a day): a small dish (60–90 cm) or a helix that follows the satellite, an LNA, then a HackRF', 'Carrier lock comes first, then frames; the picture grows a line at a time (six lines a second)', 'An RTL-SDR cannot reach 3 MS/s reliably: a HackRF is needed'],],   // FORK: Meteor HRPT
   goes: ['goes', 'Nothing from GOES yet', ['GOES-East (GOES-19, 75.2° W) and GOES-West (GOES-18, 137.2° W) send HRIT on 1694.1 MHz: a dish (about 1 m, or a 60 cm grid with a good LNA) pointed at the satellite, a filtered LNA, then the radio', 'Lock comes first (the BPSK carrier, then frame sync); images, administrative text and EMWIN weather bulletins follow as files arrive', 'An RTL-SDR at 2.4 MS/s is enough; a HackRF works too'],],   // FORK: GOES HRIT
   nr: ['nr', 'No 5G cell yet', ['Every 5G cell sends its SS/PBCH block (sync signals and the MIB) every 20 ms, on the sync raster (GSCN)', 'SCAN steps through the band\'s raster; a block found shows its PCI, beams and MIB at once', 'A HackRF is needed: the block is 3.6 MHz (15 kHz spacing) or 7.2 MHz (30 kHz) wide'],],   // FORK: 5G NR
   gsm: ['gsm', 'No GSM cell yet', ['A GSM carrier sends its frequency correction burst ten times every 235 ms; once one is found the cell\'s BSIC shows at once and its network and cell ID within a second or two', 'SCAN steps through the band and stays on a carrier while it locks; or type an ARFCN and TUNE', 'GSM 850 / 900 on an RTL-SDR or a HackRF; 1800 / 1900 need a HackRF. Many countries have switched 2G off'],],   // FORK: GSM BCCH
@@ -2302,6 +2306,7 @@ function render(app: AppId | null): void {
     case 'gsm': renderGsm(view); break;   // FORK: GSM BCCH
     case 'nr': renderNr(view); break;   // FORK: 5G NR
     case 'goes': renderGoes(view); break;   // FORK: GOES HRIT
+    case 'meteor': renderMeteor(view); break;   // FORK: Meteor HRPT
     case 'navtex': renderNavtex(view); break;   // FORK: NAVTEX
     case 'fpv': renderFpv(view); break;   // FORK: analog FPV video
     case 'wlan': renderWlan(view); break;
@@ -5499,6 +5504,46 @@ function onGoes(m: Record<string, unknown>): void {
   refreshGoes();
 }
 // FORK: end GOES HRIT
+
+// FORK: ------------------------------------------------------------------------------------------------ Meteor HRPT (dsp/meteor)
+const meteorUi = { rows: [] as Uint8Array[], stats: null as null | { carrier: boolean; freqHz: number; mode: string; cadus: number; lines: number }, view: '221' };
+function renderMeteor(view: HTMLElement): void {
+  const u = meteorUi, views: [string, string][] = [['221', 'RGB 2-2-1'], ['123', 'RGB 1-2-3'], ['1', 'CH 1'], ['2', 'CH 2'], ['3', 'CH 3'], ['4', 'CH 4'], ['5', 'CH 5'], ['6', 'CH 6']];
+  view.innerHTML = `<div class="split">
+    <section class="${visCls('meteor')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="panel controls">
+      <div id="met-stats" class="caption"></div>
+      <div class="row" style="flex-wrap:wrap">${views.map(([k, t]) => `<button class="chip${k === u.view ? ' on' : ''}" data-metv="${k}">${t}</button>`).join('')}<button id="met-clear" class="chip">CLEAR</button></div>
+      <div class="panel" style="overflow:auto;max-height:70vh"><canvas id="met-img" width="${MSU_W}" height="1" style="width:100%;background:#000"></canvas></div>
+      <div id="met-log">${logHtml('meteor', 'listening…')}</div>
+      <div class="note about">Meteor-M N2-3 / N2-4 HRPT, receive only: 665.4 kbit/s phase modulation on 1700 MHz, 1024-byte frames, the MSU-MR imager's six channels (1572 pixels, 10 bits; 1–3 visible and near infrared, 4–6 infrared) a line at a time. Frame and pixel layout as SatDump (GPL-3.0) reads them; the demodulator is our own. Needs a small dish or a helix tracking the pass, an LNA and a HackRF at 3 MS/s.</div>
+    </section></div>`;
+  scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
+  qa<HTMLButtonElement>('[data-metv]', view).forEach(b => b.onclick = () => { u.view = b.dataset.metv!; render('meteor'); });
+  $('met-clear').onclick = () => { u.rows = []; worker?.postMessage({ type: 'clear' }); render('meteor'); };
+  refreshList('meteor'); drawMeteor(true);
+}
+function drawMeteor(all = false, from = 0): void {
+  if (state.app !== 'meteor') return;
+  const u = meteorUi, s = u.stats, st = q('#met-stats');
+  if (st) st.textContent = `${s?.carrier ? 'CARRIER LOCKED' : 'NO CARRIER'}${s ? ` · ${s.freqHz >= 0 ? '+' : ''}${(s.freqHz / 1000).toFixed(1)} kHz${s.mode ? ` · ${s.mode}` : ''} · ${s.cadus} frames · ${s.lines} lines` : ''}`;
+  const cv = q('#met-img') as HTMLCanvasElement | null; if (!cv) return;
+  const h = Math.max(1, u.rows.length);
+  if (cv.height !== h) { const keep = all ? null : cv.getContext('2d')!.getImageData(0, 0, cv.width, cv.height); cv.height = h; if (keep) cv.getContext('2d')!.putImageData(keep, 0, 0); else all = true; }
+  const ctx = cv.getContext('2d')!, y0 = all ? 0 : from, n = u.rows.length - y0; if (n <= 0) return;
+  const id = ctx.createImageData(MSU_W, n), v = u.view, ch = (r: Uint8Array, c: number, x: number) => r[(c - 1) * MSU_W + x];
+  for (let y = 0; y < n; y++) { const r = u.rows[y0 + y]; for (let x = 0; x < MSU_W; x++) { const o = 4 * (y * MSU_W + x); const [R, G, B] = v.length === 3 ? [ch(r, +v[0], x), ch(r, +v[1], x), ch(r, +v[2], x)] : [ch(r, +v, x), ch(r, +v, x), ch(r, +v, x)]; id.data[o] = R; id.data[o + 1] = G; id.data[o + 2] = B; id.data[o + 3] = 255; } }
+  ctx.putImageData(id, 0, y0);
+}
+function onMeteor(m: Record<string, unknown>): void {
+  const u = meteorUi;
+  if (m.type === 'meteor') { u.stats = m.stats as typeof u.stats; drawMeteor(false, u.rows.length); return; }
+  const rows = m.rows as Uint8Array, n = m.n as number, from = u.rows.length;
+  for (let i = 0; i < n; i++) u.rows.push(rows.subarray(i * 6 * MSU_W, (i + 1) * 6 * MSU_W).slice());
+  if (u.rows.length > 4000) u.rows.splice(0, u.rows.length - 4000);
+  drawMeteor(u.rows.length < from + n, Math.min(from, u.rows.length - n));
+}
+// FORK: end Meteor HRPT
 
 // FORK: ------------------------------------------------------------------------------------------- NAVTEX (dsp/navtex.ts)
 const navtexUi = { msgs: [] as { m: NavtexMessage; ms: number; n: number }[] };
@@ -12867,6 +12912,7 @@ function ensureWorker(): Worker {
       case 'atsc3': case 'atsc3Tick': onAtsc3(m); break;   // FORK: ATSC 3.0
       case 'btbr': brUi.laps = m.laps as BrLap[]; refreshBr(); break;   // FORK: Bluetooth Classic
       case 'goes': case 'goesText': case 'goesImage': onGoes(m); break;   // FORK: GOES HRIT
+      case 'meteor': case 'meteorLines': onMeteor(m); break;   // FORK: Meteor HRPT
       case 'nr': nrUi.cells = m.cells as NrCellSt[]; refreshNr(); nrStep(m as unknown as { gscn: number; found: number }); break;   // FORK: 5G NR (SCAN moves on after each capture)
       case 'nrSib1': nrUi.cells = m.cells as NrCellSt[]; nrSib1Done(m as unknown as { pci: number; ok: boolean; tries: number; done: boolean }); break;   // FORK: 5G NR SIB1
       case 'gsm': { const u = gsmUi; u.cells = m.cells as GsmCellSt[]; u.locked = !!m.locked && m.arfcn === u.arfcn; const here = u.cells.find(x => x.arfcn === u.arfcn && Date.now() - x.last < 3000); if ((u.locked || here) && here?.cellId === undefined) u.holdUntil = Math.min(u.tunedAt + 8000, Math.max(u.holdUntil, Date.now() + 3000)); refreshGsm(); break; }   // FORK: GSM BCCH (SCAN stays on a carrier while it locks)
