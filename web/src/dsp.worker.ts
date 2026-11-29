@@ -65,6 +65,7 @@ import { OrbcommDecoder } from './dsp/orbcomm.js';
 import { SatcomProcessor, type SatcomMode } from './dsp/lband/satcom.js';
 import { G3ruhDecoder } from './dsp/g3ruh.js';
 import { RdsDecoder } from './dsp/rds.js';
+import { ScaDemod } from './dsp/sca.js';   // FORK: FM SCA
 import { HdDetector } from './dsp/hdradio.js';
 import { HdProcessor } from './dsp/hd/hd.js';
 import { SameDecoder } from './dsp/same.js';
@@ -220,6 +221,8 @@ const analyzer = new AnalyzerProcessor(emit);
 // broadcast station is tuned, so the audio app can show a station-name / RadioText ticker without a mode of its own.
 const rds = new RdsDecoder(st => post({ type: 'rds', ps: st.ps, rt: st.rt, pty: st.pty, ptyName: st.ptyName, pi: st.pi, tp: st.tp, ta: st.ta, af: st.af, synced: st.synced }));
 let rdsOn = false; const rdsBuf = new Float32Array(8192); let rdsN = 0;
+// FORK: FM SCA: the subcarrier (Hz, 0 = off) replaces the main audio while it is on
+let scaHz = 0, scaRate = 0, scaLast = 0; const sca = new ScaDemod();
 // HD Radio: the digital sidebands beside a broadcast-FM station, detected from the raw IQ (they are outside the
 // audio path's channel filter). Off unless the audio app asks; it costs a sideband's worth of filtering.
 const hd = new HdDetector(r => post({ type: 'hd', ...r }));
@@ -609,6 +612,7 @@ self.onmessage = (e: MessageEvent) => {
     // the channels local to the LoRa area in use (local.ts, on the main thread): the scanner places its channels again
     case 'loraPlan': setLocalChannels(m.channels as LocalChannel[]); lora.scanner.replan(); break;
     case 'rds': rdsOn = !!m.on; if (!rdsOn) { rds.reset(); rdsN = 0; } break;
+    case 'sca': scaHz = typeof m.hz === 'number' ? m.hz : 0; scaRate = 0; break;   // FORK: FM SCA
     case 'hd': hdOn = !!m.on; if (!hdOn) hd.reset(); break;
     // HD Radio AUTO is looking across the band at a wide rate: its decoder rests until the look is over
     case 'hdLook': hdApp.paused = demodHold = !!m.on; break;
@@ -907,6 +911,7 @@ function process(iq: Int8Array): void {
         }
         if (wantFm) { fmBuf[fmN++] = s; if (fmN >= fmBuf.length) { p!.onFm!(fmBuf, fmN, interRate); fmN = 0; } }
         if (rdsOn && mode === 'WFM') { rdsBuf[rdsN++] = s; if (rdsN >= rdsBuf.length) { rds.push(rdsBuf, rdsN, interRate); rdsN = 0; } }
+        if (scaHz && mode === 'WFM') { if (scaRate !== interRate || sca.hz !== scaHz) { sca.setup(interRate, scaHz); scaRate = interRate; } sca.push(s); }   // FORK: FM SCA
         if (sameOn && mode === 'NFM') { if (sameRate !== interRate) { same.reset(interRate); sameRate = interRate; } sameBuf[sameN++] = s; if (sameN >= sameBuf.length) { same.onFm(sameBuf, sameN, interRate); sameN = 0; } }
         if (idsOn && mode === 'NFM') { idsBuf[idsN++] = s; if (idsN >= idsBuf.length) { idsAt(interRate).push(idsBuf, idsN); idsN = 0; } }
         if (fmTap) {
@@ -925,7 +930,7 @@ function process(iq: Int8Array): void {
         if (decPhase >= audioStep) {
           decPhase -= audioStep;
           let v = decAcc / decCnt; decAcc = 0; decCnt = 0;
-          if (mode === 'WFM') { deemph += 0.28 * (v - deemph); v = deemph * 9000; }
+          if (mode === 'WFM') { deemph += 0.28 * (v - deemph); v = scaHz ? sca.audio * 12000 /* FORK: FM SCA */ : deemph * 9000; }
           else if (mode === 'NFM') v *= 16000;
           else if (mode === 'AM') v *= 60;
           else v *= 150;
@@ -941,6 +946,7 @@ function process(iq: Int8Array): void {
     if (ars && rsN > 0) audioRsFlush(ars);
     if (wantFm && fmN > 0) { p!.onFm!(fmBuf, fmN, interRate); fmN = 0; }
     if (audioLen > 0) flushAudio();
+    if (scaHz && mode === 'WFM' && now - scaLast > 500) { scaLast = now; post({ type: 'sca', hz: scaHz, snrDb: Math.round(sca.snrDb * 10) / 10 }); }   // FORK: FM SCA
     if (voiceOn && now - voiceLast > 250) { voiceLast = now; post({ type: 'voice', ...voice.read() }); }
     if (chN > 0) {
       const db = 10 * Math.log10(chPow / chN + 1e-9); chPow = 0; chN = 0;

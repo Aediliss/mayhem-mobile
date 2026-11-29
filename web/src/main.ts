@@ -637,6 +637,7 @@ function setMode(m: Mode): void {
   refreshChannel();
   if (m !== 'WFM') { lastRds = null; lastHd = null; }
   drawRds(); drawHd();
+  sendSca();   // FORK: FM SCA follows WFM
 }
 function setRate(r: number): void {
   // An RTL-SDR tops out at 3.2 Msps and has a hole between 300 and 900 kHz. Clamping to the nearest rate it
@@ -3628,8 +3629,11 @@ function renderAudio(view: HTMLElement): void {
       <div style="margin-top:6px">${hsHtml(bandTilesHtml())}</div>
       ${volCardHtml('audio')}
       <div class="ctlrow"><span class="rl">SQL</span>${segHtml([0, 6, 12, 20].map(d => `<button data-sql="${d}">${d ? `${d} dB` : 'OFF'}</button>`))}<button id="scan" class="tog">SCAN</button></div>
+      <div class="ctlrow" title="FM subcarriers: background music and reading services some stations carry at 67 or 92 kHz (WFM only)"><span class="rl">SCA</span>${segHtml([0, 67_000, 92_000].map(hz => `<button data-sca="${hz}">${hz ? `${hz / 1000} kHz` : 'OFF'}</button>`))}<span id="sca-state" class="hint"></span></div>${'' /* FORK: FM SCA */}
     </section>`;
   scope = attach(tunableScope('scope', 200));
+  qa<HTMLButtonElement>('[data-sca]', view).forEach(b => b.onclick = () => { scaHz = Number(b.dataset.sca); sendSca(); });   // FORK: FM SCA
+  sendSca();
   // The RDS ticker overlays the waterfall itself (the scope box is position:relative), so the scope stays a direct
   // child of .visual and keeps the flex-fill height every other app's waterfall gets — no wrapper to break it.
   qa<HTMLButtonElement>('[data-sql]', view).forEach(b => b.onclick = () => setSquelch(Number(b.dataset.sql)));
@@ -3696,6 +3700,14 @@ function drawNfmId(): void {
 
 // ---- RDS: station name / RadioText ticker over the audio waterfall, decoded from the WFM composite in the worker.
 let rdsWanted = true;
+// FORK: FM SCA subcarrier (Hz, 0 = off) and what the worker last said about it
+let scaHz = 0;
+function sendSca(): void {
+  worker?.postMessage({ type: 'sca', hz: state.mode === 'WFM' ? scaHz : 0 });
+  qa('[data-sca]').forEach(b => b.classList.toggle('on', Number(b.dataset.sca) === scaHz));
+  const el = q('#sca-state'); if (el) el.textContent = scaHz && state.mode !== 'WFM' ? 'WFM only' : '';
+}
+function drawSca(hz: number, snrDb: number): void { const el = q('#sca-state'); if (el && hz === scaHz) el.textContent = snrDb > 6 ? `subcarrier +${snrDb.toFixed(0)} dB` : 'no subcarrier here'; }
 let lastRds: { ps: string; rt: string; ptyName: string; pi: number | null; tp?: boolean; synced: boolean } | null = null;
 function sendRds(): void { worker?.postMessage({ type: 'rds', on: rdsWanted }); }
 /** The running marquee (when the line is too long to sit still) and the last content shown, so an unchanged
@@ -12165,6 +12177,7 @@ function ensureWorker(): Worker {
       case 'fpvLook': onFpvLook(m as unknown as FpvSeen & { ch: string }); break;   // FORK: analog FPV video
       case 'fpvField': onFpvField(m as unknown as { ch: string; width: number; lines: number; pixels: Uint8ClampedArray; standard: string }); break;   // FORK
       case 'rds': lastRds = m as typeof lastRds; drawRds(); break;
+      case 'sca': drawSca(m.hz as number, m.snrDb as number); break;   // FORK: FM SCA
       case 'hd': lastHd = m as typeof lastHd; console.log('[hd]', JSON.stringify(m)); drawHd(); break;
       case 'same': onSameAlert(m); break;
       case 'nfmId': onNfmId(m as unknown as NfmId); break;
