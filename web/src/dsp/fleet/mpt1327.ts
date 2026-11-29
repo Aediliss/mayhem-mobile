@@ -1,207 +1,159 @@
 /**
- * FORK: MPT1327 control channels (the UK Radiocommunications Agency's trunking standard, used across Europe, Asia,
- * Australia and Africa): receive only, identity and call metadata only. No DOM.
+ * MPT 1327 trunked radio: 1200 bit/s FFSK (1200 Hz a 1, 1800 Hz a 0) on the FM audio of a control channel, and of a
+ * traffic channel while it signals. No DOM.
  *
- * Air interface:
- *  - 1200 bit/s FFSK on an FM channel: 1200 Hz = 1, 1800 Hz = 0;
- *  - 64-bit codewords: bit 1 says address (1) or data (0) codeword, bits 1-48 information, bits 49-63 a 15-bit check
- *    (generator x^15 + x^14 + x^13 + x^11 + x^4 + x^2 + 1, i.e. 0x6815, with the last check bit inverted), bit 64 even
- *    parity over the codeword;
- *  - a forward control channel slot is 128 bits: the control channel system codeword (CCSC: bit 1 = 0, bits 2-16 the
- *    system identity SYS, then 16 bits, then 16 REVS bits 1010… and the 16-bit SYNC 0xC4D7), then an address codeword;
- *    traffic channels use SYNT 0x3B28; the French variant SYNC 0xB433 / SYNT 0x4BCC.
- *  - address codeword: PFIX bits 2-8, IDENT1 bits 9-21, then bits 22-30 the message type (bit 22 = 0: GTC, go to
- *    channel), with type-specific fields after.
+ * Every codeword is 64 bits: 48 information bits, a 15-bit check (the information times x^15 modulo
+ * x^15 + x^14 + x^13 + x^11 + x^4 + x^2 + 1, its last bit inverted) and a bit that makes the whole word's parity even.
+ * The first information bit says what the word is: 1 an address codeword, 0 a data codeword (or the control channel
+ * system codeword, CCSC). A control channel sends slots of two codewords without a break: the CCSC (0, the 15-bit
+ * system identity, 16 bits CCS and the 1010 preamble, its check bits the sync 0xC4D7) and an address codeword. A traffic
+ * channel's signalling starts with the sync 0xC4D7's complement, SYNT 0x3B28. The layout of the address codewords below
+ * (prefix, IDENT1, the 9-bit message type, its parameters) is MPT 1327's; all of it was read back from sigidwiki's
+ * recordings: a control channel (CCSC of system 17444, ALOHA and BCAST call maintenance parameters, every slot through
+ * its check) and two traffic channels on 423.6 MHz (MAINT and CLEAR naming the channel itself, 288, and the control
+ * channel to go back to, 264).
  *
- * Reference (license checked 2026-11-26): SDRTrunk by Dennis Sheirer, `module/decode/mpt1327/` and `edac/CRCFleetsync`
- * (GPL-3.0-or-later). Field positions follow its MPT1327Message (frame index − 19 = codeword bit). The check is built
- * here from its generator; SDRTrunk's per-bit table is used only as a test vector. The CCSC's own check is not
- * verified (it is not in the reference): a system identity is believed once the same one is seen twice in a row.
+ * A codeword's complement is a codeword too, and FFSK's tones do not turn over with the FM: no polarity is tried.
  */
 
-// ---------------------------------------------------------------------------------------------------- check
+export const MPT_BAUD = 1200;
+export const MPT_SYNC = 0xc4d7, MPT_SYNT = 0x3b28;
+const POLY = 0x6815;
 
-const G = 0xe815;                                         // x^15 + 0x6815
-/** Contribution of information bit i (0 = codeword bit 1) to the check: x^(15 + 47 - i) mod g. */
-export const MPT_CHECK_TABLE = (() => {
-  const t = new Uint16Array(48);
-  for (let i = 0; i < 48; i++) { let r = 1; for (let k = 0; k < 15 + 47 - i; k++) { r <<= 1; if (r & 0x8000) r ^= G; } t[i] = r & 0x7fff; }
-  return t;
-})();
-
-/** The 15 check bits for 48 information bits (MSB = codeword bit 1), the last one inverted. */
-export function mptCheck(info: ArrayLike<number>): number {
-  let c = 1;                                               // the inverted last check bit
-  for (let i = 0; i < 48; i++) if (info[i]) c ^= MPT_CHECK_TABLE[i];
-  return c;
+/** The 15-bit check of 48 information bits (given as a number below 2^48). */
+export function mptCrc(info: number): number {
+  let r = 0;
+  for (let i = 47; i >= 0; i--) { const b = Math.floor(info / 2 ** i) & 1, fb = b ^ ((r >> 14) & 1); r = (r << 1) & 0x7fff; if (fb) r ^= POLY; }
+  return r ^ 1;
 }
-
-/** A whole 64-bit codeword (0/1 per bit) from its 48 information bits. */
-export function mptCodeword(info: ArrayLike<number>): Uint8Array {
-  const w = new Uint8Array(64);
-  for (let i = 0; i < 48; i++) w[i] = info[i] ? 1 : 0;
-  const c = mptCheck(w);
-  for (let k = 0; k < 15; k++) w[48 + k] = (c >> (14 - k)) & 1;
-  let p = 0; for (let i = 0; i < 63; i++) p ^= w[i];
-  w[63] = p;                                               // even parity over all 64
-  return w;
+/** A codeword's 64 bits as sent, from its 48 information bits. */
+export function encodeMpt(info: number): Uint8Array {
+  const b = new Uint8Array(64);
+  for (let i = 0; i < 48; i++) b[i] = Math.floor(info / 2 ** (47 - i)) & 1;
+  const c = mptCrc(info); for (let i = 0; i < 15; i++) b[48 + i] = (c >> (14 - i)) & 1;
+  let p = 0; for (let i = 0; i < 63; i++) p ^= b[i]; b[63] = p;
+  return b;
 }
-
-/** Whether a 64-bit codeword passes its check and parity; if not, a single bit error is corrected when one explains it. */
-export function mptCheckCodeword(w: Uint8Array): 'ok' | 'corrected' | 'bad' {
-  const good = () => { let p = 0; for (let i = 0; i < 64; i++) p ^= w[i]; if (p) return false; let c = 0; for (let k = 0; k < 15; k++) c = (c << 1) | w[48 + k]; return c === mptCheck(w); };
-  if (good()) return 'ok';
-  for (let b = 0; b < 63; b++) { w[b] ^= 1; if (good()) return 'corrected'; w[b] ^= 1; }
-  return 'bad';
+/** The 48 information bits of a 64-bit codeword that passes its check and parity, else -1. */
+export function readMpt(b: ArrayLike<number>, from = 0): number {
+  let info = 0, c = 0, p = 0;
+  for (let i = 0; i < 48; i++) info = info * 2 + (b[from + i] & 1);
+  for (let i = 0; i < 15; i++) c = c * 2 + (b[from + 48 + i] & 1);
+  for (let i = 0; i < 64; i++) p ^= b[from + i] & 1;
+  return p === 0 && mptCrc(info) === c ? info : -1;
 }
+/** Bits [from, from + n) of 48 information bits, bit 0 first. */
+export const mptField = (info: number, from: number, n: number) => Math.floor(info / 2 ** (48 - from - n)) % 2 ** n;
 
-// ---------------------------------------------------------------------------------------------------- messages
-
-/** Bits a..b (1-based codeword bits, inclusive), MSB first. */
-const field = (w: ArrayLike<number>, a: number, b: number) => { let v = 0; for (let k = a; k <= b; k++) v = v * 2 + (w[k - 1] ? 1 : 0); return v; };
-
-/** MPT1327 addresses are written prefix/ident (PFIX 0-127, IDENT 1-8100); 8101-8191 are special identities. */
-export const mptAddr = (pfix: number, ident: number) => `${pfix}/${ident}`;
-const SPECIAL: Record<number, string> = { 8101: 'IPFIXI', 8102: 'LINEI', 8103: 'PSTNGI', 8121: 'PABXI', 8181: 'DIVERTI', 8190: 'REGI', 8191: 'ALLI' };
-export const mptIdent = (pfix: number, ident: number) => (ident === 0 ? 'none' : SPECIAL[ident] ? `${SPECIAL[ident]}${ident === 8191 ? ' (all units)' : ''}` : mptAddr(pfix, ident));
-
-export type MptMsg =
-  | { kind: 'gtc'; pfix: number; ident1: number; ident2: number; chan: number; data: boolean }       // go to channel: a call
-  | { kind: 'aloha'; type: number; pfix: number; ident1: number; m: number; n: number }              // random access invitation
-  | { kind: 'clear'; chan: number }                                                                   // down from an allocated channel
-  | { kind: 'move'; pfix: number; chan: number }   // its channel field (bits 16-25) overlaps IDENT1: no identity read
-  | { kind: 'ack'; type: number; pfix: number; ident1: number; ident2: number }
-  | { kind: 'ahoy'; type: number; pfix: number; ident1: number; ident2: number }
-  | { kind: 'maint'; pfix: number; ident1: number }
-  | { kind: 'bcast'; sysdef: number; sys: number }
-  | { kind: 'other'; type: number; pfix: number; ident1: number };
-
-const NAMES: Record<number, string> = {
-  256: 'ALH', 257: 'ALHS', 258: 'ALHD', 259: 'ALHE', 260: 'ALHR', 261: 'ALHX', 262: 'ALHF',
-  264: 'ACK', 265: 'ACKI', 266: 'ACKQ', 267: 'ACKX', 268: 'ACKV', 269: 'ACKE', 270: 'ACKT', 271: 'ACKB',
-  272: 'AHOY', 274: 'AHYX', 277: 'AHYP', 278: 'AHYQ', 279: 'AHYC', 280: 'MARK', 281: 'MAINT', 282: 'CLEAR', 283: 'MOVE', 284: 'BCAST',
-};
-export const mptTypeName = (t: number) => (t < 256 ? 'GTC' : NAMES[t] ?? `type ${t}`);
-
-/** An address codeword (64 bits, checked) to what it says. */
-export function parseMpt(w: ArrayLike<number>): MptMsg {
-  const pfix = field(w, 2, 8), ident1 = field(w, 9, 21), type = field(w, 22, 30);
-  if (type < 256) return { kind: 'gtc', pfix, ident1, ident2: field(w, 34, 46), chan: field(w, 24, 33), data: field(w, 23, 23) === 1 };
-  if (type >= 256 && type <= 263) return { kind: 'aloha', type, pfix, ident1, m: field(w, 40, 44), n: field(w, 45, 48) };
-  if (type === 282) return { kind: 'clear', chan: field(w, 2, 11) };
-  if (type === 283) return { kind: 'move', pfix, chan: field(w, 16, 25) };
-  if (type >= 264 && type <= 271) return { kind: 'ack', type, pfix, ident1, ident2: field(w, 31, 43) };
-  if (type >= 272 && type <= 279) return { kind: 'ahoy', type, pfix, ident1, ident2: field(w, 31, 43) };
-  if (type === 281) return { kind: 'maint', pfix, ident1 };
-  if (type === 284) return { kind: 'bcast', sysdef: field(w, 2, 6), sys: field(w, 7, 21) };
-  return { kind: 'other', type, pfix, ident1 };
-}
-
-export function mptLine(m: MptMsg): string {
-  switch (m.kind) {
-    case 'gtc': return `GTC · ${mptIdent(m.pfix, m.ident1)} ← ${mptIdent(m.pfix, m.ident2)} · CHAN ${m.chan}${m.data ? ' · data' : ''}`;
-    case 'aloha': return `${mptTypeName(m.type)} · ${m.ident1 ? mptIdent(m.pfix, m.ident1) : 'all'} · M ${m.m} N ${m.n}`;
-    case 'clear': return `CLEAR · CHAN ${m.chan}`;
-    case 'move': return `MOVE · prefix ${m.pfix} → CHAN ${m.chan}`;
-    case 'ack': case 'ahoy': return `${mptTypeName(m.type)} · ${mptIdent(m.pfix, m.ident1)} · ${mptIdent(m.pfix, m.ident2)}`;
-    case 'maint': return `MAINT · ${mptIdent(m.pfix, m.ident1)}`;
-    case 'bcast': return `BCAST · SYS ${m.sys.toString(16).toUpperCase().padStart(4, '0')} · SYSDEF ${m.sysdef}`;
-    case 'other': return `${mptTypeName(m.type)} · ${mptIdent(m.pfix, m.ident1)}`;
-  }
-}
-
-// ---------------------------------------------------------------------------------------------------- framing
-
-export const MPT_SYNC = 0xc4d7, MPT_SYNT = 0x3b28, MPT_SYNC_FR = 0xb433, MPT_SYNT_FR = 0x4bcc;
-
-/** A forward control channel slot (test transmitter): CCSC (0, SYS, 16 spare, REVS, SYNC) then an address codeword. */
-export function encodeMptSlot(sys: number, address: ArrayLike<number>, sync = MPT_SYNC): Uint8Array {
-  const out = new Uint8Array(128);
-  out[0] = 0;
-  for (let k = 0; k < 15; k++) out[1 + k] = (sys >> (14 - k)) & 1;
-  for (let k = 0; k < 16; k++) out[32 + k] = k % 2 === 0 ? 1 : 0;     // REVS 1010…
-  for (let k = 0; k < 16; k++) out[48 + k] = (sync >> (15 - k)) & 1;
-  out.set(mptCodeword(address), 64);
-  return out;
-}
-/** 48 information bits of an address codeword from fields (test transmitter for parseMpt). */
-export function mptAddress(f: { pfix: number; ident1: number; type: number; rest?: [number, number, number][] }): Uint8Array {
-  const w = new Uint8Array(48), put = (a: number, b: number, v: number) => { for (let k = b; k >= a; k--) { w[k - 1] = v & 1; v = Math.floor(v / 2); } };
-  w[0] = 1; put(2, 8, f.pfix); put(9, 21, f.ident1); put(22, 30, f.type);
-  for (const [a, b, v] of f.rest ?? []) put(a, b, v);
-  return w;
-}
-
-// ---------------------------------------------------------------------------------------------------- receiver
+export interface MptWord { info: number; /** The sync this run of codewords followed: 'C' the control channel's, 'T' a traffic channel's. */ sync: 'C' | 'T'; /** A codeword that ended in the sync: the CCSC. */ ccsc: boolean }
 
 /**
- * The control-channel receiver on a channel's complex baseband at `fs`: FM discriminator, the two FFSK tones measured
- * over a sliding bit-length window (1200 Hz = 1, 1800 Hz = 0), a bit clock on the tone decision, REVS+SYNC searched at
- * every bit in either polarity of the slicer, then the address codeword checked and the CCSC's system identity read.
+ * The FFSK receiver on a channel's discriminator samples at [fs]: the audio mixed down about 1500 Hz and smoothed, its
+ * frequency (above 1500 Hz a 0, below a 1) summed over each bit, the clock pulled to the transitions. A sync locks the
+ * codeword boundary; while locked every 64 bits is read, and three failures in a row with no sync between let it go.
  */
 export class MptRx {
-  onCodeword: (w: Uint8Array, sys: number | null) => void = () => undefined;
-  frames = 0; good = 0;
-  private pi = 0; private pq = 0;
-  private readonly spb: number;
-  private readonly hist: Float32Array; private hp = 0;
-  private c1r = 0; private c1i = 0; private c2r = 0; private c2i = 0; private ph = 0;
-  private readonly w1: number; private readonly w2: number;
-  private bitPh = 0; private last = 0;
-  private readonly ring = new Uint8Array(512); private n = 0; private hold = 0;
-  private lastSys = -1; private sysRepeat = 0;
-
+  onWord: (w: MptWord) => void = () => undefined;
+  /** Codewords through their check, the codeword slots read while locked, and the good ones in a row since the last sync. */
+  good = 0; expected = 0; run = 0;
+  /** Codewords that came right after their sync (sync and codeword together: 80 bits that fit). */
+  synced = 0;
+  private cr = 1; private ci = 0; private readonly dr: number; private readonly di: number; private readonly a: number;
+  private r1 = 0; private i1 = 0; private r2 = 0; private i2 = 0; private pr = 0; private pi = 0; private k = 0;
+  private readonly sps: number; private ph = 0; private last = 0; private acc = 0; private sm = 0;
+  private readonly ring = new Uint8Array(256); private n = 0; private sh = 0;
+  private lockAt = -1; private sync: 'C' | 'T' = 'C'; private fails = 0; private lastEnd = -1;
   constructor(readonly fs: number) {
-    this.spb = fs / 1200;
-    this.hist = new Float32Array(Math.max(4, Math.round(this.spb)));
-    this.w1 = (2 * Math.PI * 1200) / fs; this.w2 = (2 * Math.PI * 1800) / fs;
+    this.sps = fs / MPT_BAUD;
+    const w = -2 * Math.PI * 1500 / fs; this.dr = Math.cos(w); this.di = Math.sin(w);
+    this.a = 1 - Math.exp(-2 * Math.PI * 1000 / fs);
   }
-
-  push(zi: Float32Array, zq: Float32Array, m: number): void {
-    const L = this.hist.length, half = this.spb / 2;
-    for (let k = 0; k < m; k++) {
-      const i = zi[k], q = zq[k];
-      const a = Math.atan2(q * this.pi - i * this.pq, i * this.pi + q * this.pq); this.pi = i; this.pq = q;
-      // sliding single-bin DFTs at 1200 and 1800 Hz over one bit (recursive: add the new term, drop the oldest)
-      const old = this.hist[this.hp]; this.hist[this.hp] = a; this.hp = (this.hp + 1) % L;
-      const t = this.ph, tOld = t - L;
-      this.c1r += a * Math.cos(this.w1 * t) - old * Math.cos(this.w1 * tOld); this.c1i += a * Math.sin(this.w1 * t) - old * Math.sin(this.w1 * tOld);
-      this.c2r += a * Math.cos(this.w2 * t) - old * Math.cos(this.w2 * tOld); this.c2i += a * Math.sin(this.w2 * t) - old * Math.sin(this.w2 * tOld);
-      this.ph++; if (this.ph > 1e6) { this.ph = 0; this.c1r = this.c1i = this.c2r = this.c2i = 0; this.hist.fill(0); }
-      const d = (this.c1r * this.c1r + this.c1i * this.c1i) - (this.c2r * this.c2r + this.c2i * this.c2i);   // >0: 1200 Hz (a 1)
-      const sg = d > 0 ? 1 : -1;
-      // the decision crosses zero when the bit-long window straddles a boundary; the window sits inside one bit half a
-      // bit later, which is when to sample: pull the clock so crossings land at half a bit
-      if (sg !== this.last) { let e = this.bitPh - half; if (e > half) e -= this.spb; else if (e < -half) e += this.spb; this.bitPh -= 0.15 * e; this.last = sg; }
-      this.bitPh += 1;
-      if (this.bitPh >= this.spb) { this.bitPh -= this.spb; this.bit(d > 0 ? 1 : 0); }
+  push(disc: ArrayLike<number>, m: number): void {
+    const sps = this.sps, half = sps / 2, a = this.a;
+    for (let j = 0; j < m; j++) {
+      const v = disc[j];
+      this.r1 += a * (v * this.cr - this.r1); this.i1 += a * (v * this.ci - this.i1);
+      this.r2 += a * (this.r1 - this.r2); this.i2 += a * (this.i1 - this.i2);
+      const nr = this.cr * this.dr - this.ci * this.di; this.ci = this.cr * this.di + this.ci * this.dr; this.cr = nr;
+      if ((++this.k & 255) === 0) { const g = 1 / Math.hypot(this.cr, this.ci); this.cr *= g; this.ci *= g; }
+      // the tone's offset from 1500 Hz: below it (1200 Hz) a 1
+      const f = Math.atan2(this.i2 * this.pr - this.r2 * this.pi, this.r2 * this.pr + this.i2 * this.pi); this.pr = this.r2; this.pi = this.i2;
+      this.sm += 0.35 * (-f - this.sm);
+      const x = this.sm, sg = x > 0 ? 1 : -1;
+      if (sg !== this.last) { let e = this.ph; if (e > half) e -= sps; this.ph -= 0.1 * e; this.last = sg; }
+      this.acc += x; this.ph += 1;
+      if (this.ph >= sps) { this.ph -= sps; this.bit(this.acc > 0 ? 1 : 0); this.acc = 0; }
     }
   }
-
-  private bit(b: number): void {
-    const R = this.ring.length; this.ring[this.n % R] = b; this.n++;
-    // REVS (last 4) + SYNC, then the 64-bit address codeword: the search runs 84 bits behind
-    if (this.n < 84 + 48 || this.n - 84 < this.hold) return;
-    const s0 = this.n - 84;
-    const at = (k: number) => this.ring[(s0 + k) % R];
-    let v = 0; for (let k = 0; k < 20; k++) v = v * 2 + at(k);
-    const want = (0xa << 16) | MPT_SYNC, wantFr = (0xa << 16) | MPT_SYNC_FR;
-    const inv = (~v) & 0xfffff;
-    const pol = v === want || v === wantFr ? 0 : inv === want || inv === wantFr ? 1 : -1;
-    if (pol < 0) return;
-    const w = new Uint8Array(64); for (let k = 0; k < 64; k++) w[k] = at(20 + k) ^ pol;
-    this.frames++;
-    this.hold = this.n - 2;
-    if (w[0] !== 1 || mptCheckCodeword(w) === 'bad') return;
-    this.good++;
-    // the CCSC this sync ended: bit 1 at 48 + 4 bits before the REVS we matched; SYS is its bits 2-16
-    let sys: number | null = null;
-    const c0 = s0 - 44;
-    if (this.ring[c0 % R] ^ pol ? false : true) {
-      let s = 0; for (let k = 1; k <= 15; k++) s = s * 2 + (this.ring[(c0 + k) % R] ^ pol);
-      this.sysRepeat = s === this.lastSys ? this.sysRepeat + 1 : 0; this.lastSys = s;
-      if (this.sysRepeat >= 1) sys = s;                     // the same identity twice running: believed
+  private bit(v: number): void {
+    const R = this.ring.length; this.ring[this.n % R] = v; this.n++;
+    this.sh = ((this.sh << 1) | v) & 0xffff;
+    const n = this.n;
+    const word = (end: number) => { const b = new Uint8Array(64); for (let i = 0; i < 64; i++) b[i] = this.ring[(end - 64 + i) % R]; return readMpt(b); };
+    const emit = (info: number, ccsc: boolean) => { if (this.lastEnd === n) return; this.lastEnd = n; this.good++; this.run++; if (!ccsc && n - this.lockAt === 64) this.synced++; this.onWord({ info, sync: this.sync, ccsc }); };
+    const d = (x: number) => { let e = 0; for (let y = x ^ this.sh; y; y &= y - 1) e++; return e; };
+    const was = this.lockAt >= 0 && (n - this.lockAt) % 64 === 0;
+    // while locked and reading cleanly, a sync off the codeword grid is a pattern inside a codeword
+    if (n >= 16 && (d(MPT_SYNC) <= 1 || d(MPT_SYNT) <= 1) && (was || this.lockAt < 0 || this.fails > 0)) {
+      this.sync = d(MPT_SYNC) <= 1 ? 'C' : 'T'; this.lockAt = n; this.fails = 0;
+      if (!was) this.run = 0;
+      // the CCSC ends in the sync: a control channel's slot opens with it
+      if (n >= 64) { const w = word(n); if (w >= 0 && mptField(w, 0, 1) === 0) { if (was) this.expected++; emit(w, true); return; } }
+      return;
     }
-    this.onCodeword(w, sys);
+    if (!was) return;
+    this.expected++;
+    const w = word(n);
+    if (w >= 0) { this.fails = 0; emit(w, false); return; }
+    this.run = 0;
+    if (++this.fails >= 3) this.lockAt = -1;
   }
 }
+
+/** Address codeword message types (the 9 bits after prefix and IDENT1), as MPT 1327 names them. */
+const TYPES: Record<number, string> = {
+  256: 'ALOHA', 257: 'ALOHA (STANDARD DATA EXCLUDED)', 258: 'ALOHA (SIMPLE CALLS EXCLUDED)', 259: 'ALOHA (EMERGENCY ONLY)', 260: 'ALOHA (EMERGENCY OR REGISTRATION)',
+  261: 'ALOHA (REGISTRATION EXCLUDED)', 262: 'ALOHA (FALLBACK)', 264: 'ACK', 265: 'ACK (MORE TO FOLLOW)', 266: 'ACK (QUEUED)', 267: 'ACK (REJECTED)', 268: 'ACK (UNAVAILABLE)',
+  269: 'ACK (EMERGENCY)', 270: 'ACK (TRY ADDRESS)', 271: 'ACK (CALL BACK)', 272: 'AHOY', 274: 'AHOY (CANCEL)', 277: 'AHOY (PRESENCE CHECK)', 278: 'AHOY (STATUS)',
+  279: 'AHOY (SHORT DATA)', 280: 'CONTROL CHANNEL MARKER', 281: 'CALL MAINTENANCE', 282: 'CLEAR DOWN', 283: 'MOVE', 284: 'BROADCAST',
+};
+const SYSDEF = ['ANNOUNCE CONTROL CHANNEL', 'WITHDRAW CONTROL CHANNEL', 'CALL MAINTENANCE PARAMETERS', 'REGISTRATION PARAMETERS', 'ADJACENT SITE', 'ADJACENT SITE', 'VOTE NOW'];
+export const mptTypeName = (t: number) => t < 256 ? 'GO TO CHANNEL' : TYPES[t] ?? (t >= 288 && t <= 303 ? 'SHORT DATA' : t >= 304 && t <= 319 ? 'DATA HEADER' : t >= 320 && t <= 335 ? 'GO TO TRANSACTION' : t >= 416 && t <= 447 ? 'STANDARD DATA' : `TYPE ${t}`);
+
+export type MptEvent =
+  | { kind: 'ccsc'; sys: number }
+  | { kind: 'aloha'; name: string; pfix: number; ident: number; wait: number; m: number; n: number }
+  | { kind: 'grant'; pfix: number; to: number; from: number; ch: number; data: boolean }
+  | { kind: 'bcast'; sysdef: number; name: string; sys: number; ch: number; adj: number }
+  | { kind: 'clear'; ch: number; cont: number }
+  | { kind: 'maint'; pfix: number; ident: number; ch: number; oper: number }
+  | { kind: 'move'; pfix: number; ident: number; cont: number }
+  | { kind: 'ahoy' | 'ack'; name: string; pfix: number; ident: number; ident2: number }
+  | { kind: 'other'; name: string; info: number };
+
+/** A codeword to what it says. Data codewords (other than the CCSC) carry the data of the message before them: 'other'. */
+export function mptParse(w: MptWord): MptEvent {
+  const x = w.info, f = (from: number, n: number) => mptField(x, from, n);
+  if (f(0, 1) === 0) return w.ccsc ? { kind: 'ccsc', sys: f(1, 15) } : { kind: 'other', name: 'DATA CODEWORD', info: x };
+  const pfix = f(1, 7), ident = f(8, 13);
+  if (f(21, 1) === 0) return { kind: 'grant', pfix, to: ident, from: f(33, 13), ch: f(23, 10), data: f(22, 1) === 1 };
+  const t = f(21, 9), name = mptTypeName(t);
+  if (t >= 256 && t <= 262) return { kind: 'aloha', name, pfix, ident, wait: f(34, 3), m: f(39, 5), n: f(44, 4) };
+  if (t === 284) { const sd = f(1, 5); return { kind: 'bcast', sysdef: sd, name: SYSDEF[sd] ?? `SYSDEF ${sd}`, sys: f(6, 15), ch: f(30, 10), adj: f(40, 4) }; }
+  if (t === 282) return { kind: 'clear', ch: f(1, 10), cont: f(11, 10) };
+  if (t === 281) return { kind: 'maint', pfix, ident, ch: f(30, 10), oper: f(40, 3) };
+  if (t === 283) return { kind: 'move', pfix, ident, cont: f(30, 10) };
+  if (t >= 272 && t <= 279) return { kind: 'ahoy', name, pfix, ident, ident2: f(30, 13) };
+  if (t >= 264 && t <= 271) return { kind: 'ack', name, pfix, ident, ident2: f(30, 13) };
+  return { kind: 'other', name, info: x };
+}
+/** An MPT 1343 address as the radios show it: prefix and ident (201-2345), the special idents by name. */
+export function mptIdText(pfix: number, ident: number): string {
+  if (ident === 8191) return 'ALL';
+  if (ident === 8190) return 'SYSTEM';
+  if (ident === 0) return 'NONE';
+  return `${pfix}-${ident}`;
+}
+/** A talkgroup key for an MPT address (prefix and ident in one number). */
+export const mptTg = (pfix: number, ident: number) => pfix * 8192 + ident;
+export const mptTgText = (tg: number) => mptIdText(Math.floor(tg / 8192), tg % 8192);

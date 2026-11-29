@@ -150,10 +150,9 @@ export const APP_NEEDS: Record<string, AppNeeds> = {
   fox: { freqHz: 146_565_000 },
   nrf: { freqHz: 2_477_000_000 },
   atsc3: { freqHz: 557_000_000, rateHz: 6_144_000 },   // FORK: ATSC 3.0 (6.144 MS/s: a HackRF)
-  wifi: { freqHz: 2_437_000_000, rateHz: 20_000_000 },   // FORK: Wi-Fi (20 MS/s, 2.4 / 5 GHz: a HackRF)
-  zigbee: { freqHz: 2_425_000_000 },   // FORK: Zigbee / Thread (2.4 GHz: a HackRF)
   btbr: { freqHz: 2_441_000_000 },   // FORK: Bluetooth Classic (2.4 GHz: a HackRF)
   dect: { freqHz: 1_897_344_000 },   // FORK: DECT (1.9 GHz: a HackRF)
+  goes: { freqHz: 1_694_100_000, rateHz: 2_400_000 },   // FORK: GOES HRIT (1694.1 MHz: an RTL-SDR reaches it; a dish and an LNA either way)
   nr: { freqHz: 2_506_950_000, rateHz: 7_680_000 },   // FORK: 5G NR (an SSB is 3.6 or 7.2 MHz wide: a HackRF)
   amhd: { freqHz: 910_000, rateHz: 2_976_750 },   // FORK: AM HD (MW: an RTL-SDR with direct sampling, or a HackRF from 1 MHz)
   drm: { freqHz: 7_450_000, rateHz: 2_400_000 },   // FORK: DRM (HF / MW: a HackRF from 1 MHz; an RTL-SDR with direct sampling)
@@ -165,6 +164,8 @@ export const APP_NEEDS: Record<string, AppNeeds> = {
   iridium: { freqHz: 1_625_800_000 },   // FORK: Iridium (an RTL-SDR reaches the ring-alert span; the whole band needs a HackRF at 10 MS/s)
   hfdl: { freqHz: 8_700_000 },   // FORK: HFDL is HF (a HackRF, or a dongle that can sample HF directly)
   fpv: { freqHz: 5_800_000_000, rateHz: 20_000_000 },   // FORK: analog FPV video: 5.8 GHz at 20 MS/s (a HackRF)
+  // Wi-Fi: a whole 20 MHz channel at 2.4 GHz
+  wlan: { freqHz: 2_412_000_000, rateHz: 20_000_000 },
   transmit: { tx: true },
 };
 

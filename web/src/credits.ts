@@ -58,6 +58,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "GSM SCH field layout and xCCH bit orders as gr-gsm (Piotr Krysik, GPL-3.0-or-later) and libosmocore (Osmocom, GPL-2.0-or-later) use them"],   // FORK
   [false, "5G NR polar reliability sequence (3GPP TS 38.212 Table 5.3.1.2-1) as Sionna's polar_5G.csv · Sionna by NVIDIA · Apache-2.0"],   // FORK
   [false, "5G NR LDPC base graph 2 (3GPP TS 38.212 Table 5.3.2-3) as Sionna's 5G_bg2.csv · Sionna by NVIDIA · Apache-2.0"],   // FORK
+  [false, "GOES HRIT layers after NOAA's LRIT Mission Specific Data and goestools by Pieter Noordhuis · BSD-2-Clause · Rice after CCSDS 121.0"],   // FORK
   [false, "JS8Call by Jordan Sherer, KN4CRD · the JS8 dictionary, command and group tables · GPL-3.0"],
   [false, "mbelib (mbelib Author) · the AMBE+2, IMBE and D-STAR AMBE vocoders · ISC"],
   [false, "DSD (DSD Author) · the bit order of D-STAR voice frames · ISC"],
@@ -78,7 +79,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "LTR Standard and LTR Passport — word layouts and sync after SDRTrunk by Dennis Sheirer (GPL-3.0-or-later); both checks built from their generators"],
   [false, "DMR Connect Plus and Hytera XPT control blocks and short LC — field layouts after SDRTrunk by Dennis Sheirer (GPL-3.0-or-later); short LC codes built from ETSI TS 102 361-1"],
   [false, "Two-tone paging tables (Motorola Quick Call II, GE Type 99) and timings from Midian Electronics' tone signaling charts, cross-checked with the PGHscanner tone-out table"],
-  [false, "Drone Remote ID message layouts (ASTM F3411 / ASD-STAN EN 4709-002) as Open Drone ID's opendroneid-core-c encodes them, over Bluetooth and Wi-Fi beacon / NAN (Apache-2.0)"],   // FORK: + Wi-Fi
+  [false, "Drone Remote ID message layouts (ASTM F3411 / ASD-STAN EN 4709-002) as Open Drone ID's opendroneid-core-c encodes them, over Bluetooth (Apache-2.0)"],   // FORK: + Wi-Fi
   [false, "DJI DroneID burst structure and frame layout after proto17/dji_droneid by David Protzman (MIT); LTE turbo code written from 3GPP TS 36.212, one table row checked against turbofec by Tom Tsou (GPL-3.0)"],
   [false, "HFDL physical layer, PDUs and ground-station table ported from dumphfdl by Tomasz Lemiech (GPL-3.0-or-later); ACARS framing as libacars reads it (MIT)"],
   [false, "ARINC 622 envelope and ADS-C (ARINC 745) reports and contract requests ported from libacars by Tomasz Lemiech (MIT)"],
