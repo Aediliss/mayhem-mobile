@@ -51,6 +51,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "Codec 2 voice for M17 · Codec 2 by David Rowe · LGPL-2.1 · github.com/drowe67/codec2"],
   [false, "FreeDV 1600 (FDMDV modem, Codec 2 1300, varicode) · codec2 by David Rowe · LGPL-2.1 · github.com/drowe67/codec2"],   // FORK
   [false, "ARDOP frame layout, CRC, Packed6 · ardopcf by Rick Muething, John Wiseman, Peter LaRue · MIT · Reed-Solomon after Simon Rockliff"],   // FORK
+  [false, "Digital SSTV (HamDRM) based on QSSTV by Johan Maes ON4QZ · its transmitter from Dream (Volker Fischer, Alexander Kurpiers) with HamDRM by M. Bos PA0MBO · GPL-2.0+"],   // FORK
   [false, "JS8Call by Jordan Sherer, KN4CRD · the JS8 dictionary, command and group tables · GPL-3.0"],
   [false, "mbelib (mbelib Author) · the AMBE+2, IMBE and D-STAR AMBE vocoders · ISC"],
   [false, "DSD (DSD Author) · the bit order of D-STAR voice frames · ISC"],
@@ -71,7 +72,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "LTR Standard and LTR Passport — word layouts and sync after SDRTrunk by Dennis Sheirer (GPL-3.0-or-later); both checks built from their generators"],
   [false, "DMR Connect Plus and Hytera XPT control blocks and short LC — field layouts after SDRTrunk by Dennis Sheirer (GPL-3.0-or-later); short LC codes built from ETSI TS 102 361-1"],
   [false, "Two-tone paging tables (Motorola Quick Call II, GE Type 99) and timings from Midian Electronics' tone signaling charts, cross-checked with the PGHscanner tone-out table"],
-  [false, "Drone Remote ID message layouts (ASTM F3411 / ASD-STAN EN 4709-002) as Open Drone ID's opendroneid-core-c encodes them (Apache-2.0)"],
+  [false, "Drone Remote ID message layouts (ASTM F3411 / ASD-STAN EN 4709-002) as Open Drone ID's opendroneid-core-c encodes them, over Bluetooth and Wi-Fi beacon / NAN (Apache-2.0)"],   // FORK: + Wi-Fi
   [false, "DJI DroneID burst structure and frame layout after proto17/dji_droneid by David Protzman (MIT); LTE turbo code written from 3GPP TS 36.212, one table row checked against turbofec by Tom Tsou (GPL-3.0)"],
   [false, "HFDL physical layer, PDUs and ground-station table ported from dumphfdl by Tomasz Lemiech (GPL-3.0-or-later); ACARS framing as libacars reads it (MIT)"],
   [false, "ARINC 622 envelope and ADS-C (ARINC 745) reports and contract requests ported from libacars by Tomasz Lemiech (MIT)"],

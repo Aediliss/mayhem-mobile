@@ -73,9 +73,11 @@ export class BleCodedRx {
     if (this.busy >= 0) return;
     const at = (o: number) => h[(p - o + 4096) & 4095];
     this.R[k] += v * at(8) - at(72) * at(80); this.E[k] += Math.abs(v * at(8)) - Math.abs(at(72) * at(80));
-    // a preamble just went by: the coded access address follows within 256 symbols (give or take a few)
-    if (this.until[k] < n && this.R[k] > 0.7 * this.E[k] && this.E[k] > 0) this.until[k] = n + 270;
-    if (this.until[k] < n || n < this.until[k] - 24) return;
+    // a preamble is going by: the coded access address ends 256 symbols after it. The correlation passes its threshold
+    // well before the preamble's end (out of noise, a few products in) and stays past it into the address, so the
+    // window follows the last symbol that passed: the address ends 236 to 256 symbols after it
+    if (this.R[k] > 0.7 * this.E[k] && this.E[k] > 0) this.until[k] = n + 270;
+    if (this.until[k] < n || n < this.until[k] - 64) return;
     let ca = 0, ea = 0;
     for (let i = 0; i < 256; i++) { const sv = h[(p - 255 + i + 4096) & 4095]; ca += sv * AA_SYMS[i]; ea += Math.abs(sv); }
     if (ca < 0.6 * ea) return;

@@ -1,4 +1,5 @@
 /** Mayhem Mobile — web. Launcher, screens, WebUSB radio, DSP worker, audio, skins. */
+import { hamdrmPanelHtml, hamdrmInfo, hamdrmFile, hamdrmRedraw } from './hamdrm-ui.js';   // FORK: digital SSTV
 import { openKeypad, FREQ_UNITS, freqAuto } from './keypad.js';
 import { BB_FILTER_BW, HackRf, HACKRF_FILTERS, isHackRf, isMayhemSerial, MAYHEM_SERIAL_FILTER } from './hackrf.js';
 import { RTL_MAX_GAIN_DB, RTLSDR_FILTERS, RTLSDR_READY, RtlSdr, isRtlSdr } from './rtlsdr.js';
@@ -12,6 +13,8 @@ import { SKINS, applySkin, currentSkin, loadSkin } from './theme.js';
 import { glyph } from './glyphs.js';
 import { Scope, WF_ICON, centredLabels, rangeLabels, rowToSpec, setWaterfallLut } from './scope.js';
 import { btleChannelFreq } from './dsp/btle.js';
+import { WIDE_CENTRE, WIDE_RATE } from './dsp/blewide.js';   // FORK: BLE long range
+import { wifiFreq, WIFI_RATE } from './dsp/wifi/proc.js';   // FORK: Wi-Fi
 import { BleTracker, KIND_LABEL, parseAdv, type BleDevice } from './ble.js';
 import { AcarsPlanes, labelMeaning, normReg, parseAcarsLine, type AcarsMsg } from './acars-planes.js';
 import { HFDL_BANDS, HFDL_FREQS, type HfdlPdu } from './dsp/hfdl/pdu.js';   // FORK: HFDL
@@ -148,7 +151,7 @@ type Mode = 'WFM' | 'NFM' | 'AM' | 'USB' | 'LSB' | 'NONE';
  * decoders (ADS-B, BTLE, …) keep their own 2 Msps — their timing is built around it and they make no audio.
  */
 const RX_RATE = 1_920_000;
-type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
+type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' | 'wifi' /* FORK: Wi-Fi */ /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -182,6 +185,7 @@ const APPS: AppDef[] = [
   { id: 'drm', title: 'DRM', blurb: 'Digital Radio Mondiale · what is on air', cat: 'Receive' },   // FORK: DRM
   { id: 'amhd', title: 'AM HD Radio', blurb: 'NRSC-5 AM · call sign, name, mode', cat: 'Receive' },   // FORK: AM HD
   { id: 'atsc3', title: 'ATSC 3.0', blurb: 'NextGen TV · bootstrap signalling', cat: 'Receive' },   // FORK: ATSC 3.0
+  { id: 'wifi', title: 'Wi-Fi', blurb: 'beacons · Remote ID drones', cat: 'Receive' },   // FORK: Wi-Fi (802.11 OFDM)
   { id: 'iridium', title: 'Iridium', blurb: 'Satellites · ring alerts · ACARS · 1.6 GHz', cat: 'Receive' },   // FORK: Iridium
   { id: 'navaid', title: 'Navaids', blurb: 'VOR radial · ILS · DME · idents', cat: 'Receive' },   // FORK: Navaids
   { id: 'adsl', title: 'Gliders', blurb: 'ADS-L traffic · 868 MHz (Europe)', cat: 'Receive' },   // FORK: ADS-L
@@ -242,7 +246,7 @@ const state = {
   viewLo: 0,                                   // the plain receiver's span center (radio LO); state.freq is the channel
   ham: { freq: 146_520_000, mode: 'NFM' as HamMode, lo: 300, hi: 6000, pitch: 600, agc: 'slow' as AgcMode, nr: false, anf: false, squelch: 6, volume: 1, shift: 0, rev: false, back: 0,
     db: -120, floor: -120, open: true, tone: 0, toneDb: 0, dcs: 0, dcsInv: false, gain: 1, audioPeak: 0,
-    digi: { mode: 'off' as 'off' | 'auto' | 'cw' | 'rtty' | 'psk31' | 'ft8' | 'ft4' | 'wspr' | 'fst4w' | 'fst4' | 'jt65' | 'jt9' | 'wefax' | 'msk144' | 'psk63' | 'psk125' | 'qpsk31' | 'hell' | 'olivia' | 'contestia' | 'mfsk16' | 'mfsk32' | 'dominoex' | 'thor' | 'packet' | 'ale' | 'selcall' | 'q65' | 'horus' | 'afsk' | 'funcube' | 'wwv' | 'freedv' | 'ardop' /* FORK */ | 'dmr' | 'p25' | 'sstv', dmrSlot: 0, dmr: null as DmrStatus | null, p25: null as P25Status | null, text: '', winner: '', conf: [] as [string, number][], wpm: 0, pskHz: 1000, rttyBaud: 45.45, rttyShift: 170, rttyRev: false, ft8: [] as { utc: string; snr: number; dt: number; hz: number; text: string }[], wefaxLpm: 120 /* FORK: WEFAX */, fst4Period: 60, fst4wPeriod: 120, fst4Rx: 1500 /* FORK: FST4 / FST4W */, jt65Sub: 1 /* FORK: JT65 A / B / C */, olivia: '8/250' /* FORK: Olivia / Contestia tones/bandwidth */, ifkSpeed: 11 /* FORK: DominoEX / Thor speed */, q65Period: 60, q65Sub: 0 /* FORK: Q65 T/R and submode */, afsk: 'bell202' /* FORK: AFSK RX preset */ },
+    digi: { mode: 'off' as 'off' | 'auto' | 'cw' | 'rtty' | 'psk31' | 'ft8' | 'ft4' | 'wspr' | 'fst4w' | 'fst4' | 'jt65' | 'jt9' | 'wefax' | 'msk144' | 'psk63' | 'psk125' | 'qpsk31' | 'hell' | 'olivia' | 'contestia' | 'mfsk16' | 'mfsk32' | 'dominoex' | 'thor' | 'packet' | 'ale' | 'selcall' | 'q65' | 'horus' | 'afsk' | 'funcube' | 'wwv' | 'freedv' | 'ardop' | 'hamdrm' /* FORK */ | 'dmr' | 'p25' | 'sstv', dmrSlot: 0, dmr: null as DmrStatus | null, p25: null as P25Status | null, text: '', winner: '', conf: [] as [string, number][], wpm: 0, pskHz: 1000, rttyBaud: 45.45, rttyShift: 170, rttyRev: false, ft8: [] as { utc: string; snr: number; dt: number; hz: number; text: string }[], wefaxLpm: 120 /* FORK: WEFAX */, fst4Period: 60, fst4wPeriod: 120, fst4Rx: 1500 /* FORK: FST4 / FST4W */, jt65Sub: 1 /* FORK: JT65 A / B / C */, olivia: '8/250' /* FORK: Olivia / Contestia tones/bandwidth */, ifkSpeed: 11 /* FORK: DominoEX / Thor speed */, q65Period: 60, q65Sub: 0 /* FORK: Q65 T/R and submode */, afsk: 'bell202' /* FORK: AFSK RX preset */ },
     sat: { sel: 25544, svc: 0, view: 'track' as 'track' | 'orbcomm' | 'packet', tles: new Map<number, Tle>(), track: false, dopplerOn: true, passes: [] as Pass[], status: '', packets: [] as string[] },
     img: { mode: '', width: 0, height: 0, line: 0, done: false, apt: 0, lrpt: { planes: {} as Record<number, Uint8Array>, lines: 0, stats: '' } },
     log: { entries: loadLog(), draft: { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '' }, info: null as CallInfo | null, editing: '' },
@@ -1207,7 +1211,7 @@ function open(app: AppId | null): void {
     case 'ert': configure('NONE', 911_600_000, radioCan(METERS_WIDE) ? METERS_WIDE : radioCan(METERS_RATE) ? METERS_RATE : 2e6, 32, 40, true, 'ert'); break;
     case 'lora': loraOpen(); break;
     case 'sondes': sondesOpen(); break;
-    case 'btle': configure('NONE', btleChannelFreq(state.btleCh), 2e6, 32, 40, true, 'btle'); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); break;
+    case 'btle': if (bleWide) { configure('NONE', WIDE_CENTRE, WIDE_RATE, 32, 40, true, 'blewide'); break; } /* FORK: BLE long range */ configure('NONE', btleChannelFreq(state.btleCh), 2e6, 32, 40, true, 'btle'); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); break;
     case 'droneid': configure('NONE', droneUi.freq, 15.36e6, 32, 40, true, 'droneid'); break;   // FORK: DJI DroneID at 15.36 MS/s
     case 'navaid': navOpen(); break;   // FORK: Navaids
     case 'adsl': configure('NONE', ADSL_CENTRE_HZ, ADSL_RATE, 32, 32, true, 'adsl'); break;   // FORK: ADS-L, both M-band channels at once
@@ -1222,6 +1226,7 @@ function open(app: AppId | null): void {
     case 'drm': drmTune(); break;   // FORK: DRM
     case 'amhd': amhdTune(); break;   // FORK: AM HD
     case 'atsc3': atsc3Tune(); break;   // FORK: ATSC 3.0
+    case 'wifi': wifiTune(); break;   // FORK: Wi-Fi
     case 'gps': configure('NONE', GPS_L1_HZ, GPS_FS, 40, 40, true, 'gps'); break;   // FORK: GPS L1 monitor at 2.048 MS/s
     case 'navtex': configure('NONE', NAVTEX_CENTRE_HZ, 2e6, 40, 40, true, 'navtex'); break;   // FORK: NAVTEX, 490 and 518 kHz at once from 1 MHz
     case 'iridium': { const sp = IRIDIUM_SPANS[iriUi.span]; configure('NONE', sp.centreHz, sp.rateHz, 32, 32, true, 'iridium'); break; }   // FORK: Iridium
@@ -2260,6 +2265,7 @@ function render(app: AppId | null): void {
     case 'drm': renderDrm(view); break;   // FORK: DRM
     case 'amhd': renderAmhd(view); break;   // FORK: AM HD
     case 'atsc3': renderAtsc3(view); break;   // FORK: ATSC 3.0
+    case 'wifi': renderWifi(view); break;   // FORK: Wi-Fi
     case 'navtex': renderNavtex(view); break;   // FORK: NAVTEX
     case 'fpv': renderFpv(view); break;   // FORK: analog FPV video
     case 'vdl2': renderAcars(view, 'vdl2'); break;
@@ -2734,6 +2740,7 @@ function digiSend(): void {
   const dp = q('#dmr-panel'); if (dp) (dp as HTMLElement).hidden = !(g.mode === 'dmr' || g.mode === 'auto');
   const pp = q('#p25-panel'); if (pp) (pp as HTMLElement).hidden = !(g.mode === 'p25' || g.mode === 'auto');
   const sp = q('#sstv-panel'); if (sp) (sp as HTMLElement).hidden = !(g.mode === 'sstv' || g.mode === 'wefax' || g.mode === 'hell' /* FORK */ || g.mode === 'auto');
+  const hdp = q('#hamdrm-panel'); if (hdp) { (hdp as HTMLElement).hidden = g.mode !== 'hamdrm'; hamdrmRedraw(); }   // FORK: digital SSTV
   // FORK: WEFAX shares the picture panel; its station and LPM buttons replace SSTV's
   const wt = q('#wefax-tiles'), st = q('#sstv-tiles'); if (wt) (wt as HTMLElement).hidden = g.mode !== 'wefax'; if (st) (st as HTMLElement).hidden = g.mode === 'wefax' || g.mode === 'hell';
   qa('[data-wflpm]').forEach(b => b.classList.toggle('on', Number(b.dataset.wflpm) === g.wefaxLpm));
@@ -3002,13 +3009,13 @@ function renderHam(view: HTMLElement): void {
         <div class="ctlrow"><span class="rl">AFSK</span>${segHtml(AFSK_PRESETS.map(p => `<button data-afsk="${p.id}" title="${p.baud} Bd, mark ${p.mark} / space ${p.space} Hz">${p.label}</button>`)) /* FORK: AFSK RX preset */}</div>
         <div class="ctlrow"><span class="rl">RTTY</span>${segHtml([['45.45', '170'], ['50', '170'], ['75', '170'], ['45.45', '450'], ['50', '850']].map(([b, s]) => `<button data-rtty="${b}/${s}">${b === '45.45' ? '45' : b}/${s}</button>`), 'tight')}<button id="rtty-rev" class="tog">REV</button></div>
         <div class="caption">TEXT</div><pre id="digi-text" class="panel digitext">${g.text}</pre>
-        <div id="sstv-panel" hidden>${imgPanelHtml()}<div id="wefax-tiles" hidden>${wefaxTilesHtml() /* FORK: WEFAX */}</div><div id="sstv-tiles">${hsHtml(`<div class="tiles wide">${[['20m 14.230', 14_230_000, 'USB'], ['20m 14.233', 14_233_000, 'USB'], ['10m 28.680', 28_680_000, 'USB'], ['40m 7.171', 7_171_000, 'LSB'], ['ISS 145.800', 145_800_000, 'NFM']].map(([l, f, md]) => `<button class="tl" data-sstvf="${f}" data-sstvm="${md}"><b>${String(l).split(' ')[1]}</b><small>SSTV · ${String(l).split(' ')[0]} ${md}</small></button>`).join('')}</div>`)}</div></div>
+        ${hamdrmPanelHtml() /* FORK: digital SSTV */}<div id="sstv-panel" hidden>${imgPanelHtml()}<div id="wefax-tiles" hidden>${wefaxTilesHtml() /* FORK: WEFAX */}</div><div id="sstv-tiles">${hsHtml(`<div class="tiles wide">${[['20m 14.230', 14_230_000, 'USB'], ['20m 14.233', 14_233_000, 'USB'], ['10m 28.680', 28_680_000, 'USB'], ['40m 7.171', 7_171_000, 'LSB'], ['ISS 145.800', 145_800_000, 'NFM']].map(([l, f, md]) => `<button class="tl" data-sstvf="${f}" data-sstvm="${md}"><b>${String(l).split(' ')[1]}</b><small>SSTV · ${String(l).split(' ')[0]} ${md}</small></button>`).join('')}</div>`)}</div></div>
         <div id="ft8-panel"><div class="caption">${ftLabel(g.mode) /* FORK: + FT4, WSPR */} · <span id="ft8-clock"></span> · UTC  SNR  DT  Hz  message</div><div id="ft-opts"></div><div id="ft8-list" class="panel list"></div>
           ${hsHtml(`<div class="tiles">${ftDialHtml(ftDialsFor(g.mode)) /* FORK: each mode's dials (FST4W shares WSPR's) */}</div>`)}</div>
       </section>`;
     scope = attach(tunableScope('scope', 200));
     qa<HTMLButtonElement>('[data-hamtab]', view).forEach(b => b.onclick = () => { h.tab = b.dataset.hamtab as typeof h.tab; open('ham'); });
-    qa<HTMLButtonElement>('[data-digi]', view).forEach(b => b.onclick = () => { g.mode = b.dataset.digi as typeof g.mode; if ((g.mode === 'ft8' || g.mode === 'ft4' || g.mode === 'wspr' || g.mode === 'fst4w' || g.mode === 'fst4' || g.mode === 'jt65' || g.mode === 'jt9' || g.mode === 'q65' || g.mode === 'wefax' || g.mode === 'msk144' /* FORK */) && h.mode !== 'USB') hamSetMode('USB'); if (g.mode === 'cw' && h.mode !== 'CW') hamSetMode('CW'); if ((g.mode === 'dmr' || g.mode === 'p25') && h.mode !== 'NFM') hamSetMode('NFM'); if (g.mode === 'wwv' && h.mode !== 'AM') hamSetMode('AM') /* FORK: WWV time code */; if ((g.mode === 'psk31' || g.mode === 'psk63' || g.mode === 'psk125' || g.mode === 'qpsk31' || g.mode === 'hell' || g.mode === 'olivia' || g.mode === 'contestia' || g.mode === 'mfsk16' || g.mode === 'mfsk32' || g.mode === 'dominoex' || g.mode === 'thor' || g.mode === 'packet' || g.mode === 'ale' || g.mode === 'selcall' || g.mode === 'horus' || g.mode === 'afsk' || g.mode === 'funcube' || g.mode === 'freedv' || g.mode === 'ardop' /* FORK */ || g.mode === 'rtty') && h.mode !== 'USB' && h.mode !== 'LSB') hamSetMode('USB'); digiSend(); });
+    qa<HTMLButtonElement>('[data-digi]', view).forEach(b => b.onclick = () => { g.mode = b.dataset.digi as typeof g.mode; if ((g.mode === 'ft8' || g.mode === 'ft4' || g.mode === 'wspr' || g.mode === 'fst4w' || g.mode === 'fst4' || g.mode === 'jt65' || g.mode === 'jt9' || g.mode === 'q65' || g.mode === 'wefax' || g.mode === 'msk144' /* FORK */) && h.mode !== 'USB') hamSetMode('USB'); if (g.mode === 'cw' && h.mode !== 'CW') hamSetMode('CW'); if ((g.mode === 'dmr' || g.mode === 'p25') && h.mode !== 'NFM') hamSetMode('NFM'); if (g.mode === 'wwv' && h.mode !== 'AM') hamSetMode('AM') /* FORK: WWV time code */; if ((g.mode === 'psk31' || g.mode === 'psk63' || g.mode === 'psk125' || g.mode === 'qpsk31' || g.mode === 'hell' || g.mode === 'olivia' || g.mode === 'contestia' || g.mode === 'mfsk16' || g.mode === 'mfsk32' || g.mode === 'dominoex' || g.mode === 'thor' || g.mode === 'packet' || g.mode === 'ale' || g.mode === 'selcall' || g.mode === 'horus' || g.mode === 'afsk' || g.mode === 'funcube' || g.mode === 'freedv' || g.mode === 'ardop' || g.mode === 'hamdrm' /* FORK */ || g.mode === 'rtty') && h.mode !== 'USB' && h.mode !== 'LSB') hamSetMode('USB'); digiSend(); });
     qa<HTMLButtonElement>('[data-dmrslot]', view).forEach(b => b.onclick = () => { g.dmrSlot = Number(b.dataset.dmrslot); digiSend(); });
     bindWefax(view);   // FORK: WEFAX
     qa<HTMLButtonElement>('[data-sstvf]', view).forEach(b => b.onclick = () => { g.mode = 'sstv'; const md = b.dataset.sstvm as HamMode; if (h.mode !== md) hamSetMode(md); hamTune(Number(b.dataset.sstvf)); digiSend(); });
@@ -3278,7 +3285,7 @@ function saveStation(): void { try { localStorage.setItem('mayhem.station', JSON
 function logModeNow(): string {
   const h = state.ham, d = h.digi.mode, ssb = h.mode === 'USB' || h.mode === 'LSB' || h.mode === 'CW';
   // a digital mode only counts when the receiver is set up for it: audio modems need sideband / CW, DMR needs NFM
-  if (ssb && (d === 'cw' || d === 'rtty' || d === 'psk31' || d === 'ft8' || d === 'ft4' || d === 'wspr' || d === 'fst4w' || d === 'fst4' || d === 'jt65' || d === 'jt9' || d === 'q65' || d === 'wefax' || d === 'msk144' || d === 'psk63' || d === 'psk125' || d === 'qpsk31' || d === 'hell' || d === 'olivia' || d === 'contestia' || d === 'mfsk16' || d === 'mfsk32' || d === 'dominoex' || d === 'thor' || d === 'packet' || d === 'ale' || d === 'selcall' || d === 'horus' || d === 'afsk' || d === 'funcube' || d === 'freedv' || d === 'ardop' /* FORK */ || d === 'sstv')) return d.toUpperCase();
+  if (ssb && (d === 'cw' || d === 'rtty' || d === 'psk31' || d === 'ft8' || d === 'ft4' || d === 'wspr' || d === 'fst4w' || d === 'fst4' || d === 'jt65' || d === 'jt9' || d === 'q65' || d === 'wefax' || d === 'msk144' || d === 'psk63' || d === 'psk125' || d === 'qpsk31' || d === 'hell' || d === 'olivia' || d === 'contestia' || d === 'mfsk16' || d === 'mfsk32' || d === 'dominoex' || d === 'thor' || d === 'packet' || d === 'ale' || d === 'selcall' || d === 'horus' || d === 'afsk' || d === 'funcube' || d === 'freedv' || d === 'ardop' || d === 'hamdrm' /* FORK */ || d === 'sstv')) return d.toUpperCase();
   if (h.mode === 'NFM' && (d === 'dmr' || (d === 'auto' && h.digi.winner === 'DMR'))) return 'DMR';
   if (ssb && d === 'auto' && h.digi.winner && h.digi.winner !== 'ANALOG VOICE') return h.digi.winner.toUpperCase();
   return h.mode === 'NFM' ? 'FM' : h.mode;
@@ -3515,7 +3522,7 @@ function bindFtDials(root: HTMLElement): void {
 }
 /** FORK: Olivia / Contestia tones/bandwidth presets (the common ones on the air) */
 const OLIVIA_PRESETS = ['8/250', '16/500', '32/1000', '4/125', '8/500', '16/1000', '4/250'];
-const DIGI_TILES: [string, string][] = [['auto', 'picks one'], ['cw', 'morse'], ['rtty', 'teletype'], ['psk31', 'keyboard chat'], ['psk63', 'chat, faster'], ['psk125', 'chat, fastest'], ['qpsk31', 'chat with FEC'], ['hell', 'Feld Hell, text as a picture'], ['olivia', 'MFSK, deep FEC'], ['contestia', 'Olivia, faster'], ['mfsk16', 'MFSK, robust chat'], ['mfsk32', 'MFSK, faster'], ['dominoex', 'IFK+, drift-proof'], ['thor', 'DominoEX with FEC'], ['packet', 'HF AX.25, 300 Bd, 1600/1800 Hz'], ['ale', '2G ALE calls, soundings'], ['selcall', 'HF DSC, CCIR 493 selcall'], ['q65', 'EME, scatter, weak'], ['horus', 'balloon telemetry, 4FSK'], ['afsk', 'Bell 202 / 103, V.23 text'], ['funcube', 'AO-73, EO-88 sat telemetry, 145.935 USB'], ['wwv', 'WWV / WWVH time code, 5 / 10 / 15 MHz AM'], ['freedv', 'FreeDV 1600 digital voice + text, USB'], ['ardop', 'ARDOP frames: calls, ACKs, 4FSK data, USB'] /* FORK */, ['ft8', '15 s slots'], ['ft4', '7.5 s slots'], ['wspr', '2 min beacons'], ['fst4w', 'beacons, deeper'], ['fst4', 'LF / MF QSOs'], ['jt65', '60 s, A / B / C'], ['jt9', '60 s, narrow'], ['wefax', 'weather charts'], ['msk144', 'meteor scatter'] /* FORK */, ['sstv', 'pictures'],
+const DIGI_TILES: [string, string][] = [['auto', 'picks one'], ['cw', 'morse'], ['rtty', 'teletype'], ['psk31', 'keyboard chat'], ['psk63', 'chat, faster'], ['psk125', 'chat, fastest'], ['qpsk31', 'chat with FEC'], ['hell', 'Feld Hell, text as a picture'], ['olivia', 'MFSK, deep FEC'], ['contestia', 'Olivia, faster'], ['mfsk16', 'MFSK, robust chat'], ['mfsk32', 'MFSK, faster'], ['dominoex', 'IFK+, drift-proof'], ['thor', 'DominoEX with FEC'], ['packet', 'HF AX.25, 300 Bd, 1600/1800 Hz'], ['ale', '2G ALE calls, soundings'], ['selcall', 'HF DSC, CCIR 493 selcall'], ['q65', 'EME, scatter, weak'], ['horus', 'balloon telemetry, 4FSK'], ['afsk', 'Bell 202 / 103, V.23 text'], ['funcube', 'AO-73, EO-88 sat telemetry, 145.935 USB'], ['wwv', 'WWV / WWVH time code, 5 / 10 / 15 MHz AM'], ['freedv', 'FreeDV 1600 digital voice + text, USB'], ['ardop', 'ARDOP frames: calls, ACKs, 4FSK data, USB'], ['hamdrm', 'digital SSTV: EasyPal / QSSTV pictures, USB'] /* FORK */, ['ft8', '15 s slots'], ['ft4', '7.5 s slots'], ['wspr', '2 min beacons'], ['fst4w', 'beacons, deeper'], ['fst4', 'LF / MF QSOs'], ['jt65', '60 s, A / B / C'], ['jt9', '60 s, narrow'], ['wefax', 'weather charts'], ['msk144', 'meteor scatter'] /* FORK */, ['sstv', 'pictures'],
   ['dmr', 'digital voice'], ['p25', 'digital voice'], ['off', 'audio only']];
 function renderPtt(view: HTMLElement, tabs: string): void {
   const h = state.ham, rin = repeaterInput(h.freq);
@@ -4351,7 +4358,7 @@ function renderPacket(view: HTMLElement, app: AppId): void {
     <section class="controls">${controls}${logHtml(app, why ? 'out of range for this radio' : 'listening…')}</section>`;
   scope = attach(app === 'btle' ? new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }) : tunableScope('scope', 80, 70));
   qa<HTMLButtonElement>('[data-pager]', view).forEach(b => { b.classList.toggle('on', b.dataset.pager === state.pager); b.onclick = () => { state.pager = b.dataset.pager as typeof state.pager; worker?.postMessage({ type: 'pager', which: state.pager }); qa('[data-pager]').forEach(x => x.classList.toggle('on', x === b)); }; });
-  qa<HTMLButtonElement>('[data-btle]', view).forEach(b => b.onclick = () => { setBtleAuto(false); state.btleCh = Number(b.dataset.btle); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); tune(btleChannelFreq(state.btleCh)); refreshBtle(); });   // FORK: a channel picked stops AUTO
+  qa<HTMLButtonElement>('[data-btle]', view).forEach(b => b.onclick = () => { if (bleWide) setBleWide(false); /* FORK */ setBtleAuto(false); state.btleCh = Number(b.dataset.btle); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); tune(btleChannelFreq(state.btleCh)); refreshBtle(); });   // FORK: a channel picked stops AUTO
   qa<HTMLButtonElement>('[data-btleauto]', view).forEach(b => b.onclick = () => setBtleAuto(!btleAuto));   // FORK: AUTO
   refreshList(app); refreshAis(); refreshBtle();
 }
@@ -5174,6 +5181,42 @@ function refreshAtsc3(): void {
 }
 // FORK: end ATSC 3.0
 
+// FORK: ------------------------------------------------------------------------------------------- Wi-Fi (dsp/wifi/)
+type WifiApRow = { bssid: string; ssid: string; channel: number | null; security: string; mbps: number; snrDb: number; count: number; last: number; interval: number | null };
+type WifiDroneRow = { mac: string; via: string; count: number; last: number; snrDb: number; fields: { name: string; value: string }[] };
+const wifiUi = { ch: 6, aps: [] as WifiApRow[], drones: [] as WifiDroneRow[], frames: 0, packets: 0 };
+const WIFI_CHANNELS = [1, 6, 11, 36, 44, 149, 157];
+function wifiTune(): void { configure('NONE', wifiFreq(wifiUi.ch), WIFI_RATE, 32, 40, true, 'wifi'); }
+function onWifi(m: Record<string, unknown>): void {
+  const u = wifiUi; u.aps = m.aps as WifiApRow[]; u.drones = m.drones as WifiDroneRow[]; u.frames = m.frames as number; u.packets = m.packets as number;
+  if (state.app === 'wifi') refreshWifi();
+}
+function renderWifi(view: HTMLElement): void {
+  const u = wifiUi;
+  view.innerHTML = `
+    <section class="${visCls('wifi')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="controls">
+      <div class="row">${WIFI_CHANNELS.map(c => `<button class="chip${c === u.ch ? ' on' : ''}" data-wifich="${c}">CH ${c} · ${(wifiFreq(c) / 1e6).toFixed(0)}</button>`).join('')}</div>
+      <div id="wifi-now" class="caption"></div>
+      <div id="wifi-drones"></div>
+      <div id="wifi-aps" class="panel list"></div>
+      <div class="note about">802.11 OFDM (a / g, every rate 6–54 Mbit/s), receive only, one 20 MHz channel at 20 MS/s (a HackRF): beacons give each access point's name, channel and security; drones that broadcast Remote ID over Wi-Fi (ASTM F3411: a beacon's vendor element, or NAN on channel 6 / 149) get a card with their ID, position, operator. Channel 6 (2.437 GHz) and 149 (5.745 GHz) are the Remote ID channels. 802.11b (DSSS / CCK) and HT / VHT frames are not decoded. Written from IEEE 802.11-2020 clause 17; the Remote ID layout from opendroneid-core-c (Apache-2.0).</div>
+    </section>`;
+  scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
+  qa<HTMLButtonElement>('[data-wifich]', view).forEach(b => b.onclick = () => { u.ch = Number(b.dataset.wifich); u.aps = []; u.drones = []; wifiTune(); render('wifi'); });
+  refreshWifi();
+}
+function refreshWifi(): void {
+  if (state.app !== 'wifi') return;
+  const u = wifiUi, now = q('#wifi-now');
+  if (now) now.textContent = `CH ${u.ch} · ${(wifiFreq(u.ch) / 1e6).toFixed(0)} MHz · ${u.packets} packets · ${u.frames} frames decoded · ${u.aps.length} access points · ${u.drones.length} drones`;
+  const dr = q('#wifi-drones');
+  if (dr) dr.innerHTML = u.drones.map(d => `<div class="panel list"><div class="li"><b>Drone (Remote ID over Wi-Fi, ${esc(d.via)})</b> <small>${esc(d.mac)} · ${d.count}× · ${d.snrDb.toFixed(0)} dB</small></div>${d.fields.map(f => `<div class="li"><small>${esc(f.name)}</small> ${esc(f.value)}</div>`).join('')}</div>`).join('');
+  const ap = q('#wifi-aps');
+  if (ap) ap.innerHTML = u.aps.length ? [...u.aps].sort((a, b) => b.snrDb - a.snrDb).map(a => `<div class="li"><b>${esc(a.ssid || '(no name)')}</b> <small>${esc(a.bssid)} · ch ${a.channel ?? '?'} · ${esc(a.security)} · ${a.mbps} Mbit/s · ${a.snrDb.toFixed(0)} dB · ${a.count} beacons</small></div>`).join('') : '<div class="li"><small>no OFDM beacons yet (a 2.4 GHz access point may send its beacons as 802.11b, which this does not decode)</small></div>';
+}
+// FORK: end Wi-Fi
+
 // FORK: ------------------------------------------------------------------------------------------- NAVTEX (dsp/navtex.ts)
 const navtexUi = { msgs: [] as { m: NavtexMessage; ms: number; n: number }[] };
 function renderNavtex(view: HTMLElement): void {
@@ -5331,7 +5374,7 @@ function renderBle(view: HTMLElement): void {
   view.innerHTML = `
     <section class="${visCls('btle')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="controls">${why ? `<div class="note warn">${esc(radio!.label)} cannot receive this: ${esc(why)}. Nothing will decode here. A HackRF covers 1 MHz to 6 GHz.</div>` : ''}
-      <div class="row">${[37, 38, 39].map(ch => `<button class="chip" data-btle="${ch}">CH ${ch} · ${btleChannelFreq(ch) / 1e6}</button>`).join('')}<button class="chip" data-btleauto title="step through 37, 38 and 39">AUTO</button>${'' /* FORK: AUTO channel rotation */}</div>
+      <div class="row">${[37, 38, 39].map(ch => `<button class="chip" data-btle="${ch}">CH ${ch} · ${btleChannelFreq(ch) / 1e6}</button>`).join('')}<button class="chip" data-btleauto title="step through 37, 38 and 39">AUTO</button>${'' /* FORK: AUTO channel rotation */}<button class="chip" data-blewide title="HackRF at 20 MS/s: channel 37 and the Bluetooth 5 auxiliary packets it points to on data channels 0–6 (long range Remote ID)">LONG RANGE</button>${'' /* FORK: BLE long range */}</div>
       <div id="ble-alert" class="ble-warn big" hidden></div>
       <div id="ble-map" class="panel map" hidden></div><!-- FORK: drones (Remote ID) and their operators -->
       <div class="ctlrow">${segHtml(['cards', 'log'].map(v => `<button data-bleview="${v}">${v.toUpperCase()}</button>`))}${pauseClearHtml('btle')}</div>
@@ -5341,8 +5384,9 @@ function renderBle(view: HTMLElement): void {
     </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
   geo = new GeoMap($('ble-map'), { home: state.home, start: mapStart(state.home), fitPins: true, onPick: id => { bleUi.sel = id.replace(/^op:/, ''); refreshBle(true); }, log });   // FORK: drone map
-  qa<HTMLButtonElement>('[data-btle]', view).forEach(b => b.onclick = () => { setBtleAuto(false); state.btleCh = Number(b.dataset.btle); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); tune(btleChannelFreq(state.btleCh)); refreshBtle(); });   // FORK: a channel picked stops AUTO
-  qa<HTMLButtonElement>('[data-btleauto]', view).forEach(b => b.onclick = () => setBtleAuto(!btleAuto));   // FORK: AUTO
+  qa<HTMLButtonElement>('[data-btle]', view).forEach(b => b.onclick = () => { if (bleWide) setBleWide(false); /* FORK */ setBtleAuto(false); state.btleCh = Number(b.dataset.btle); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); tune(btleChannelFreq(state.btleCh)); refreshBtle(); });   // FORK: a channel picked stops AUTO
+  qa<HTMLButtonElement>('[data-btleauto]', view).forEach(b => b.onclick = () => { if (bleWide) setBleWide(false); setBtleAuto(!btleAuto); });   // FORK: AUTO (leaves LONG RANGE)
+  qa<HTMLButtonElement>('[data-blewide]', view).forEach(b => b.onclick = () => setBleWide(!bleWide));   // FORK: BLE long range
   qa<HTMLButtonElement>('[data-bleview]', view).forEach(b => b.onclick = () => { bleUi.view = b.dataset.bleview as typeof bleUi.view; refreshBle(true); });
   $('ble-cards').onclick = (e) => { const c = (e.target as HTMLElement).closest<HTMLElement>('[data-ble]'); if (c) { bleUi.sel = bleUi.sel === c.dataset.ble ? '' : c.dataset.ble!; refreshBle(true); } };
   $('ble-detail').onclick = (e) => { if ((e.target as HTMLElement).closest('[data-bdo="close"]')) { bleUi.sel = ''; refreshBle(true); } };
@@ -11979,10 +12023,19 @@ function renderSpotCard(s: HamSpot | undefined): void {
   set('FIRST HEARD', `${ageText(now - s.firstMs)} · ${new Date(s.firstMs).toLocaleTimeString()}`);
   set('DECODES', String(s.heard));
 }
-function refreshBtle(): void { qa('[data-btle]').forEach(b => b.classList.toggle('on', Number(b.dataset.btle) === state.btleCh)); qa('[data-btleauto]').forEach(b => b.classList.toggle('on', btleAuto)); }   // FORK: + AUTO
+function refreshBtle(): void { qa('[data-btle]').forEach(b => b.classList.toggle('on', !bleWide && Number(b.dataset.btle) === state.btleCh)); qa('[data-btleauto]').forEach(b => b.classList.toggle('on', btleAuto)); qa('[data-blewide]').forEach(b => b.classList.toggle('on', bleWide)); }   // FORK: + AUTO, + LONG RANGE
 // FORK: AUTO steps the BLE receiver through the three advertising channels, 1.5 s each (an advertiser sends on all three
 // in turn, so every one is heard on one of them); it stops when a channel is picked or the app is left
 let btleAuto = false, btleAutoTimer = 0;
+/** FORK: BLE long range: a 20 MS/s span (HackRF only) instead of one advertising channel. */
+let bleWide = false;
+function setBleWide(on: boolean): void {
+  if (on && radio && radio.kind !== 'hackrf') { log(`LONG RANGE needs a HackRF: ${radio.label} cannot take 20 MS/s`); return; }
+  bleWide = on; if (on) setBtleAuto(false);
+  if (on) configure('NONE', WIDE_CENTRE, WIDE_RATE, 32, 40, true, 'blewide');
+  else { configure('NONE', btleChannelFreq(state.btleCh), 2e6, 32, 40, true, 'btle'); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); }
+  refreshBtle();
+}
 function setBtleAuto(on: boolean): void {
   btleAuto = on; if (btleAutoTimer) { clearInterval(btleAutoTimer); btleAutoTimer = 0; }
   if (on) btleAutoTimer = window.setInterval(() => {
@@ -12338,6 +12391,7 @@ function ensureWorker(): Worker {
       case 'drmFac': case 'drmStatus': onDrm(m); break;   // FORK: DRM
       case 'amhd': amhdUi.s = m as unknown as typeof amhdUi.s; if (state.app === 'amhd') refreshAmhd(); break;   // FORK: AM HD
       case 'atsc3': case 'atsc3Tick': onAtsc3(m); break;   // FORK: ATSC 3.0
+      case 'wifi': onWifi(m); break;   // FORK: Wi-Fi
       case 'atvField': onAtvField(m as unknown as { ch: string; width: number; lines: number; pixels: Uint8ClampedArray }); break;
       case 'horus': { const h = m.h as HorusPacket; if (h.lat || h.lon) hamSpots.dv(`HORUS${h.id}`, h.lat, h.lon, { dial: state.ham.freq, ms: Date.now(), text: `Horus Binary v${h.version} · ${h.alt} m · ${h.sats} sats` }); break; }   // FORK: Horus Binary → Ham Map
       case 'surveyTick': if (state.app === 'survey') refreshSurvey(); break;
@@ -12481,6 +12535,8 @@ function ensureWorker(): Worker {
       case 'dmr': state.ham.digi.dmr = m.status as DmrStatus; refreshDmr(); break;
       case 'p25': state.ham.digi.p25 = m.status as P25Status; refreshP25(); break;
       case 'sstv': onSstv(m); break;
+      case 'drmInfo': hamdrmInfo(m.info as Record<string, unknown>); break;   // FORK: digital SSTV
+      case 'drmFile': hamdrmFile(m); break;
       case 'apt': onApt(m); break;
       case 'lrpt': onLrpt(m); break;
       case 'lrptStats': onLrptStats(m); break;

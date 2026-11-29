@@ -57,8 +57,10 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | Done | ★ | Item | Reference | License |
 |---|---|---|---|---|
 | [x] | ★ | Remote ID: BLE legacy (UUID 0xFFFA, message pack) · map with drone + operator | ASTM F3411, ASD-STAN prEN 4709-002; opendroneid-core-c | opendroneid-core-c Apache-2.0 ✔ |
-| [ ] | | Remote ID over Bluetooth 5 long range (AUX packets on data channels, LE Coded PHY) | ASTM F3411 | needs the LE Coded row and AUX following |
-| [ ] | | Remote ID over Wi-Fi beacon / NAN (2.4 GHz ch 6, 5.8 GHz) | ASTM F3411; IEEE 802.11 | needs an 802.11 receiver (Phase 9 Wi-Fi row) |
+| [x] | | Remote ID over Bluetooth 5 long range: BLE app → LONG RANGE (HackRF, 20 MS/s: channel 37 + AUX packets on data channels 0–6, 1M and Coded) (see the BLE long range note) | ASTM F3411; Bluetooth Core 5.x | written from the specifications |
+| [ ] | | BLE long range: AUX packets on 2M, on data channels outside the span, AUX chains (AuxPtr in an AUX packet) | Bluetooth Core 5.x | — |
+| [x] | | Remote ID over Wi-Fi beacon / NAN — new Wi-Fi app: 802.11 OFDM (a / g, 6–54 Mbit/s) on one channel (1, 6, 11, 36, 44, 149, 157), access points and Remote ID drones (see the Wi-Fi note) | ASTM F3411; IEEE 802.11-2020 cl. 17; opendroneid-core-c wifi.c for the layout | written from the specification · opendroneid-core-c Apache-2.0 ✔ |
+| [ ] | | Wi-Fi: 802.11b DSSS / CCK (most 2.4 GHz beacons), HT / VHT frames, channel scan | IEEE 802.11-2020 cl. 15–16, 19 | — |
 | [x] | ★ | DJI DroneID (OcuSync 2.4 GHz OFDM): detect, demod, serial + drone/pilot/home GPS | proto17/dji_droneid; 3GPP TS 36.211 / 36.212 | dji_droneid MIT ✔ (file LICENSE) · turbofec GPL-3.0-or-later ✔ (one table row checked) · DroneSecurity not used |
 | [ ] | | DJI DroneID at 5.8 GHz, and the newer encrypted DroneID (detect only) | channel survey | needs recordings |
 | [x] | | FPV analog video detect at 5.8 GHz (raceband/A/B/E/F), NTSC/PAL frames if bandwidth allows | channel tables (public) | facts |
@@ -130,7 +132,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | | ARDOP monitor: every frame named; 1-carrier 4FSK frames decoded (ACK/NAK, control, ID, ConReq, Ping, ConAck, PingAck, 4FSK data) — Ham Radio → DIGITAL → ARDOP (see the ARDOP note) | ardopcf (pflarue/ardop) | MIT ✔ (LICENSE: Rick Muething, John Wiseman, Peter LaRue); RS from Simon Rockliff's rrs.c (free with attribution, lib/rockliff/rrs.txt) |
 | [ ] | | ARDOP PSK / QAM data frames (4PSK / 8PSK / 16QAM, 1–8 carriers) and the 600 baud 4FSK frames | ardopcf | MIT ✔ |
 | [x] | | WEFAX (HF radiofacsimile) in Ham Radio → DIGITAL | the published broadcast parameters (NOAA's radiofacsimile schedules; WMO practice); Mayhem's `wefax_rx` not used | written from the parameters, nothing ported |
-| [ ] | | digital SSTV (HamDRM / EasyPal) — not started: own item (see the note under Q65) | QSSTV | GPL-3.0 ✔ (LICENSE; asks for a "based on QSSTV" statement) but its DRM receiver uses Numerical Recipes routines (`nrutil.h`, `ludcmp` / `lubksb` in drmrx/demodulator.cpp): not free, rewrite those from the maths |
+| [x] | | digital SSTV (HamDRM: EasyPal / QSSTV) — Ham Radio → DIGITAL → HAMDRM: modes A / B / E, both bandwidths, 4 / 16 / 64-QAM, both interleavers, MOT files; JPEG / PNG shown, others saved (see the HamDRM note) | QSSTV transmitter (Dream) | GPL-2.0-or-later ✔ (drmtx/common file headers; QSSTV asks for a "based on QSSTV" statement: in credits). Its receiver (RXAMADRM, unstated GPL version, Numerical Recipes) is not used: the receiver is written here |
+| [ ] | | HamDRM follow-ups: QSSTV's RS-coded files (.rs1–.rs4), BSR (bad segment) lists, JPEG 2000 display | QSSTV | GPL-3.0 ✔ |
 | [x] | | 2G ALE (MIL-STD-188-141A) in Ham Radio → DIGITAL | NTIA/ITS "HF ALE Simulator" (fec.c, golay.c, ALEmodem.c, test output) | US Government work, public domain ✔ (written from it, nothing copied but the Golay generator, a fact of the standard) |
 | [x] | | HF DSC and CCIR 493-4 selcall (CODAN / Barrett 4- and 6-digit) in Ham Radio → DIGITAL | ITU-R M.493 (HF: 100 Bd, 1615 / 1785 Hz); dsc.ts | spec only |
 
@@ -1103,6 +1106,39 @@ for "or later" first.
   EN73) at 1620 Hz / 2.8 s as WSJT-X shows. Not done: WSJT-X's a-priori and list decoding, averaging, the fast-fading
   metric (its 30A ionoscatter and 60B troposcatter samples do not decode here), T/R 300 s (too heavy in a browser).
   Hardware: 6 m Q65-30A around 50.275 MHz USB, or 2 m / 70 cm EME nets on 60A/B with a big antenna; compare with WSJT-X.
+- **Wi-Fi / Remote ID over Wi-Fi** (`dsp/wifi/`: `ofdm.ts` the 802.11 legacy OFDM receiver written from IEEE 802.11-2020
+  clause 17 — packet detection by the short training field's 16-sample autocorrelation (running sums, 0.23 s of CPU per
+  second of 20 MS/s), coarse offset from it, timing on the long training symbol, fine offset from its repeat, channel
+  from both LTF symbols, SIGNAL (rate, length, parity), DATA at any rate (Gray QAM max-log demapping, the two-step
+  interleaver, 2/3 and 3/4 puncturing, soft Viterbi 133/171, pilot phase tracking with the polarity sequence), the
+  scrambler seeded from SERVICE, FCS; `mac.ts` management frames: beacons / probe responses (SSID, DS channel,
+  security), the Remote ID vendor element (FA:0B:BC type 0x0D) and NAN service discovery frames (Wi-Fi Alliance
+  50:6F:9A type 0x13, Service Descriptor with the opendroneid service ID); `proc.ts` the app's table; main.ts the Wi-Fi
+  app (FORK block): channel chips, drone cards from `ridFields`, the access point list). Verified: `test/wifi.test.ts` —
+  punctured Viterbi round trips; a frame at each of the eight rates through noise (12–28 dB) and a 40 kHz offset with
+  a good FCS; noise gives nothing; from 20 MS/s int8: an access point (SSID, channel 6, WPA2/3), a Remote ID beacon
+  (UAS ID, position) and a Remote ID NAN frame (operator ID) at 15 dB; the processor's speed. Fixed on the way: running
+  correlation sums started before they held anything (noise passed the threshold), the recompute's conjugate, a
+  post-packet hold that hid the next packet. Chromium: the app opens, channel chips retune, no console errors. Not
+  done (row above): 802.11b DSSS / CCK — most 2.4 GHz access points send beacons at 1 Mbit/s DSSS, so on 1 / 6 / 11 only
+  OFDM senders show; HT / VHT; scanning. Not checked against a real capture. Hardware: HackRF, Wi-Fi app, CH 6 or 149
+  near a drone with Wi-Fi Remote ID (DJI and others, or an ESP32 running ArduRemoteID / opendroneid's transmitter):
+  its card fills in; any 5 GHz access point on the channel shows in the list.
+- **BLE long range / Remote ID over Bluetooth 5** (`dsp/blewide.ts`; FORK edits in btle's worker wiring and the BLE screen:
+  LONG RANGE chip). The HackRF takes 2399–2419 MHz at 20 MS/s; channel 37 is cut out all the time (mix + a 10-sample CIC
+  of order 2, its nulls on the neighbouring channel centres, every tenth sample: 2 MS/s) into the existing 1M + Coded
+  decoders; an ADV_EXT_IND whose AuxPtr names a data channel in the span (0–6) and 1M or Coded becomes a job over the
+  time it names (the block it ended in, the longest primary and auxiliary packets), cut out of the last 0.45 s of raw
+  samples and decoded with that channel's whitening. The AUX_ADV_IND goes to the page as any BLE packet, so its 0xFFFA
+  service data makes the drone card. 0.44 s of CPU per second of signal (Node). Fixed on the way: the LE Coded receiver
+  armed its access address window once, a few symbols into the preamble, which out of noise or silence closed before the
+  address ended (its test had sent alternating symbols before the preamble, which kept re-arming it): the window now
+  follows the last symbol that passed. Verified: `test/blewide.test.ts` — a Coded S8 ADV_EXT_IND on 37 pointing 3 ms
+  ahead to channel 3, whose AUX_ADV_IND carries a Remote ID pack (basic ID, operator ID), in one 20 MS/s capture with
+  noise: followed, the pack read; a pointer to channel 20 is counted, not followed; `test/blecoded.test.ts` adds packets
+  out of noise and silence. Chromium: the chip toggles, a channel chip leaves it. Not done (row above): 2M, channels
+  outside the span (about four in five), AUX chains. Hardware: a Bluetooth 5 Remote ID module (Dronetag, BlueMark,
+  DroneBeacon) or a phone app advertising extended on Coded, HackRF, LONG RANGE: its drone card fills in.
 - **FreeDV 1600** (`dsp/freedv/`: `fdmdv.ts` is codec2's fdmdv.c — 16 DQPSK carriers 75 Hz apart at 50 baud plus the
   BPSK pilot, centred on 1500 Hz at 8 kHz, pilot-FFT coarse frequency, fine tracking, timing, freq_state sync;
   `freedv1600.ts` is freedv_1600.c — two modem frames per 40 ms codec frame, the (23,12) Golay over the first 12
@@ -1131,6 +1167,24 @@ for "or later" first.
   path gives the lines. Offsets beyond about ±22 Hz start to drop frames. Not done: PSK / QAM data, 600 baud,
   reassembling ARQ data across frames. Hardware: Winlink ARDOP RMS frequencies (e.g. 7.10x / 10.14x / 14.10x MHz USB
   dial) or two ardopcf instances through a sound loop; compare with ardopcf's own log.
+- **Digital SSTV / HamDRM** (`dsp/hamdrm/`: `tables.ts` the modes, carriers, pilots, FAC positions and the super frame's
+  cell map (QSSTV's TableCarrier.h / TableCarMap.h / CellMappingTable.cpp); `coding.ts` the multilevel coder: punctured
+  K=7 code with tail patterns, bit interleavers, energy dispersal, QAM maps, the 48-bit FAC (callsign 3 characters a
+  frame), MSC level sizes (MLC.cpp, ChannelCode.cpp, ConvEncoder.cpp...), with a soft Viterbi and multistage
+  demapping written here; `rx.ts` the receiver, written here: complex band filter, the DC carrier (350 Hz) to 0, 12 kHz;
+  guard correlation for mode / timing / fraction; frame sync from symbol 0's time references (best symbol over a frame,
+  clear margin, confirmed a frame later: mode E has only eight); pilots interpolated along time then across carriers;
+  a running oscillator for the offset; FAC; super frame MSC stream; symbol deinterleaver; `mot.ts` packets (one per
+  MSC frame, CRC-16), data groups, MOT header / body segments by transport ID, ContentName; `decoder.ts` the DIGITAL
+  wrapper; `src/hamdrm-ui.ts` the panel: status, segments, pictures and download links).
+  Verified: `test/hamdrm.test.ts` — FAC / MLC / Viterbi round trips (4 / 16 / 64-QAM, both protections); mode A 16-QAM at
+  20 dB, B SO1 64-QAM at 22 dB, E 4-QAM at 12 dB, A SO1 16-QAM long interleave at 18 dB: callsign and every MSC frame
+  bit-exact (but the last, which has no pilots after it); a 1.8 kB JPEG through MOT, packets and the whole chain at
+  20 dB, byte-exact; the 48 kHz DIGITAL path gives the status line and the file; noise gives no frame. Chromium: the
+  tile and panel open with no console errors. Not done (own row): QSSTV's RS-coded files, BSR, JPEG 2000 display (the
+  .jp2 is offered as a download). Not checked against a real EasyPal / QSSTV transmission. Hardware: 14.233 MHz USB
+  (the digital SSTV frequency; 7.173, 3.735 too), or QSSTV transmitting HamDRM into a sound loop; compare the callsign
+  and the picture with QSSTV's own receive.
 - **FreeDV and HamDRM (not started, recorded here):** FreeDV 1600 needs the FDMDV modem (16 DQPSK carriers + pilot,
   codec2's fdmdv.c) and the Codec 2 1300 mode (codec2.ts has 3200 and 1600; 1300 reuses 1600's scalar LSP tables);
   700D / 700E need codec2's OFDM modem, its LDPC code and the 700C codec (newamp1 with its VQ tables). Each is a port of

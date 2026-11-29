@@ -21,6 +21,7 @@ import { DabProcessor } from './dsp/dab/dab.js';   // FORK: DAB
 import { DrmProcessor } from './dsp/drm/proc.js';   // FORK: DRM
 import { AmHdProcessor } from './dsp/hd/amproc.js';   // FORK: AM HD
 import { Atsc3Processor } from './dsp/atsc3/proc.js';   // FORK: ATSC 3.0
+import { WifiProcessor } from './dsp/wifi/proc.js';   // FORK: Wi-Fi
 import { NavtexDecoder } from './dsp/navtex.js';   // FORK: NAVTEX
 import { CarrierMeter } from './dsp/ppm.js';
 import { fft, hann, loadIqAt, accumulatePower, powerDbFrom } from './fft.js';
@@ -29,6 +30,7 @@ import { AdsbDecoder } from './dsp/adsb.js';
 import { AisDecoder } from './dsp/ais.js';
 import { AprsDecoder } from './dsp/aprs.js';
 import { BtleDecoder } from './dsp/btle.js';
+import { BleWide } from './dsp/blewide.js';   // FORK: BLE long range
 import { ErtDecoder } from './dsp/ert.js';
 import { MeshDecoder, MetersProcessor } from './dsp/mesh.js';
 import { LoraHub } from './dsp/lora/hub.js';
@@ -99,6 +101,7 @@ import { FuncubeDecoder } from './dsp/sat/funcube.js';   // FORK: FUNcube teleme
 import { WwvDecoder } from './dsp/ham/wwv.js';   // FORK: WWV / WWVH time code
 import { FreeDvDecoder } from './dsp/freedv/freedv1600.js';   // FORK: FreeDV 1600
 import { ArdopDecoder } from './dsp/ardop/decoder.js';   // FORK: ARDOP monitor
+import { HamDrmDecoder } from './dsp/hamdrm/decoder.js';   // FORK: digital SSTV (HamDRM)
 import { Js8Decoder, type Js8Decode } from './dsp/js8/decoder.js';
 import { loadJsc } from './dsp/js8/varicode.js';
 import { DmrDecoder } from './dsp/ham/dmr.js';
@@ -170,6 +173,7 @@ function loraPoolFor(r: number): WorkerPool | null {
   return loraPool.failed ? null : loraPool;
 }
 const btle = new BtleDecoder(emit);
+const bleWide = new BleWide(emit);   // FORK: BLE long range (channel 37 + the AUX packets it points to)
 const droneid = new DroneIdProcessor(emit);   // FORK: DJI DroneID (dsp/droneid.ts)
 const fpv = new FpvProcessor(emit);   // FORK: analog FPV video (dsp/fpv.ts)
 const hfdl = new HfdlDecoder(emit);   // FORK: HFDL (dsp/hfdl/)
@@ -190,6 +194,7 @@ const dab = new DabProcessor(emit);   // FORK: DAB (dsp/dab/)
 const drm = new DrmProcessor(emit);   // FORK: DRM (dsp/drm/)
 const amhd = new AmHdProcessor(emit);   // FORK: AM HD (dsp/hd/am.ts)
 const atsc3 = new Atsc3Processor(emit);   // FORK: ATSC 3.0 (dsp/atsc3/)
+const wifi = new WifiProcessor(emit);   // FORK: Wi-Fi (dsp/wifi/)
 dab.onPcm = (l, r) => { if (audioPort && processor === dab) audioPort.postMessage({ l, r }, [l.buffer, r.buffer]); };   // FORK: DAB+ audio
 const tpms = new TpmsDecoder(emit);
 const acars = new AcarsDecoder(emit);
@@ -339,6 +344,11 @@ freedv.onAudio = pcm => { if (digiMode !== 'freedv') return; const v = ham.param
 // FORK: ARDOP monitor: a line per frame into DIGITAL
 const ardop = new ArdopDecoder();
 ardop.onText = (t, meta) => { if (digiMode === 'ardop') post({ type: 'digi', from: 'ARDOP', text: t, meta }); };
+// FORK: digital SSTV (HamDRM): status lines into DIGITAL, its panel's status, each received file to the page
+const hamdrm = new HamDrmDecoder();
+hamdrm.onText = (t, meta) => { if (digiMode === 'hamdrm') post({ type: 'digi', from: 'HAMDRM', text: t, meta }); };
+hamdrm.onInfo = i => { if (digiMode === 'hamdrm') post({ type: 'drmInfo', info: i }); };
+hamdrm.onFile = o => { const b = o.body.slice(); post({ type: 'drmFile', name: o.name, mime: o.mime, bytes: b }, [b.buffer]); };
 for (const d of [ale, selcall]) d.onText = (t, meta) => { if (digiMode === d.name.toLowerCase()) post({ type: 'digi', from: d.name, text: t, meta }); };
 const hell = new HellDecoder();   // FORK: Feld Hell: its strip goes to the SSTV picture panel
 hell.onImage = img => post({ type: 'sstv', ...img }, [img.rows.buffer]);
@@ -430,7 +440,7 @@ function setDigital(mode: string, opts: Record<string, unknown>): void {
   if (typeof opts.ifkSpeed === 'number') for (const d of ifk) d.setSpeed(opts.ifkSpeed);   // FORK: DominoEX / Thor
   if (typeof opts.afsk === 'string' && opts.afsk !== afsk.preset.id) { const p = AFSK_PRESETS.find(x => x.id === opts.afsk); if (p) afsk.setPreset(p); }   // FORK: AFSK RX
   if (typeof opts.rttyBaud === 'number') rtty.configure(opts.rttyMark as number ?? 2125, opts.rttyShift as number ?? 170, opts.rttyBaud, !!opts.rttyRev);
-  const wanted = mode === 'off' ? [] : mode === 'auto' ? digiAll : mode === 'ft8' ? [ft8] : mode === 'wspr' ? [wspr] : mode === 'fst4w' ? [fst4w] : mode === 'fst4' ? [fst4] : mode === 'jt65' ? [jt65] : mode === 'jt9' ? [jt9] : mode === 'q65' ? [q65] /* FORK: Q65 */ : mode === 'hell' ? [hell] : mode === 'olivia' ? [olivia] : mode === 'contestia' ? [contestia] : textMore.some(d => d.name.toLowerCase() === mode) ? textMore.filter(d => d.name.toLowerCase() === mode) : mode === 'wefax' ? [wefax] : mode === 'msk144' ? [msk144] : mode === 'packet' ? [hfpacket] : mode === 'ale' ? [ale] : mode === 'selcall' ? [selcall] : mode === 'horus' ? [horus] : mode === 'afsk' ? [afsk] : mode === 'funcube' ? [funcube] : mode === 'wwv' ? [wwv] : mode === 'freedv' ? [freedv] : mode === 'ardop' ? [ardop] /* FORK: WSPR, FST4W, WEFAX, MSK144, HF packet, ALE, selcall, Horus, AFSK, FUNcube, WWV */ : mode === 'sstv' ? [sstv] : digiAll.filter(d => d.name.toLowerCase() === mode);
+  const wanted = mode === 'off' ? [] : mode === 'auto' ? digiAll : mode === 'ft8' ? [ft8] : mode === 'wspr' ? [wspr] : mode === 'fst4w' ? [fst4w] : mode === 'fst4' ? [fst4] : mode === 'jt65' ? [jt65] : mode === 'jt9' ? [jt9] : mode === 'q65' ? [q65] /* FORK: Q65 */ : mode === 'hell' ? [hell] : mode === 'olivia' ? [olivia] : mode === 'contestia' ? [contestia] : textMore.some(d => d.name.toLowerCase() === mode) ? textMore.filter(d => d.name.toLowerCase() === mode) : mode === 'wefax' ? [wefax] : mode === 'msk144' ? [msk144] : mode === 'packet' ? [hfpacket] : mode === 'ale' ? [ale] : mode === 'selcall' ? [selcall] : mode === 'horus' ? [horus] : mode === 'afsk' ? [afsk] : mode === 'funcube' ? [funcube] : mode === 'wwv' ? [wwv] : mode === 'freedv' ? [freedv] : mode === 'ardop' ? [ardop] : mode === 'hamdrm' ? [hamdrm] /* FORK: WSPR, FST4W, WEFAX, MSK144, HF packet, ALE, selcall, Horus, AFSK, FUNcube, WWV */ : mode === 'sstv' ? [sstv] : digiAll.filter(d => d.name.toLowerCase() === mode);
   for (const d of wanted) if (!ham.digital.includes(d)) d.reset();
   ham.digital = wanted;
 }
@@ -699,6 +709,7 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'ert': mesh.centerHz = centreHz; mesh.flush(); return meters;
     case 'lora': lora.setCenter(centreHz); lora.flush(); return lora;
     case 'btle': return btle;
+    case 'blewide': return bleWide;   // FORK
     case 'droneid': return droneid;   // FORK: DJI DroneID
     case 'fpv': return fpv;   // FORK: analog FPV video
     case 'tpms': return tpms;
@@ -716,6 +727,7 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'drm': drm.tune(Number(m.drmOffset ?? 100_000)); return drm;   // FORK: DRM
     case 'amhd': amhd.tune(Number(m.amhdOffset ?? 100_000)); return amhd;   // FORK: AM HD
     case 'atsc3': atsc3.tune(Number(m.atsc3Ch ?? 0)); return atsc3;   // FORK: ATSC 3.0
+    case 'wifi': return wifi;   // FORK: Wi-Fi
     case 'nrf': nrf.rx.rateBps = Number(m.nrfRate ?? 2e6); nrf.rx.offsetHz = Number(m.nrfOffset ?? -1e6); nrf.rx.legacy = !!m.nrfLegacy; return nrf;   // FORK: nRF24
     case 'fox': fox.meter.offsetHz = Number(m.foxOffsetHz ?? -250_000); fox.meter.bwHz = Number(m.foxBw ?? 25_000); return fox;   // FORK: Fox Hunt
     case 'survey': survey.begin(Number(m.surveyHz) || centreHz); return survey;   // FORK: Site Survey (each span's pass goes out on the next)
