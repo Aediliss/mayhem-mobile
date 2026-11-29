@@ -1,5 +1,5 @@
 /*
- * Codec 2 speech decoder, 3200 and 1600 bit/s modes, for M17 voice.
+ * Codec 2 speech decoder, 3200 and 1600 bit/s modes, for M17 voice. FORK: and 1300 (codec2_decode_1300), for FreeDV 1600.
  *
  * Ported from Codec 2 by David Rowe (github.com/drowe67/codec2, commit 310777b): codec2.c (codec2_decode_3200,
  * codec2_decode_1600, synthesise_one_frame, ear_protection), quantise.c (decode_Wo, decode_energy,
@@ -110,6 +110,15 @@ export function unpack1600(b: ArrayLike<number>): { v: boolean[]; wo: [number, n
   checkLspOrder(lsp); bwExpandLsps(lsp, 50, 100);
   return { v: [v0, v1, v2, v3], wo: [wo1, wo3], e: [e1, e3], lsp };
 }
+// FORK: FreeDV 1600 carries Codec 2 1300 (codec2.c codec2_decode_1300): four voicing bits, one Wo and energy, scalar LSPs
+export function unpack1300(b: ArrayLike<number>): { v: boolean[]; wo: number; e: number; lsp: Float64Array } {
+  const r = new BitReader(b);
+  const v = [r.read(1) === 1, r.read(1) === 1, r.read(1) === 1, r.read(1) === 1];
+  const wo = decodeWo(r.read(WO_BITS)), e = decodeEnergy(r.read(E_BITS));
+  const lsp = decodeLsps(LSP_BITS.map(n => r.read(n)));
+  checkLspOrder(lsp); bwExpandLsps(lsp, 50, 100);
+  return { v, wo, e, lsp };
+}
 
 /** lsp.c lsp_to_lpc: A(z) = (P(z) + Q(z)) / 2, ω1, ω3, ... in P = (1 + z^-1)Π, ω2, ω4, ... in Q = (1 - z^-1)Π. */
 export function lspToLpc(w: ArrayLike<number>): Float64Array {
@@ -165,6 +174,16 @@ function interpWo(m: C2Model, prev: C2Model, next: C2Model): void {
   } else m.wo = WO_MIN;
   m.L = harmonics(m.wo);
 }
+/** FORK: interp.c interp_Wo2, the weighted form 1300 uses. */
+function interpWo2(m: C2Model, prev: C2Model, next: C2Model, w: number): void {
+  if (m.voiced && !prev.voiced && !next.voiced) m.voiced = false;
+  if (m.voiced) {
+    if (prev.voiced && next.voiced) m.wo = f32((1 - w) * prev.wo + w * next.wo);
+    if (!prev.voiced && next.voiced) m.wo = next.wo;
+    if (prev.voiced && !next.voiced) m.wo = prev.wo;
+  } else m.wo = WO_MIN;
+  m.L = harmonics(m.wo);
+}
 
 /**
  * quantise.c aks_to_M2 with the LPC post filter (lpc_post_filter, β = 0.2, γ = 0.5, bass boost on): the harmonic
@@ -209,7 +228,7 @@ export class Codec2Decoder {
   private bgEst = 0;
   private sn = new Float64Array(2 * C2_N);
   private seed = 1;
-  constructor(readonly rate: 3200 | 1600) { this.reset(); }
+  constructor(readonly rate: 3200 | 1600 | 1300 /* FORK: 1300 */) { this.reset(); }
   /** Samples a frame gives: 160 (3200) or 320 (1600). */
   get samples(): number { return this.rate === 3200 ? 160 : 320; }
 
@@ -235,6 +254,17 @@ export class Codec2Decoder {
       this.synthFrame(m0, lsp0, Math.sqrt(this.prevE * f.e), out, 0);
       this.synthFrame(m1, f.lsp, f.e, out, C2_N);
       this.prev = m1; this.prevE = f.e; this.prevLsps = f.lsp;
+    } else if (this.rate === 1300) {   // FORK: 1300, frames 0..2 interpolated towards the sent fourth (interp_energy2)
+      const f = unpack1300(frame);
+      const m3 = newModel(f.wo, f.v[3]);
+      for (let k = 0; k < 3; k++) {
+        const w = 0.25 * (k + 1), m = newModel(0, f.v[k]);
+        interpWo2(m, this.prev, m3, w);
+        const lsp = new Float64Array(C2_P); for (let i = 0; i < C2_P; i++) lsp[i] = (1 - w) * this.prevLsps[i] + w * f.lsp[i];
+        this.synthFrame(m, lsp, Math.pow(10, (1 - w) * Math.log10(this.prevE) + w * Math.log10(f.e)), out, k * C2_N);
+      }
+      this.synthFrame(m3, f.lsp, f.e, out, 3 * C2_N);
+      this.prev = m3; this.prevE = f.e; this.prevLsps = f.lsp;
     } else {
       const f = unpack1600(frame);
       const m = [newModel(0, f.v[0]), newModel(f.wo[0], f.v[1]), newModel(0, f.v[2]), newModel(f.wo[1], f.v[3])];

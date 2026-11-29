@@ -118,7 +118,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | ★ | MSK40 short messages (in MSK144) | WSJT-X lib/genmsk40, encode_msk40, bpdecode40, msk40decodeframe | GPL-3.0 ✔ |
 | [x] | ★ | JT9 (JT9-1) in Ham Radio → DIGITAL | WSJT-X lib/gen9, jt9sync, entail, encode232 / conv232, interleave9, symspec2, jt9fano | GPL-3.0 ✔ |
 | [x] | ★ | Q65 (T/R 15-120 s, submodes A-E) in Ham Radio → DIGITAL | WSJT-X lib/qra/q65 (q65.c, qracodes.c, qra15_65_64_irr_e23.c by Nico Palermo IV3NWV), genq65.f90, q65.f90 | GPL-3.0-or-later ✔ (file headers) |
-| [ ] | ★ | FreeDV 700D/700E/1600 modems (Codec 2 already in `dsp/hamid/codec2.ts`) — not started: own item (see the note under Q65) | codec2 | LGPL-2.1 ✔ (COPYING) |
+| [x] | ★ | FreeDV 1600 (FDMDV modem + Codec 2 1300, text channel) — Ham Radio → DIGITAL → FREEDV (see the FreeDV note) | codec2 | LGPL-2.1 ✔ (COPYING) |
+| [ ] | ★ | FreeDV 700D/700E (codec2's OFDM modem, LDPC, Codec 2 700C newamp1) — own item | codec2 | LGPL-2.1 ✔ (COPYING) |
 | [x] | | PSK63, PSK125, QPSK31 in Ham Radio → DIGITAL | fldigi src/psk/psk.cxx, src/filters/viterbi.cxx (QPSK) | GPL-3.0-or-later ✔ (COPYING GPLv3; file headers "version 3 or later") |
 | [x] | | Feld Hell in Ham Radio → DIGITAL | the mode's definition (fldigi, the Feld Hell Club); nothing ported | — |
 | [x] | | Olivia and Contestia in Ham Radio → DIGITAL | fldigi src/include/jalocha/pj_mfsk.h, pj_fht.h, pj_gray.h, src/olivia/olivia.cxx | GPL-3.0 ✔ (fldigi COPYING; pj_mfsk.h has no header of its own) |
@@ -1101,6 +1102,20 @@ for "or later" first.
   EN73) at 1620 Hz / 2.8 s as WSJT-X shows. Not done: WSJT-X's a-priori and list decoding, averaging, the fast-fading
   metric (its 30A ionoscatter and 60B troposcatter samples do not decode here), T/R 300 s (too heavy in a browser).
   Hardware: 6 m Q65-30A around 50.275 MHz USB, or 2 m / 70 cm EME nets on 60A/B with a big antenna; compare with WSJT-X.
+- **FreeDV 1600** (`dsp/freedv/`: `fdmdv.ts` is codec2's fdmdv.c — 16 DQPSK carriers 75 Hz apart at 50 baud plus the
+  BPSK pilot, centred on 1500 Hz at 8 kHz, pilot-FFT coarse frequency, fine tracking, timing, freq_state sync;
+  `freedv1600.ts` is freedv_1600.c — two modem frames per 40 ms codec frame, the (23,12) Golay over the first 12
+  excitation bits, the varicode text bit and its rebuild; Codec 2 1300 added to upstream `hamid/codec2.ts` under FORK).
+  DIGITAL → FREEDV switches to USB, resamples the 48 kHz audio to 8 kHz, AGCs it, and plays the speech in place of the
+  receiver audio while the modem holds a checked sync (freq_state 2/3; its first-look state comes and goes on noise, so
+  nothing is played or printed from it). Text arrives a line at a time; sync and SNR as status lines.
+  Verified: `test/freedv.test.ts` — Golay corrects 3 errors; varicode round trip; 400 frames with text through 8 dB SNR
+  (3 kHz) and a 40 Hz offset → BER < 2 %, text decoded; the 48 kHz DIGITAL decoder at 12 dB and −25 Hz gives sync, the
+  text line and speech; 8 s of noise gives no sync, text or speech; Codec 2 1300 frames decode to finite PCM. The
+  modem alone round-trips with 0 bit errors (offset 0 and 30 Hz). Not done: 700D/700E (own row), the 1600 test-frame
+  BER mode, soft-mute on high BER. Hardware: 14.236 MHz USB (the FreeDV calling frequency; 7.177, 3.625 MHz too) on an
+  HF-capable radio, or a FreeDV GUI transmitting 1600 into a dummy load / audio loop; check sync, SNR and the callsign
+  text against the FreeDV GUI's own receive.
 - **FreeDV and HamDRM (not started, recorded here):** FreeDV 1600 needs the FDMDV modem (16 DQPSK carriers + pilot,
   codec2's fdmdv.c) and the Codec 2 1300 mode (codec2.ts has 3200 and 1600; 1300 reuses 1600's scalar LSP tables);
   700D / 700E need codec2's OFDM modem, its LDPC code and the 700C codec (newamp1 with its VQ tables). Each is a port of
