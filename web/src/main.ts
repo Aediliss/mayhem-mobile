@@ -19,6 +19,7 @@ import { zbFreq } from './dsp/zigbee.js';   // FORK: Zigbee / Thread
 import { brFreq } from './dsp/btbr.js';   // FORK: Bluetooth Classic
 import { dectFreq, DECT_RATE } from './dsp/dect.js';   // FORK: DECT
 import { gsmArfcnHz, GSM_BANDS, GSM_RATE, GSM_OFFSET, type GsmBand } from './dsp/gsm/rx.js';   // FORK: GSM BCCH
+import { NR_BANDS, bandGscns, gscnHz, lmaxFor, NFFT as NR_NFFT } from './dsp/nr/ssb.js';   // FORK: 5G NR
 import { BleTracker, KIND_LABEL, parseAdv, type BleDevice } from './ble.js';
 import { AcarsPlanes, labelMeaning, normReg, parseAcarsLine, type AcarsMsg } from './acars-planes.js';
 import { HFDL_BANDS, HFDL_FREQS, type HfdlPdu } from './dsp/hfdl/pdu.js';   // FORK: HFDL
@@ -155,7 +156,7 @@ type Mode = 'WFM' | 'NFM' | 'AM' | 'USB' | 'LSB' | 'NONE';
  * decoders (ADS-B, BTLE, …) keep their own 2 Msps — their timing is built around it and they make no audio.
  */
 const RX_RATE = 1_920_000;
-type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' | 'wifi' | 'zigbee' | 'btbr' | 'dect' | 'gsm' /* FORK: Wi-Fi, Zigbee, BT Classic, DECT, GSM */ /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
+type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' | 'wifi' | 'zigbee' | 'btbr' | 'dect' | 'gsm' | 'nr' /* FORK: Wi-Fi, Zigbee, BT Classic, DECT, GSM, 5G NR */ /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -194,6 +195,7 @@ const APPS: AppDef[] = [
   { id: 'btbr', title: 'BT Classic', blurb: 'Bluetooth BR piconets · LAPs · 2.4 GHz', cat: 'Receive' },   // FORK: Bluetooth Classic
   { id: 'dect', title: 'DECT', blurb: 'cordless phone base stations · RFPI · 1.9 GHz', cat: 'Receive' },   // FORK: DECT (identity only)
   { id: 'gsm', title: 'GSM Cells', blurb: '2G base stations · network · cell ID · BCCH', cat: 'Receive' },   // FORK: GSM BCCH (identity only)
+  { id: 'nr', title: '5G NR Cells', blurb: 'SSB · PCI · beams · MIB', cat: 'Receive' },   // FORK: 5G NR (identity only)
   { id: 'iridium', title: 'Iridium', blurb: 'Satellites · ring alerts · ACARS · 1.6 GHz', cat: 'Receive' },   // FORK: Iridium
   { id: 'navaid', title: 'Navaids', blurb: 'VOR radial · ILS · DME · idents', cat: 'Receive' },   // FORK: Navaids
   { id: 'adsl', title: 'Gliders', blurb: 'ADS-L traffic · 868 MHz (Europe)', cat: 'Receive' },   // FORK: ADS-L
@@ -1241,6 +1243,7 @@ function open(app: AppId | null): void {
     case 'btbr': brTune(); break;   // FORK: Bluetooth Classic
     case 'dect': dectTune(); break;   // FORK: DECT
     case 'gsm': gsmTune(); break;   // FORK: GSM BCCH
+    case 'nr': nrTune(); break;   // FORK: 5G NR
     case 'gps': configure('NONE', GPS_L1_HZ, GPS_FS, 40, 40, true, 'gps'); break;   // FORK: GPS L1 monitor at 2.048 MS/s
     case 'navtex': configure('NONE', NAVTEX_CENTRE_HZ, 2e6, 40, 40, true, 'navtex'); break;   // FORK: NAVTEX, 490 and 518 kHz at once from 1 MHz
     case 'iridium': { const sp = IRIDIUM_SPANS[iriUi.span]; configure('NONE', sp.centreHz, sp.rateHz, 32, 32, true, 'iridium'); break; }   // FORK: Iridium
@@ -2006,6 +2009,7 @@ const EMPTY: Record<string, [string, string, string[]]> = {
   nrf: ['nrf', 'No nRF24 packets yet', ['Wireless keyboards and mice, toy drones and their remotes and many hobby sensors use Nordic nRF24 radios: 2400-2525 MHz in 1 MHz channels, at 2 Mbit/s, 1 Mbit/s or 250 kbit/s', 'SCAN steps through the channels and stays where packets turn up; set the rate the device uses (2M is the most common)', 'Packets are found without knowing the address: the CRC decides. A HackRF is needed (2.4 GHz)'],],   // FORK: nRF24
   zigbee: ['zigbee', 'No 802.15.4 frames yet', ['Zigbee, Thread and Matter-over-Thread devices (smart bulbs, plugs, sensors, locks) talk on 2.4 GHz channels 11-26, 5 MHz apart', 'SCAN steps through the channels and stays where frames turn up; a busy home network is often on 15, 20 or 25', 'A HackRF is needed (2.4 GHz)'],],   // FORK: Zigbee / Thread
   btbr: ['btbr', 'No Bluetooth Classic access codes yet', ['Headsets, speakers, car kits and keyboards talk Bluetooth Classic: every packet starts with its piconet\'s LAP', 'Any channel will do: a piconet hops over all 79, so a busy one turns up within seconds', 'A HackRF is needed (2.4 GHz)'],],   // FORK: Bluetooth Classic
+  nr: ['nr', 'No 5G cell yet', ['Every 5G cell sends its SS/PBCH block (sync signals and the MIB) every 20 ms, on the sync raster (GSCN)', 'SCAN steps through the band\'s raster; a block found shows its PCI, beams and MIB at once', 'A HackRF is needed: the block is 3.6 MHz (15 kHz spacing) or 7.2 MHz (30 kHz) wide'],],   // FORK: 5G NR
   gsm: ['gsm', 'No GSM cell yet', ['A GSM carrier sends its frequency correction burst ten times every 235 ms; once one is found the cell\'s BSIC shows at once and its network and cell ID within a second or two', 'SCAN steps through the band and stays on a carrier while it locks; or type an ARFCN and TUNE', 'GSM 850 / 900 on an RTL-SDR or a HackRF; 1800 / 1900 need a HackRF. Many countries have switched 2G off'],],   // FORK: GSM BCCH
   dect: ['dect', 'No DECT base station yet', ['Cordless phone bases (and many baby monitors and office DECT systems) send their identity every few frames, calls or not', 'SCAN steps through the carriers; a base on the air shows within a second or two', 'A HackRF is needed (1.9 GHz)'],],   // FORK: DECT
   fox: ['fox', 'Turn slowly', ['Set the fox\'s frequency, then turn a full circle slowly (about 30 s): each 10° keeps the strongest level heard while pointing there, and the bearing is where it peaks', 'A directional antenna (a Yagi, a tape-measure beam) gives a sharp peak; with the whip, hold the radio against your chest: your body shadows it, so it reads strongest facing the fox', 'Close in, the signal swamps everything: turn the gain down (LOW), or use an attenuator'],],   // FORK: Fox Hunt
@@ -2288,6 +2292,7 @@ function render(app: AppId | null): void {
     case 'btbr': renderBr(view); break;   // FORK: Bluetooth Classic
     case 'dect': renderDect(view); break;   // FORK: DECT
     case 'gsm': renderGsm(view); break;   // FORK: GSM BCCH
+    case 'nr': renderNr(view); break;   // FORK: 5G NR
     case 'navtex': renderNavtex(view); break;   // FORK: NAVTEX
     case 'fpv': renderFpv(view); break;   // FORK: analog FPV video
     case 'vdl2': renderAcars(view, 'vdl2'); break;
@@ -5418,6 +5423,49 @@ function refreshGsm(): void {
   qa<HTMLElement>('[data-gsmc]', c).forEach(e => e.onclick = () => { u.open = u.open === e.dataset.gsmc ? '' : e.dataset.gsmc!; refreshGsm(); });
 }
 // FORK: end GSM BCCH
+
+// FORK: ------------------------------------------------------------------------------------------------ 5G NR SSB / MIB (dsp/nr)
+type NrCellSt = { gscn: number; pci: number; beams: number[]; snrDb: number; cfoHz: number; lmax: number; first: number; last: number; count: number; mib: { sfn: number; scsCommon: number; kSsb: number; dmrsTypeAPos: number; coreset0: number; ss0: number; cellBarred: boolean; intraFreqReselection: boolean } };
+const nrUi = { band: 'n41', gscn: 0, scan: true, cells: [] as NrCellSt[], stay: 0 };
+const nrBand = () => NR_BANDS.find(b => b.id === nrUi.band) ?? NR_BANDS[0];
+function nrTune(): void {
+  const u = nrUi, b = nrBand(), list = bandGscns(b);
+  if (!list.includes(u.gscn)) u.gscn = list[0];
+  const hz = gscnHz(u.gscn);
+  configure('NONE', hz, b.scs * 1000 * NR_NFFT, 32, 40, false, 'nr', { nrGscn: u.gscn, nrHz: hz, nrScs: b.scs, nrLmax: lmaxFor(hz, b.tdd) });
+}
+function nrStep(m: { gscn: number; found: number }): void {
+  const u = nrUi; if (state.app !== 'nr' || !u.scan || m.gscn !== u.gscn) return;
+  if (m.found && u.stay++ < 2) return;   // stay for two more captures where a cell was found
+  u.stay = 0; const list = bandGscns(nrBand()); u.gscn = list[(list.indexOf(u.gscn) + 1) % list.length]; nrTune();
+}
+function renderNr(view: HTMLElement): void {
+  const u = nrUi;
+  view.innerHTML = `<div class="split">
+    <section class="${visCls('nr')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="panel controls">
+      <div class="row" style="flex-wrap:wrap">${NR_BANDS.map(b => `<button class="chip${b.id === u.band ? ' on' : ''}" data-nrb="${b.id}">${b.id} · ${b.scs} kHz</button>`).join('')}</div>
+      <div class="row"><label class="caption">GSCN <input id="nr-gscn" type="number" inputmode="numeric" style="width:6em" value="${u.gscn || ''}"></label><button id="nr-go" class="chip">TUNE</button><button id="nr-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button></div>
+      <div id="nr-stats" class="caption"></div>
+      <div id="nr-cards" class="panel list"></div>
+      <div id="nr-log">${logHtml('nr', 'listening…')}</div>
+      <div class="note about">5G NR cells by their SS/PBCH block, the part every phone reads first: the PSS and SSS give the physical cell ID (PCI), the PBCH's DM-RS the beam (SSB index), the PBCH (polar coded) the MIB: the frame number, the common subcarrier spacing, k_SSB, the CORESET#0 and search space #0 indices (where SIB1 is), whether the cell is barred. Written from 3GPP TS 38.211 / 38.212 / 38.213 / 38.331; nothing else is read and nothing is sent. SCAN steps through the band's sync raster (GSCN), 21 ms a step. A HackRF is needed (the block is 3.6 or 7.2 MHz wide; n77–n79 up to 5 GHz are in its range).</div>
+    </section></div>`;
+  scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
+  qa<HTMLButtonElement>('[data-nrb]', view).forEach(b => b.onclick = () => { u.band = b.dataset.nrb!; u.gscn = 0; nrTune(); render('nr'); });
+  const go = () => { const g = Number(($('nr-gscn') as HTMLInputElement).value), list = bandGscns(nrBand()); const st = q('#nr-stats'); if (list.includes(g)) { u.gscn = g; u.scan = false; nrTune(); render('nr'); } else if (st) st.textContent = `GSCN ${g} is not in ${u.band} (${list[0]}–${list[list.length - 1]})`; };
+  $('nr-go').onclick = go; ($('nr-gscn') as HTMLInputElement).onkeydown = e => { if (e.key === 'Enter') go(); };
+  $('nr-scan').onclick = () => { u.scan = !u.scan; u.stay = 0; nrTune(); render('nr'); };
+  refreshList('nr'); refreshNr();
+}
+function refreshNr(): void {
+  if (state.app !== 'nr') return;
+  const u = nrUi, now = Date.now(), list = [...u.cells].sort((a, b) => a.gscn - b.gscn || a.pci - b.pci);
+  const st = q('#nr-stats'); if (st) st.textContent = `${u.scan ? 'SCANNING · ' : ''}${u.band} · GSCN ${u.gscn} (${(gscnHz(u.gscn) / 1e6).toFixed(2)} MHz) · ${list.length} CELL${list.length === 1 ? '' : 'S'}`;
+  const c = q('#nr-cards'); if (!c) return;
+  c.innerHTML = list.length ? list.map(x => `<div class="li${now - x.last < 60_000 ? '' : ' dim'}"><b>PCI ${x.pci} · GSCN ${x.gscn} (${(gscnHz(x.gscn) / 1e6).toFixed(2)} MHz)</b> <small>SSB ${x.beams.join(', ')} of ${x.lmax} · SFN ${x.mib.sfn} · SCS common ${x.mib.scsCommon} kHz · k_SSB ${x.mib.kSsb}${x.mib.kSsb > 23 ? ' (no SIB1 here)' : ''} · CORESET#0 ${x.mib.coreset0} · SS#0 ${x.mib.ss0} · DM-RS type A pos ${x.mib.dmrsTypeAPos}${x.mib.cellBarred ? ' · BARRED' : ''}${x.mib.intraFreqReselection ? '' : ' · no intra-freq reselection'} · ${x.snrDb} dB · offset ${x.cfoHz} Hz · last ${Math.round((now - x.last) / 1000)} s ago</small></div>`).join('') : '<div class="li"><small>no cell yet</small></div>';
+}
+// FORK: end 5G NR
 
 // FORK: ------------------------------------------------------------------------------------------- NAVTEX (dsp/navtex.ts)
 const navtexUi = { msgs: [] as { m: NavtexMessage; ms: number; n: number }[] };
@@ -12655,6 +12703,7 @@ function ensureWorker(): Worker {
       case 'wifi': onWifi(m); break;   // FORK: Wi-Fi
       case 'zigbee': onZb(m); break;   // FORK: Zigbee / Thread
       case 'btbr': brUi.laps = m.laps as BrLap[]; refreshBr(); break;   // FORK: Bluetooth Classic
+      case 'nr': nrUi.cells = m.cells as NrCellSt[]; refreshNr(); nrStep(m as unknown as { gscn: number; found: number }); break;   // FORK: 5G NR (SCAN moves on after each capture)
       case 'gsm': { const u = gsmUi; u.cells = m.cells as GsmCellSt[]; u.locked = !!m.locked && m.arfcn === u.arfcn; const here = u.cells.find(x => x.arfcn === u.arfcn && Date.now() - x.last < 3000); if ((u.locked || here) && here?.cellId === undefined) u.holdUntil = Math.min(u.tunedAt + 8000, Math.max(u.holdUntil, Date.now() + 3000)); refreshGsm(); break; }   // FORK: GSM BCCH (SCAN stays on a carrier while it locks)
       case 'dect': dectUi.st = m.stations as DectSt[]; if (dectUi.st.some(x => x.channels.includes(dectUi.ch) && Date.now() - x.last < 2000)) dectUi.holdUntil = Date.now() + 3000; refreshDect(); break;   // FORK: DECT (SCAN stays while a base is heard here)
       case 'atvField': onAtvField(m as unknown as { ch: string; width: number; lines: number; pixels: Uint8ClampedArray }); break;

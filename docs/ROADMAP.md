@@ -207,7 +207,9 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | Wireless · Reticulum / RNode: in the LoRa app, verified announces (aspect, LXMF name) and packets to announced destinations (see the Reticulum note) | Reticulum manual (packet format, announces) | written from the manual (Reticulum is MIT) |
 | [x] | Wireless · DECT RFPI only: new DECT app, base stations by their RFPI (Europe 0–9, US DECT 6.0 23–27), the B-field never read (see the DECT note) | ETSI EN 300 175-2 / -3; gr-dect2 for the R-CRC detail | gr-dect2 GPL-3.0 ✔ (file headers) |
 | [x] | Wireless · GSM BCCH: new GSM Cells app, 2G base stations by BSIC, network, LAC and cell ID from the FCCH, SCH and System Information (see the GSM BCCH note) | 3GPP TS 45.002 / 45.003 / 44.018; gr-gsm, libosmocore for bit orders and the SCH field layout | gr-gsm GPL-3.0-or-later ✔ · libosmocore gsm0503_coding.c GPL-2.0+ ✔ (file headers; layouts only, no code) |
-| [ ] | Wireless: 5G NR SSB/MIB/SIB1, Wi-Fi HaLow | 3GPP; srsRAN | srsRAN_4G AGPL-3.0 ✔ |
+| [x] | Wireless · 5G NR SSB / MIB: new 5G NR Cells app, cells by PCI, beams (SSB index) and MIB from the SS/PBCH block; polar CA-SCL decoder (see the 5G NR note) | 3GPP TS 38.211 / 38.212 / 38.213 / 38.331 / 38.104; the polar reliability sequence via Sionna's polar_5G.csv; py3gpp's MATLAB known-answer BCH vector as a test | Sionna Apache-2.0 ✔ (a spec table) · py3gpp AGPL-3.0: used only to check output, no code taken |
+| [ ] | Wireless · 5G NR SIB1: CORESET#0 / search space #0 (38.213 tables 13-1…13-11), PDCCH (polar, DCI 1_0 with SI-RNTI), PDSCH (LDPC base graphs, rate recovery), SIB1 ASN.1 (PLMN, TAC, cell ID) | 3GPP; py3gpp ships bg1/bg2.csv (spec tables) | — |
+| [ ] | Wireless: Wi-Fi HaLow (802.11ah) | IEEE 802.11ah; needs licence-compatible 1 MHz / 2 MHz S1G tables | — |
 
 ## Notes on upstream code already in the tree
 
@@ -1122,6 +1124,22 @@ for "or later" first.
   and 50 kHz; an inverted one; a bad R-CRC and noise give nothing. Chromium: the app opens, region and channel chips
   work. Hardware: HackRF near a DECT cordless phone base (Europe 1880–1900 MHz, US 1920–1930 MHz): its RFPI shows within
   a second on the base's carrier.
+- **5G NR SSB / MIB** (`dsp/nr/polar.ts`, `pbch.ts`, `ssb.ts`, `proc.ts`, a main.ts FORK block, registry lines). The radio at
+  256 × the SCS (3.84 MS/s at 15 kHz, 7.68 MS/s at 30 kHz) on a sync raster frequency (GSCN, 38.104 5.4.3); 21 ms
+  captured; PSS by FFT correlation at half rate over frequency-offset hypotheses (±60 kHz in SCS/2 steps, then ±one
+  step around the radio's ppm once a cell is found); timing from the full-rate PSS correlation, fine offset from its
+  two halves; SSS over 336 N_ID1 (coherent on the PSS channel) → PCI; PBCH DM-RS over ī_SSB 0–7 → SSB index and half
+  frame; DM-RS channel estimate; LLRs; second descrambling; polar CA-SCL (list 8, N 512, K 56, E 864, input
+  interleaving, CRC24C); first descrambling; the payload interleaver G → MIB (SFN, SCS common, k_SSB, DM-RS type A
+  position, CORESET#0 / SS#0 indices, barred, intra-frequency reselection). L_max 4 / 8 by band (38.213 4.1), the other
+  tried on failure. Identity and broadcast data only. The app: FR1 bands n71–n79 (15 / 30 kHz), GSCN entry, SCAN (moves
+  after each capture, stays two more where a cell is), cell cards with beams and the MIB. Verified: `test/nr.test.ts` —
+  the BCH encoder equals the MATLAB nrBCH known answer (all-zero MIB, PCI 0, L 8) bit for bit; polar repetition /
+  puncturing / shortening round trips; MIB through 70 bit errors; three beams at 30 kHz L 8 through 10 dB / +23 kHz with
+  traffic; four beams at 15 kHz through 5 dB / −17 kHz; one beam at 0 dB / +41 kHz; the processor on int8; noise and
+  traffic alone give nothing. Not done: SIB1 (its own row). Hardware: a HackRF on n41 (2.5 GHz, T-Mobile US), n77/n78
+  (3.3–4.2 GHz) or n71 / n25 / n66 with 15 kHz; compare PCI and SSB with a phone's engineering screen or srsRAN's
+  cell search.
 - **GSM BCCH** (`dsp/gsm/coding.ts`, `si.ts`, `rx.ts`, a main.ts FORK block, registry lines). The radio at 2.1667 MS/s,
   its centre 400 kHz below the carrier (off the DC spike); the worker mixes, filters (31 taps, 150 kHz) and halves to 4
   samples a symbol. FCCH: x·x*(n−1) and x·x*(n−4) summed over 480 samples (a tone keeps the one-symbol sum coherent, GMSK
