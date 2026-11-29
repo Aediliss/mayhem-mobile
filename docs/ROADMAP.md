@@ -127,7 +127,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | | DominoEX and Thor in Ham Radio → DIGITAL | fldigi src/dominoex/dominoex.cxx, dominovar.cxx, src/thor/thor.cxx, thorvaricode.cxx | GPL-3.0-or-later ✔ (file headers) |
 | [x] | | D-STAR slow data + DPRS → Ham Map; Fusion data | JARL spec (already decoded upstream in hamid/dstar.ts, ysf.ts) | spec ✔ |
 | [x] | | HF packet (300 Bd AX.25) in Ham Radio → DIGITAL; KISS / TNC2 out via the export bus | AX.25 2.2; the HF 1600/1800 Hz convention | spec only (Dire Wolf GPL-2.0-or-later: not ported) |
-| [ ] | | ARDOP monitor (receive only: frame types, 4FSK / PSK / QAM data frames) | ardopcf (pflarue/ardop) | MIT ✔ (LICENSE: Rick Muething, John Wiseman, Peter LaRue); a whole ARQ protocol, own item |
+| [x] | | ARDOP monitor: every frame named; 1-carrier 4FSK frames decoded (ACK/NAK, control, ID, ConReq, Ping, ConAck, PingAck, 4FSK data) — Ham Radio → DIGITAL → ARDOP (see the ARDOP note) | ardopcf (pflarue/ardop) | MIT ✔ (LICENSE: Rick Muething, John Wiseman, Peter LaRue); RS from Simon Rockliff's rrs.c (free with attribution, lib/rockliff/rrs.txt) |
+| [ ] | | ARDOP PSK / QAM data frames (4PSK / 8PSK / 16QAM, 1–8 carriers) and the 600 baud 4FSK frames | ardopcf | MIT ✔ |
 | [x] | | WEFAX (HF radiofacsimile) in Ham Radio → DIGITAL | the published broadcast parameters (NOAA's radiofacsimile schedules; WMO practice); Mayhem's `wefax_rx` not used | written from the parameters, nothing ported |
 | [ ] | | digital SSTV (HamDRM / EasyPal) — not started: own item (see the note under Q65) | QSSTV | GPL-3.0 ✔ (LICENSE; asks for a "based on QSSTV" statement) but its DRM receiver uses Numerical Recipes routines (`nrutil.h`, `ludcmp` / `lubksb` in drmrx/demodulator.cpp): not free, rewrite those from the maths |
 | [x] | | 2G ALE (MIL-STD-188-141A) in Ham Radio → DIGITAL | NTIA/ITS "HF ALE Simulator" (fec.c, golay.c, ALEmodem.c, test output) | US Government work, public domain ✔ (written from it, nothing copied but the Golay generator, a fact of the standard) |
@@ -1116,6 +1117,20 @@ for "or later" first.
   BER mode, soft-mute on high BER. Hardware: 14.236 MHz USB (the FreeDV calling frequency; 7.177, 3.625 MHz too) on an
   HF-capable radio, or a FreeDV GUI transmitting 1600 into a dummy load / audio loop; check sync, SNR and the callsign
   text against the FreeDV GUI's own receive.
+- **ARDOP monitor** (`dsp/ardop/`: `ardop.ts` the frame table, parity, CRC-16, RS and Packed6 call / grid codes after
+  ardopcf's ARDOPC.c / Modulate.c / Packed6.c / StationId.c / Locator.c, with its own receiver rather than a port of
+  SoundInput.c; `decoder.ts` the DIGITAL wrapper). The two-tone leader is a 1500 Hz carrier reversing every 20 ms:
+  three detector banks (1484 / 1500 / 1516 Hz) find it and its timing, the rotation between symbols gives the
+  offset, the first symbol that does not reverse is the sync; the 10 frame-type symbols must pass both parity checks
+  and show clear tones (a sync called inside the leader reads two-tone symbols). The search pauses during a decoded
+  frame's payload. Lines: `ConReq500M  K1ABC-1 → W2XYZ`, `IDFrame  K1ABC  FN42ab`, `ConAck500  their leader 240 ms`,
+  `DataACK  Q 80`, `4FSK.500.100.E  session 5C · 43 bytes "..."`; PSK / QAM / 600 baud frames are named with their
+  session only (own row). Verified: `test/ardop.test.ts` — RS / CRC / Packed6; a 9-frame session (all 4FSK kinds at
+  50 and 100 baud) decodes exactly at 10 dB / +12 Hz and at 3 dB / −20 Hz (SNR in 3 kHz); a PSK frame is named and a
+  corrupted 4FSK frame fails; 20 s of noise, a steady 1500 Hz tone and swept tones give nothing; the 48 kHz DIGITAL
+  path gives the lines. Offsets beyond about ±22 Hz start to drop frames. Not done: PSK / QAM data, 600 baud,
+  reassembling ARQ data across frames. Hardware: Winlink ARDOP RMS frequencies (e.g. 7.10x / 10.14x / 14.10x MHz USB
+  dial) or two ardopcf instances through a sound loop; compare with ardopcf's own log.
 - **FreeDV and HamDRM (not started, recorded here):** FreeDV 1600 needs the FDMDV modem (16 DQPSK carriers + pilot,
   codec2's fdmdv.c) and the Codec 2 1300 mode (codec2.ts has 3200 and 1600; 1300 reuses 1600's scalar LSP tables);
   700D / 700E need codec2's OFDM modem, its LDPC code and the 700C codec (newamp1 with its VQ tables). Each is a port of

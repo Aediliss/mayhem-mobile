@@ -50,6 +50,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "OpenStreetMap contributors — map tiles · Leaflet (Vladimir Agafonkin) · osmdroid"],
   [false, "Codec 2 voice for M17 · Codec 2 by David Rowe · LGPL-2.1 · github.com/drowe67/codec2"],
   [false, "FreeDV 1600 (FDMDV modem, Codec 2 1300, varicode) · codec2 by David Rowe · LGPL-2.1 · github.com/drowe67/codec2"],   // FORK
+  [false, "ARDOP frame layout, CRC, Packed6 · ardopcf by Rick Muething, John Wiseman, Peter LaRue · MIT · Reed-Solomon after Simon Rockliff"],   // FORK
   [false, "JS8Call by Jordan Sherer, KN4CRD · the JS8 dictionary, command and group tables · GPL-3.0"],
   [false, "mbelib (mbelib Author) · the AMBE+2, IMBE and D-STAR AMBE vocoders · ISC"],
   [false, "DSD (DSD Author) · the bit order of D-STAR voice frames · ISC"],

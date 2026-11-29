@@ -98,6 +98,7 @@ import { AfskDecoder, AFSK_PRESETS } from './dsp/ham/afsk.js';   // FORK: AFSK R
 import { FuncubeDecoder } from './dsp/sat/funcube.js';   // FORK: FUNcube telemetry
 import { WwvDecoder } from './dsp/ham/wwv.js';   // FORK: WWV / WWVH time code
 import { FreeDvDecoder } from './dsp/freedv/freedv1600.js';   // FORK: FreeDV 1600
+import { ArdopDecoder } from './dsp/ardop/decoder.js';   // FORK: ARDOP monitor
 import { Js8Decoder, type Js8Decode } from './dsp/js8/decoder.js';
 import { loadJsc } from './dsp/js8/varicode.js';
 import { DmrDecoder } from './dsp/ham/dmr.js';
@@ -335,6 +336,9 @@ wwv.onText = (t, meta) => { if (digiMode === 'wwv') post({ type: 'digi', from: '
 const freedv = new FreeDvDecoder();
 freedv.onText = (t, meta) => { if (digiMode === 'freedv') post({ type: 'digi', from: 'FREEDV', text: t, meta }); };
 freedv.onAudio = pcm => { if (digiMode !== 'freedv') return; const v = ham.params.volume; for (let i = 0; i < pcm.length; i++) pcm[i] *= v; toAudio(pcm); };
+// FORK: ARDOP monitor: a line per frame into DIGITAL
+const ardop = new ArdopDecoder();
+ardop.onText = (t, meta) => { if (digiMode === 'ardop') post({ type: 'digi', from: 'ARDOP', text: t, meta }); };
 for (const d of [ale, selcall]) d.onText = (t, meta) => { if (digiMode === d.name.toLowerCase()) post({ type: 'digi', from: d.name, text: t, meta }); };
 const hell = new HellDecoder();   // FORK: Feld Hell: its strip goes to the SSTV picture panel
 hell.onImage = img => post({ type: 'sstv', ...img }, [img.rows.buffer]);
@@ -426,7 +430,7 @@ function setDigital(mode: string, opts: Record<string, unknown>): void {
   if (typeof opts.ifkSpeed === 'number') for (const d of ifk) d.setSpeed(opts.ifkSpeed);   // FORK: DominoEX / Thor
   if (typeof opts.afsk === 'string' && opts.afsk !== afsk.preset.id) { const p = AFSK_PRESETS.find(x => x.id === opts.afsk); if (p) afsk.setPreset(p); }   // FORK: AFSK RX
   if (typeof opts.rttyBaud === 'number') rtty.configure(opts.rttyMark as number ?? 2125, opts.rttyShift as number ?? 170, opts.rttyBaud, !!opts.rttyRev);
-  const wanted = mode === 'off' ? [] : mode === 'auto' ? digiAll : mode === 'ft8' ? [ft8] : mode === 'wspr' ? [wspr] : mode === 'fst4w' ? [fst4w] : mode === 'fst4' ? [fst4] : mode === 'jt65' ? [jt65] : mode === 'jt9' ? [jt9] : mode === 'q65' ? [q65] /* FORK: Q65 */ : mode === 'hell' ? [hell] : mode === 'olivia' ? [olivia] : mode === 'contestia' ? [contestia] : textMore.some(d => d.name.toLowerCase() === mode) ? textMore.filter(d => d.name.toLowerCase() === mode) : mode === 'wefax' ? [wefax] : mode === 'msk144' ? [msk144] : mode === 'packet' ? [hfpacket] : mode === 'ale' ? [ale] : mode === 'selcall' ? [selcall] : mode === 'horus' ? [horus] : mode === 'afsk' ? [afsk] : mode === 'funcube' ? [funcube] : mode === 'wwv' ? [wwv] : mode === 'freedv' ? [freedv] /* FORK: WSPR, FST4W, WEFAX, MSK144, HF packet, ALE, selcall, Horus, AFSK, FUNcube, WWV */ : mode === 'sstv' ? [sstv] : digiAll.filter(d => d.name.toLowerCase() === mode);
+  const wanted = mode === 'off' ? [] : mode === 'auto' ? digiAll : mode === 'ft8' ? [ft8] : mode === 'wspr' ? [wspr] : mode === 'fst4w' ? [fst4w] : mode === 'fst4' ? [fst4] : mode === 'jt65' ? [jt65] : mode === 'jt9' ? [jt9] : mode === 'q65' ? [q65] /* FORK: Q65 */ : mode === 'hell' ? [hell] : mode === 'olivia' ? [olivia] : mode === 'contestia' ? [contestia] : textMore.some(d => d.name.toLowerCase() === mode) ? textMore.filter(d => d.name.toLowerCase() === mode) : mode === 'wefax' ? [wefax] : mode === 'msk144' ? [msk144] : mode === 'packet' ? [hfpacket] : mode === 'ale' ? [ale] : mode === 'selcall' ? [selcall] : mode === 'horus' ? [horus] : mode === 'afsk' ? [afsk] : mode === 'funcube' ? [funcube] : mode === 'wwv' ? [wwv] : mode === 'freedv' ? [freedv] : mode === 'ardop' ? [ardop] /* FORK: WSPR, FST4W, WEFAX, MSK144, HF packet, ALE, selcall, Horus, AFSK, FUNcube, WWV */ : mode === 'sstv' ? [sstv] : digiAll.filter(d => d.name.toLowerCase() === mode);
   for (const d of wanted) if (!ham.digital.includes(d)) d.reset();
   ham.digital = wanted;
 }
