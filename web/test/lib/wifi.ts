@@ -62,3 +62,31 @@ export function nanRid(src: string, counter: number, pack: number[]): number[] {
   return [...mgmt(13, '51:6F:9A:01:00:00', src, '50:6F:9A:01:00:FF'), 0x04, 0x09, 0x50, 0x6f, 0x9a, 0x13, 0x03, sda.length & 255, sda.length >> 8, ...sda,
     0x0e, 4, 0, 1, 0x00, 0x02, counter];
 }
+
+// ---- 802.11b DSSS (clauses 15 / 16) ----------------------------------------------------------------------------------------
+import { BARKER } from '../../src/dsp/wifi/dsss.js';
+function crc16b(bits: number[]): number { let c = 0xffff; for (const b of bits) { const f = ((c >> 15) ^ b) & 1; c = (c << 1) & 0xffff; if (f) c ^= 0x1021; } return c ^ 0xffff; }
+/** PSDU → 20 MS/s baseband (interleaved): long or short preamble, 1 or 2 Mbit/s, rectangular chips at 11 Mchip/s. */
+export function dsssPpdu(psdu: number[], mbps: 1 | 2, preamble: 'long' | 'short' = 'long'): Float32Array {
+  const bits: number[] = [], lsb = (v: number, n: number) => { for (let i = 0; i < n; i++) bits.push((v >> i) & 1); };
+  if (preamble === 'long') { for (let i = 0; i < 128; i++) bits.push(1); lsb(0xf3a0, 16); } else { for (let i = 0; i < 56; i++) bits.push(0); lsb(0x05cf, 16); }
+  const hdrStart = bits.length; const length = Math.ceil(psdu.length * 8 / mbps);
+  lsb(mbps === 1 ? 0x0a : 0x14, 8); lsb(0x04, 8); lsb(length, 16);
+  const c = crc16b(bits.slice(hdrStart)); for (let i = 15; i >= 0; i--) bits.push((c >> i) & 1);
+  const hdrEnd = bits.length;
+  for (const b of psdu) lsb(b, 8);
+  // scramble (self-synchronising, seeded as the standard's 1101100 for long, 0011011 for short)
+  let z = preamble === 'long' ? 0x1b : 0x6c; const sb = bits.map(b => { const o = b ^ ((z >> 3) & 1) ^ ((z >> 6) & 1); z = ((z << 1) | o) & 0x7f; return o; });
+  // symbols: DBPSK for the preamble (and header when long), DQPSK after (2 Mbit/s, or the short header)
+  const ph: number[] = []; let phase = 0;
+  const dq = (a: number, b: number) => [0, Math.PI / 2, -Math.PI / 2, Math.PI][(a << 1) | b];   // 00 0, 01 π/2, 10 3π/2, 11 π
+  let i = 0; const hdrDq = preamble === 'short';
+  while (i < sb.length) {
+    const inHdr = i >= hdrStart && i < hdrEnd, inData = i >= hdrEnd;
+    if ((inHdr && hdrDq) || (inData && mbps === 2)) { phase += dq(sb[i], sb[i + 1]); i += 2; } else { phase += sb[i] ? Math.PI : 0; i++; }
+    ph.push(phase);
+  }
+  const out = new Float32Array(2 * ph.length * 20);
+  for (let n = 0; n < ph.length * 20; n++) { const s = Math.floor(n / 20), chip = BARKER[Math.floor(((n % 20) + 0.5) * 11 / 20)]; out[2 * n] = chip * Math.cos(ph[s]); out[2 * n + 1] = chip * Math.sin(ph[s]); }
+  return out;
+}

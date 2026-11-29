@@ -67,3 +67,22 @@ test('Wi-Fi processor keeps up: 1 s of 20 MS/s noise', async () => {
   const secs = (performance.now() - t0) / 1000; console.log(`  1 s of 20 MS/s in ${secs.toFixed(2)} s`);
   assert.ok(secs < 3);
 });
+
+for (const [mbps, pre] of [[1, 'long'], [2, 'long'], [2, 'short']] as const) test(`802.11b DSSS ${mbps} Mbit/s, ${pre} preamble: a beacon through noise and a 50 kHz offset`, async () => {
+  const { DsssRx } = await import('../src/dsp/wifi/dsss.js');
+  const { dsssPpdu, beacon } = await import('./lib/wifi.js');
+  const { parseFrame } = await import('../src/dsp/wifi/mac.js');
+  const psdu = withFcs(beacon({ bssid: '00:11:22:33:44:55', ssid: 'Home 2.4', channel: 11, rsn: true }));
+  const x = air([dsssPpdu(psdu, mbps, pre), dsssPpdu(psdu, mbps, pre)], 6, 50_000, 5);
+  const r = new DsssRx(); const got: { psdu: Uint8Array; fcsOk: boolean; mbps: number; preamble: string }[] = []; r.onFrame = f => got.push(f);
+  for (let i = 0; i < x.length; i += 8192) r.push(x.subarray(i, i + 8192));
+  assert.equal(got.length, 2, `${got.length} frames, ${r.headers} headers`);
+  for (const g of got) { assert.ok(g.fcsOk); assert.equal(g.mbps, mbps); assert.equal(g.preamble, pre); assert.equal(parseFrame(g.psdu)?.ssid, 'Home 2.4'); }
+});
+test('802.11b DSSS: noise and an OFDM frame give nothing', async () => {
+  const { DsssRx } = await import('../src/dsp/wifi/dsss.js');
+  const x = air([ofdmPpdu(withFcs(Array.from({ length: 200 }, (_, i) => i & 255)), 6)], 20, 0, 9);
+  const r = new DsssRx(); let n = 0; r.onFrame = () => n++; r.push(x);
+  const g = gauss(rng(2)), y = new Float32Array(2 * 300_000); for (let i = 0; i < y.length; i++) y[i] = g(); r.push(y);
+  assert.equal(n, 0);
+});

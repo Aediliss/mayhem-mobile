@@ -1,7 +1,8 @@
-/** FORK: the Wi-Fi app's processor: one 20 MHz channel at 20 MS/s through the OFDM receiver; access points from beacons
+/** FORK: the Wi-Fi app's processor: one 20 MHz channel at 20 MS/s through the OFDM and DSSS receivers; access points from beacons
  *  and probe responses, drones from Remote ID (beacon vendor element or NAN); a table posted twice a second. */
 import type { Emit, IqProcessor } from '../core.js';
 import { OfdmRx } from './ofdm.js';
+import { DsssRx } from './dsss.js';
 import { parseFrame } from './mac.js';
 import { readRid, ridFields, type RidState } from '../remoteid.js';
 
@@ -14,11 +15,13 @@ export interface WifiDrone { mac: string; via: string; count: number; last: numb
 
 export class WifiProcessor implements IqProcessor {
   readonly rx = new OfdmRx();
+  /** 802.11b (1 and 2 Mbit/s DSSS), on the same samples. */
+  readonly dsss = new DsssRx();
   private aps = new Map<string, WifiAp>();
   private drones = new Map<string, WifiDrone & { rid: RidState }>();
   private frames = 0; private bad = 0; private postAt = 0; private dirty = false;
   constructor(private readonly emit: Emit) {
-    this.rx.onFrame = f => {
+    const onFrame = (f: { psdu: Uint8Array; fcsOk: boolean; mbps: number; snrDb: number }) => {
       if (!f.fcsOk) { this.bad++; return; }
       this.frames++;
       const m = parseFrame(f.psdu); if (!m) return;
@@ -36,11 +39,12 @@ export class WifiProcessor implements IqProcessor {
         this.emit({ type: 'packet', line: `Remote ID (${m.rid.via}) ${m.src} · ${d.rid.uasId ?? ''} ${f.snrDb.toFixed(0)} dB · ${f.mbps} Mbit/s` });
       }
     };
+    this.rx.onFrame = onFrame; this.dsss.onFrame = onFrame;
   }
-  reset(_rate: number): void { this.rx.reset(); }
+  reset(_rate: number): void { this.rx.reset(); this.dsss.reset(); }
   clear(): void { this.aps.clear(); this.drones.clear(); this.frames = this.bad = 0; this.dirty = true; }
   onIq(iq: Int8Array): void {
-    this.rx.push(iq);
+    this.rx.push(iq); this.dsss.push(iq);
     const now = Date.now();
     if (now - this.postAt < 500 || !this.dirty && now - this.postAt < 3000) return;
     this.postAt = now; this.dirty = false;

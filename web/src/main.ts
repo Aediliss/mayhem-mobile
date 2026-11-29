@@ -5227,7 +5227,7 @@ function renderWifi(view: HTMLElement): void {
       <div id="wifi-now" class="caption"></div>
       <div id="wifi-drones"></div>
       <div id="wifi-aps" class="panel list"></div>
-      <div class="note about">802.11 OFDM (a / g, every rate 6–54 Mbit/s), receive only, one 20 MHz channel at 20 MS/s (a HackRF): beacons give each access point's name, channel and security; drones that broadcast Remote ID over Wi-Fi (ASTM F3411: a beacon's vendor element, or NAN on channel 6 / 149) get a card with their ID, position, operator. Channel 6 (2.437 GHz) and 149 (5.745 GHz) are the Remote ID channels. 802.11b (DSSS / CCK) and HT / VHT frames are not decoded. Written from IEEE 802.11-2020 clause 17; the Remote ID layout from opendroneid-core-c (Apache-2.0).</div>
+      <div class="note about">802.11 OFDM (a / g, every rate 6–54 Mbit/s) and 802.11b DSSS (1 and 2 Mbit/s, most 2.4 GHz beacons), receive only, one 20 MHz channel at 20 MS/s (a HackRF): beacons give each access point's name, channel and security; drones that broadcast Remote ID over Wi-Fi (ASTM F3411: a beacon's vendor element, or NAN on channel 6 / 149) get a card with their ID, position, operator. Channel 6 (2.437 GHz) and 149 (5.745 GHz) are the Remote ID channels. CCK (5.5 / 11 Mbit/s) and HT / VHT frames are not decoded. Written from IEEE 802.11-2020 clauses 15–17; the Remote ID layout from opendroneid-core-c (Apache-2.0).</div>
     </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
   qa<HTMLButtonElement>('[data-wifich]', view).forEach(b => b.onclick = () => { u.ch = Number(b.dataset.wifich); u.aps = []; u.drones = []; wifiTune(); render('wifi'); });
@@ -5240,7 +5240,7 @@ function refreshWifi(): void {
   const dr = q('#wifi-drones');
   if (dr) dr.innerHTML = u.drones.map(d => `<div class="panel list"><div class="li"><b>Drone (Remote ID over Wi-Fi, ${esc(d.via)})</b> <small>${esc(d.mac)} · ${d.count}× · ${d.snrDb.toFixed(0)} dB</small></div>${d.fields.map(f => `<div class="li"><small>${esc(f.name)}</small> ${esc(f.value)}</div>`).join('')}</div>`).join('');
   const ap = q('#wifi-aps');
-  if (ap) ap.innerHTML = u.aps.length ? [...u.aps].sort((a, b) => b.snrDb - a.snrDb).map(a => `<div class="li"><b>${esc(a.ssid || '(no name)')}</b> <small>${esc(a.bssid)} · ch ${a.channel ?? '?'} · ${esc(a.security)} · ${a.mbps} Mbit/s · ${a.snrDb.toFixed(0)} dB · ${a.count} beacons</small></div>`).join('') : '<div class="li"><small>no OFDM beacons yet (a 2.4 GHz access point may send its beacons as 802.11b, which this does not decode)</small></div>';
+  if (ap) ap.innerHTML = u.aps.length ? [...u.aps].sort((a, b) => b.snrDb - a.snrDb).map(a => `<div class="li"><b>${esc(a.ssid || '(no name)')}</b> <small>${esc(a.bssid)} · ch ${a.channel ?? '?'} · ${esc(a.security)} · ${a.mbps} Mbit/s · ${a.snrDb.toFixed(0)} dB · ${a.count} beacons</small></div>`).join('') : '<div class="li"><small>no beacons yet</small></div>';
 }
 // FORK: end Wi-Fi
 

@@ -60,7 +60,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | | Remote ID over Bluetooth 5 long range: BLE app → LONG RANGE (HackRF, 20 MS/s: channel 37 + AUX packets on data channels 0–6, 1M and Coded) (see the BLE long range note) | ASTM F3411; Bluetooth Core 5.x | written from the specifications |
 | [ ] | | BLE long range: AUX packets on 2M, on data channels outside the span, AUX chains (AuxPtr in an AUX packet) | Bluetooth Core 5.x | — |
 | [x] | | Remote ID over Wi-Fi beacon / NAN — new Wi-Fi app: 802.11 OFDM (a / g, 6–54 Mbit/s) on one channel (1, 6, 11, 36, 44, 149, 157), access points and Remote ID drones (see the Wi-Fi note) | ASTM F3411; IEEE 802.11-2020 cl. 17; opendroneid-core-c wifi.c for the layout | written from the specification · opendroneid-core-c Apache-2.0 ✔ |
-| [ ] | | Wi-Fi: 802.11b DSSS / CCK (most 2.4 GHz beacons), HT / VHT frames, channel scan | IEEE 802.11-2020 cl. 15–16, 19 | — |
+| [ ] | | Wi-Fi: CCK (5.5 / 11 Mbit/s), HT / VHT frames, channel scan | IEEE 802.11-2020 cl. 16, 19 | — |
 | [x] | ★ | DJI DroneID (OcuSync 2.4 GHz OFDM): detect, demod, serial + drone/pilot/home GPS | proto17/dji_droneid; 3GPP TS 36.211 / 36.212 | dji_droneid MIT ✔ (file LICENSE) · turbofec GPL-3.0-or-later ✔ (one table row checked) · DroneSecurity not used |
 | [ ] | | DJI DroneID at 5.8 GHz, and the newer encrypted DroneID (detect only) | channel survey | needs recordings |
 | [x] | | FPV analog video detect at 5.8 GHz (raceband/A/B/E/F), NTSC/PAL frames if bandwidth allows | channel tables (public) | facts |
@@ -201,7 +201,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 
   Verified: `test/atsc3.test.ts`. Every 8-bit value round-trips through the cyclic shift coding, tolerating ±3 samples of error. Bootstraps of versions 0.0 and 1.0, built from the standard's formulas, are found among noise-like signal through 1.2 kHz offset at 3 dB SNR and their fields read exactly. Noise gives none. Chromium: the app opens, tunes, no console errors. The L1 basic / detail (A/322: LDPC, BCH) and everything after are not decoded. Hardware: a US NextGen TV station (most metro areas), HackRF at 6.144 MS/s. | ATSC A/321:2026-06 (supplied by the owner) | spec ✔ |
 | [ ] | Broadcast: ATSC 3.0 L1 basic / detail (A/322: preamble OFDM, LDPC + BCH, the L1 fields: what PLPs carry what) | ATSC A/322 | spec |
-| [ ] | Wireless: 5G NR SSB/MIB/SIB1, GSM BCCH, Wi-Fi b/g beacons, Zigbee/Thread, BT Classic LAP, Wi-Fi HaLow, Reticulum/RNode, DECT RFPI only | 3GPP; gr-ieee802-11; gr-ieee802-15-4; libbtbb; srsRAN | gr-ieee802-11 GPL-3.0 ✔ · gr-ieee802-15-4 GPL-3.0 ✔ · libbtbb GPL-2.0-or-later ✔ · srsRAN_4G AGPL-3.0 ✔ |
+| [x] | Wireless · Wi-Fi b/g beacons: 802.11b DSSS 1 / 2 Mbit/s (long and short preamble) beside the 802.11a/g OFDM receiver in the Wi-Fi app (see the Wi-Fi note) | IEEE 802.11-2020 cl. 15–17 | written from the specification |
+| [ ] | Wireless: 5G NR SSB/MIB/SIB1, GSM BCCH, Zigbee/Thread, BT Classic LAP, Wi-Fi HaLow, Reticulum/RNode, DECT RFPI only | 3GPP; gr-ieee802-11; gr-ieee802-15-4; libbtbb; srsRAN | gr-ieee802-11 GPL-3.0 ✔ · gr-ieee802-15-4 GPL-3.0 ✔ · libbtbb GPL-2.0-or-later ✔ · srsRAN_4G AGPL-3.0 ✔ |
 
 ## Notes on upstream code already in the tree
 
@@ -1121,8 +1122,11 @@ for "or later" first.
   (UAS ID, position) and a Remote ID NAN frame (operator ID) at 15 dB; the processor's speed. Fixed on the way: running
   correlation sums started before they held anything (noise passed the threshold), the recompute's conjugate, a
   post-packet hold that hid the next packet. Chromium: the app opens, channel chips retune, no console errors. Not
-  done (row above): 802.11b DSSS / CCK — most 2.4 GHz access points send beacons at 1 Mbit/s DSSS, so on 1 / 6 / 11 only
-  OFDM senders show; HT / VHT; scanning. Not checked against a real capture. Hardware: HackRF, Wi-Fi app, CH 6 or 149
+  done (row above): CCK; HT / VHT; scanning. 802.11b (`dsss.ts`, added with the wireless bundle): a 1 µs symbol is exactly
+  20 samples, so the Barker filter (sampled at 20 MS/s) runs once per symbol after a power trigger and a 20-phase search,
+  early / late tracking, DBPSK / DQPSK, the self-synchronising descrambler, long and short preambles, header CRC-16,
+  FCS; both receivers together 0.26 s of CPU per second. Tests: a beacon at 1 Mbit/s long, 2 long, 2 short at 6 dB and
+  50 kHz; noise and an OFDM frame give nothing. Not checked against a real capture. Hardware: HackRF, Wi-Fi app, CH 6 or 149
   near a drone with Wi-Fi Remote ID (DJI and others, or an ESP32 running ArduRemoteID / opendroneid's transmitter):
   its card fills in; any 5 GHz access point on the channel shows in the list.
 - **BLE long range / Remote ID over Bluetooth 5** (`dsp/blewide.ts`; FORK edits in btle's worker wiring and the BLE screen:
