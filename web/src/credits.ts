@@ -96,6 +96,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "WWV / WWVH time code from NIST Special Publication 432, Appendix B (US Government work)"],
   [false, "DAB / DAB+ from ETSI EN 300 401 and ETSI TS 102 563 (published specifications); MPEG Audio Layer II decoding ported from kjmp2 by Martin J. Fiedler (zlib licence)"],
   [false, "DRM from ETSI ES 201 980 (published specification)"],
+  [false, "AM HD Radio from NRSC SY_IDD_1012s; its receiver structure after nrsc5 (GPL-3.0-or-later: Andrew Wesie, Clayton Smith and contributors)"],
   [false, "nRF24 receiver written from Nordic's nRF24L01+ Product Specification; promiscuous sniffing after Travis Goodspeed's published method (no code used)"],
   [false, "QPSK31 after fldigi (GPL-3.0: the K=5 code's polynomials and the phase mapping); PSK63 / PSK125 as PSK31 faster"],
   [false, "MSK144 after WSJT-X (GPL-3.0: frame and sync word, LDPC(128,90) tables, CRC-13, the short-ping decoder); MSK144 by Steven Franke K9AN and Joe Taylor K1JT; test recordings: WSJT-X's samples"],

@@ -19,6 +19,7 @@ import { NrfProcessor } from './dsp/nrf24.js';   // FORK: nRF24
 import { AtvProcessor } from './dsp/atv.js';   // FORK: analog TV
 import { DabProcessor } from './dsp/dab/dab.js';   // FORK: DAB
 import { DrmProcessor } from './dsp/drm/proc.js';   // FORK: DRM
+import { AmHdProcessor } from './dsp/hd/amproc.js';   // FORK: AM HD
 import { NavtexDecoder } from './dsp/navtex.js';   // FORK: NAVTEX
 import { CarrierMeter } from './dsp/ppm.js';
 import { fft, hann, loadIqAt, accumulatePower, powerDbFrom } from './fft.js';
@@ -184,6 +185,7 @@ const nrf = new NrfProcessor(emit);   // FORK: nRF24 (dsp/nrf24.ts)
 const atv = new AtvProcessor(emit);   // FORK: analog TV (dsp/atv.ts)
 const dab = new DabProcessor(emit);   // FORK: DAB (dsp/dab/)
 const drm = new DrmProcessor(emit);   // FORK: DRM (dsp/drm/)
+const amhd = new AmHdProcessor(emit);   // FORK: AM HD (dsp/hd/am.ts)
 dab.onPcm = (l, r) => { if (audioPort && processor === dab) audioPort.postMessage({ l, r }, [l.buffer, r.buffer]); };   // FORK: DAB+ audio
 const tpms = new TpmsDecoder(emit);
 const acars = new AcarsDecoder(emit);
@@ -701,6 +703,7 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'atv': atv.tune(String(m.atvCh ?? ''), Number(m.atvOffset ?? -2e6)); return atv;   // FORK: analog TV
     case 'dab': if (m.dabClear) dab.clear(); return dab;   // FORK: DAB
     case 'drm': drm.tune(Number(m.drmOffset ?? 100_000)); return drm;   // FORK: DRM
+    case 'amhd': amhd.tune(Number(m.amhdOffset ?? 100_000)); return amhd;   // FORK: AM HD
     case 'nrf': nrf.rx.rateBps = Number(m.nrfRate ?? 2e6); nrf.rx.offsetHz = Number(m.nrfOffset ?? -1e6); nrf.rx.legacy = !!m.nrfLegacy; return nrf;   // FORK: nRF24
     case 'fox': fox.meter.offsetHz = Number(m.foxOffsetHz ?? -250_000); fox.meter.bwHz = Number(m.foxBw ?? 25_000); return fox;   // FORK: Fox Hunt
     case 'survey': survey.begin(Number(m.surveyHz) || centreHz); return survey;   // FORK: Site Survey (each span's pass goes out on the next)
