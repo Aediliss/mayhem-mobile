@@ -69,6 +69,8 @@ import type { NrfFrame } from './dsp/nrf24.js';   // FORK: nRF24
 import { atvChannels } from './dsp/atv.js';   // FORK: analog TV
 import { dabChannels } from './dsp/dab/dab.js';   // FORK: DAB
 import { AMHD_RATE } from './dsp/hd/amproc.js';   // FORK: AM HD
+import { ATSC3_RATE } from './dsp/atsc3/proc.js';   // FORK: ATSC 3.0
+import { centerOf as atscCenterOf } from './dsp/atsc/channels.js';   // FORK: ATSC 3.0 (ATSC_CHANNELS is imported by upstream below)
 import { NAVTEX_CENTRE_HZ, type NavtexMessage } from './dsp/navtex.js';   // FORK: NAVTEX
 import { ADSL_CATEGORY, ADSL_EMERGENCY, ADSL_STATE, amtName, econList, type AdslPacket } from './dsp/adsl/frame.js';   // FORK: ADS-L (Gliders)
 import { dmeFor, navKind, pairedIls, type NavaidMsg } from './dsp/navaid.js';   // FORK: Navaids (pure helpers; the processor lives in the worker)
@@ -146,7 +148,7 @@ type Mode = 'WFM' | 'NFM' | 'AM' | 'USB' | 'LSB' | 'NONE';
  * decoders (ADS-B, BTLE, …) keep their own 2 Msps — their timing is built around it and they make no audio.
  */
 const RX_RATE = 1_920_000;
-type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
+type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -179,6 +181,7 @@ const APPS: AppDef[] = [
   { id: 'dab', title: 'DAB Radio', blurb: 'DAB / DAB+ ensembles · Band III', cat: 'Receive' },   // FORK: DAB
   { id: 'drm', title: 'DRM', blurb: 'Digital Radio Mondiale · what is on air', cat: 'Receive' },   // FORK: DRM
   { id: 'amhd', title: 'AM HD Radio', blurb: 'NRSC-5 AM · call sign, name, mode', cat: 'Receive' },   // FORK: AM HD
+  { id: 'atsc3', title: 'ATSC 3.0', blurb: 'NextGen TV · bootstrap signalling', cat: 'Receive' },   // FORK: ATSC 3.0
   { id: 'iridium', title: 'Iridium', blurb: 'Satellites · ring alerts · ACARS · 1.6 GHz', cat: 'Receive' },   // FORK: Iridium
   { id: 'navaid', title: 'Navaids', blurb: 'VOR radial · ILS · DME · idents', cat: 'Receive' },   // FORK: Navaids
   { id: 'adsl', title: 'Gliders', blurb: 'ADS-L traffic · 868 MHz (Europe)', cat: 'Receive' },   // FORK: ADS-L
@@ -1218,6 +1221,7 @@ function open(app: AppId | null): void {
     case 'dab': dabTune(); break;   // FORK: DAB
     case 'drm': drmTune(); break;   // FORK: DRM
     case 'amhd': amhdTune(); break;   // FORK: AM HD
+    case 'atsc3': atsc3Tune(); break;   // FORK: ATSC 3.0
     case 'gps': configure('NONE', GPS_L1_HZ, GPS_FS, 40, 40, true, 'gps'); break;   // FORK: GPS L1 monitor at 2.048 MS/s
     case 'navtex': configure('NONE', NAVTEX_CENTRE_HZ, 2e6, 40, 40, true, 'navtex'); break;   // FORK: NAVTEX, 490 and 518 kHz at once from 1 MHz
     case 'iridium': { const sp = IRIDIUM_SPANS[iriUi.span]; configure('NONE', sp.centreHz, sp.rateHz, 32, 32, true, 'iridium'); break; }   // FORK: Iridium
@@ -1975,6 +1979,7 @@ const EMPTY: Record<string, [string, string, string[]]> = {
   droneid: ['droneid', 'No DJI drones heard yet', ['A DJI drone sends DroneID about every 600 ms while it is powered, on one of a few 2.4 GHz channels: AUTO steps through them', 'It needs a HackRF at 15.36 MS/s (each burst is 10 MHz wide); an RTL-SDR cannot reach 2.4 GHz or that rate', 'Newer DJI models encrypt DroneID: those show nothing here']],   // FORK: DJI DroneID
   iridium: ['iridium', 'No Iridium satellites heard yet', ['Ring alerts come several times a second from every Iridium satellite in view: an antenna that sees the sky (a patch or an active GPS-style antenna outside) hears them within a minute', 'The whole band (10 MS/s) needs a HackRF and a fast computer; an RTL-SDR covers the ring-alert span at 2 MS/s']],   // FORK: Iridium
   navtex: ['navtex', 'No NAVTEX message yet', ['Every NAVTEX station sends on a schedule, in its own ten-minute slots every four hours; 518 kHz is in English, 490 kHz national; at night they carry hundreds of kilometers', 'This is long wave: a long wire outside (10 m or more) does much better than a whip. 518 kHz is under the HackRF\'s rated 1 MHz floor: it still hears strong stations; an upconverter, or an RTL-SDR that samples HF directly, hears more']],   // FORK: NAVTEX
+  atsc3: ['atsc3', 'No ATSC 3.0 bootstrap yet', ['ATSC 3.0 (NextGen TV) frames each start with a 2 ms bootstrap: SCAN steps through channels 2-36 and marks those where one is heard', 'The app reads the bootstrap: version, frame spacing, system bandwidth, sample rate, the preamble code and the emergency-alert wake-up bits; the programmes themselves are not decoded', 'It needs 6.144 MS/s: a HackRF (an RTL-SDR tops out near 3 MS/s)']],   // FORK: ATSC 3.0
   amhd: ['amhd', 'No AM HD Radio signal yet', ['Enter an AM station that broadcasts HD Radio (about 200 in the US; lists on hdradio.com): the app finds its OFDM blocks, the service mode and the station information', 'A HackRF reaches 1000 kHz and up; most of the AM band (530-1000 kHz) needs an RTL-SDR with direct sampling or an upconverter', 'Best at night or close in: the digital sidebands are 30 dB under the carrier']],   // FORK: AM HD
   drm: ['drm', 'No DRM signal yet', ['Enter a DRM broadcast\'s frequency (shortwave schedules list them, e.g. on drmrx.org or the broadcaster\'s site): the app finds the robustness mode, frame and Fast Access Channel', 'Modes A (medium wave) and B (shortwave) are read; C, D and E (DRM+) are not yet', 'A HackRF reaches 1 MHz and up, so medium wave below 1 MHz is out; an RTL-SDR needs direct sampling or an upconverter for HF']],   // FORK: DRM
   dab: ['dab', 'No DAB ensemble found', ['SCAN steps through Band III (5A-13F) and stops where an ensemble is heard; a channel turns gold with its name', 'DAB is broadcast in Europe, the UK, Australia and parts of Asia; there is none in North America', 'Any radio here reaches Band III at 2.048 MS/s; a VHF antenna (a quarter wave is about 35 cm) helps']],   // FORK: DAB
@@ -2254,6 +2259,7 @@ function render(app: AppId | null): void {
     case 'dab': renderDab(view); break;   // FORK: DAB
     case 'drm': renderDrm(view); break;   // FORK: DRM
     case 'amhd': renderAmhd(view); break;   // FORK: AM HD
+    case 'atsc3': renderAtsc3(view); break;   // FORK: ATSC 3.0
     case 'navtex': renderNavtex(view); break;   // FORK: NAVTEX
     case 'fpv': renderFpv(view); break;   // FORK: analog FPV video
     case 'vdl2': renderAcars(view, 'vdl2'); break;
@@ -5123,6 +5129,50 @@ function refreshAmhd(): void {
   info.innerHTML = s && (s.callsign || s.longName) ? row('call sign', s.callsign) + row('name', s.longName) + row('slogan', s.slogan) + row('message', s.message) + row('facility', s.facility ? `${s.country} ${s.facility}` : '') + row('signal', `${s.aab} · ${s.power} power`) : '<div class="li"><small>no station information yet</small></div>';
 }
 // FORK: end AM HD
+
+// FORK: ------------------------------------------------------------------------------------------- ATSC 3.0 bootstrap (dsp/atsc3/)
+type Atsc3Boot = { major: number; minor: number; symbols: number; eaWakeUp: number; minTimeToNextMs: number; systemBandwidth: string; sampleRateMHz: number; preambleStructure: number; cfoHz: number; quality: number };
+const atsc3Ui = { ch: 27, scan: false, timer: 0, seen: new Map<number, { count: number; b: Atsc3Boot }>(), heard: 0 };
+function atsc3Tune(): void {
+  const u = atsc3Ui; u.heard = 0;
+  configure('NONE', atscCenterOf(u.ch), ATSC3_RATE, 32, 32, true, 'atsc3', { atsc3Ch: u.ch });
+  clearTimeout(u.timer);
+  if (u.scan) u.timer = window.setTimeout(() => { if (state.app !== 'atsc3' || !u.scan) return; const list = ATSC_CHANNELS.map(c => c.ch).filter(c => c <= 36); const i = list.indexOf(u.ch); u.ch = list[(i + 1) % list.length]; atsc3Tune(); refreshAtsc3(); }, 2500);
+}
+function onAtsc3(m: Record<string, unknown>): void {
+  const u = atsc3Ui;
+  if (m.type === 'atsc3') { const ch = m.ch as number; u.seen.set(ch, { count: m.count as number, b: m.b as Atsc3Boot }); if (ch === u.ch) u.heard = m.count as number; }
+  if (state.app === 'atsc3') refreshAtsc3();
+}
+function renderAtsc3(view: HTMLElement): void {
+  const u = atsc3Ui;
+  view.innerHTML = `
+    <section class="${visCls('atsc3')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="controls">
+      <div class="ctlrow"><button id="atsc3-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button><span id="atsc3-now" class="caption"></span></div>
+      <div id="atsc3-info" class="panel list"></div>
+      <div id="atsc3-grid" class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px"></div>
+      <div class="note about">ATSC 3.0 (NextGen TV), receive only, written from ATSC A/321 (System Discovery and Signaling): the bootstrap that starts every physical-layer frame, at 6.144 MS/s. Symbol 0 (CAB) is found by its repeated part and identified by correlation with each version's Zadoff-Chu × PN sequence (major 0 / 1, minor 0-7), which also gives its timing and frequency; symbols 1-3 (BCA) each carry 8 bits as a Gray-coded cyclic shift; the last one is phase inverted. Shown: version, emergency-alert wake-up bits, minimum time to the next frame, system bandwidth, post-bootstrap sample rate and the preamble structure code. The frames' contents (L1 signalling, LDPC, services) are not decoded.</div>
+    </section>`;
+  scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
+  $('atsc3-scan').onclick = () => { u.scan = !u.scan; atsc3Tune(); render('atsc3'); };
+  $('atsc3-grid').onclick = e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a3]'); if (b) { u.ch = Number(b.dataset.a3); u.scan = false; atsc3Tune(); render('atsc3'); } };
+  refreshAtsc3();
+}
+function refreshAtsc3(): void {
+  if (state.app !== 'atsc3') return;
+  const u = atsc3Ui, s = u.seen.get(u.ch), now = q('#atsc3-now');
+  if (now) now.textContent = `${u.scan ? 'SCANNING · ' : ''}CH ${u.ch} · ${(atscCenterOf(u.ch) / 1e6).toFixed(1)} MHz · ${u.heard ? `${u.heard} bootstraps` : 'listening'}`;
+  const info = q('#atsc3-info');
+  if (info) info.innerHTML = s ? [
+    ['version', `${s.b.major}.${s.b.minor} · ${s.b.symbols} symbols`], ['next frame', `≥ ${s.b.minTimeToNextMs} ms`], ['bandwidth', s.b.systemBandwidth],
+    ['sample rate', `${s.b.sampleRateMHz} MHz`], ['preamble', `0x${s.b.preambleStructure.toString(16).padStart(2, '0').toUpperCase()}`],
+    ['emergency wake-up', s.b.eaWakeUp ? `bits ${s.b.eaWakeUp.toString(2).padStart(2, '0')} (an alert is signalled)` : 'none'], ['offset', `${s.b.cfoHz} Hz · quality ${s.b.quality}`],
+  ].map(([k, v]) => `<div class="li"><small>${k}</small> ${esc(v)}</div>`).join('') : '<div class="li"><small>no bootstrap on this channel yet</small></div>';
+  const grid = q('#atsc3-grid');
+  if (grid) grid.innerHTML = ATSC_CHANNELS.filter(c => c.ch <= 36).map(c => { const v = u.seen.get(c.ch); return `<button class="chip ${c.ch === u.ch ? 'on' : ''} ${v ? 'gold' : ''}" data-a3="${c.ch}">${c.ch}${v ? ' 3.0' : ''}</button>`; }).join('');
+}
+// FORK: end ATSC 3.0
 
 // FORK: ------------------------------------------------------------------------------------------- NAVTEX (dsp/navtex.ts)
 const navtexUi = { msgs: [] as { m: NavtexMessage; ms: number; n: number }[] };
@@ -12287,6 +12337,7 @@ function ensureWorker(): Worker {
       case 'dabEnsemble': case 'dabSignal': case 'dabAudio': onDab(m); break;   // FORK: DAB
       case 'drmFac': case 'drmStatus': onDrm(m); break;   // FORK: DRM
       case 'amhd': amhdUi.s = m as unknown as typeof amhdUi.s; if (state.app === 'amhd') refreshAmhd(); break;   // FORK: AM HD
+      case 'atsc3': case 'atsc3Tick': onAtsc3(m); break;   // FORK: ATSC 3.0
       case 'atvField': onAtvField(m as unknown as { ch: string; width: number; lines: number; pixels: Uint8ClampedArray }); break;
       case 'horus': { const h = m.h as HorusPacket; if (h.lat || h.lon) hamSpots.dv(`HORUS${h.id}`, h.lat, h.lon, { dial: state.ham.freq, ms: Date.now(), text: `Horus Binary v${h.version} · ${h.alt} m · ${h.sats} sats` }); break; }   // FORK: Horus Binary → Ham Map
       case 'surveyTick': if (state.app === 'survey') refreshSurvey(); break;
@@ -13105,7 +13156,7 @@ const CARD_TITLE: Partial<Record<AppId, [string, string]>> = {
 const APP_TECH: Partial<Record<AppId, string>> = {
   audio: 'WFM · NFM · AM · SSB · RDS', hd: 'NRSC-5 · IBOC · FM HYBRID', fleet: 'P25 · DMR · NXDN · TETRA · SMARTNET',
   pager: 'POCSAG · FLEX · REFLEX', lora: 'LORA · MESHTASTIC · MESHCORE · LORAWAN', adsb: 'ADS-B · MODE S · 1090 MHZ',
-  uat: 'UAT · FIS-B · 978 MHZ', navaid: 'VOR · ILS · DME' /* FORK */, dab: 'DAB · BAND III · 174–240 MHZ' /* FORK */, drm: 'DRM · MODES A / B · HF / MW' /* FORK */, amhd: 'AM HD · NRSC-5 · 530–1700 KHZ' /* FORK */, adsl: 'ADS-L · 868.2 / 868.4 MHZ' /* FORK */, dsc: 'DSC · CH 70 · 156.525 MHZ' /* FORK */, beacons: '406.0–406.1 MHZ · 121.5 MHZ' /* FORK */, jam: '319.5 · 345 · 433.92 · 915 MHZ · GPS L1' /* FORK */, gps: 'GPS L1 C/A · 1575.42 MHZ' /* FORK */, survey: 'SPECTRUM BASELINE · 300 MHZ–6 GHZ' /* FORK */, fox: 'RDF · LEVEL VS BEARING' /* FORK */, nrf: 'NRF24L01+ · ENHANCED SHOCKBURST · 2.4 GHZ' /* FORK */, atvx: 'NTSC-M · PAL-B/G · AM-VSB VISION' /* FORK */, navtex: 'NAVTEX · 518 / 490 KHZ' /* FORK */, iridium: 'IRIDIUM · 1616–1626.5 MHZ' /* FORK */, acars: 'ACARS · VHF AIRBAND', vdl2: 'VDL MODE 2 · 136.975 MHZ', hfdl: 'HFDL · 3-22 MHZ' /* FORK */, trains: 'EOT · HOT · PTC 220 MHZ',
+  uat: 'UAT · FIS-B · 978 MHZ', navaid: 'VOR · ILS · DME' /* FORK */, dab: 'DAB · BAND III · 174–240 MHZ' /* FORK */, drm: 'DRM · MODES A / B · HF / MW' /* FORK */, amhd: 'AM HD · NRSC-5 · 530–1700 KHZ' /* FORK */, atsc3: 'ATSC 3.0 · BOOTSTRAP · CH 2–36' /* FORK */, adsl: 'ADS-L · 868.2 / 868.4 MHZ' /* FORK */, dsc: 'DSC · CH 70 · 156.525 MHZ' /* FORK */, beacons: '406.0–406.1 MHZ · 121.5 MHZ' /* FORK */, jam: '319.5 · 345 · 433.92 · 915 MHZ · GPS L1' /* FORK */, gps: 'GPS L1 C/A · 1575.42 MHZ' /* FORK */, survey: 'SPECTRUM BASELINE · 300 MHZ–6 GHZ' /* FORK */, fox: 'RDF · LEVEL VS BEARING' /* FORK */, nrf: 'NRF24L01+ · ENHANCED SHOCKBURST · 2.4 GHZ' /* FORK */, atvx: 'NTSC-M · PAL-B/G · AM-VSB VISION' /* FORK */, navtex: 'NAVTEX · 518 / 490 KHZ' /* FORK */, iridium: 'IRIDIUM · 1616–1626.5 MHZ' /* FORK */, acars: 'ACARS · VHF AIRBAND', vdl2: 'VDL MODE 2 · 136.975 MHZ', hfdl: 'HFDL · 3-22 MHZ' /* FORK */, trains: 'EOT · HOT · PTC 220 MHZ',
   ais: 'AIS · 161.975 / 162.025 MHZ', satcom: 'INMARSAT · STD-C EGC · AERO · L-BAND', cell: 'LTE · SIB · WEA · ETWS', devices: 'OOK · FSK · TPMS · Z-WAVE · 315–915 MHZ',
   js8: 'JS8 · 8-FSK · HF USB', ham: 'SSB · CW · FM · FT8 · SSTV',
   hamplus: 'FM · DMR · D-STAR · FUSION · P25 · NXDN · M17', cb: 'CB · 26.965–27.405 MHZ · AM · FM · SSB', gmrs: 'GMRS · FRS · MURS · NFM · CTCSS · DCS', aprs: 'APRS · AX.25 · 144.390 MHZ',
