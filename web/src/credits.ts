@@ -57,6 +57,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "DECT R-CRC as gr-dect2 computes it · gr-dect2 by Pavel Yazev · GPL-3.0"],   // FORK
   [false, "GSM SCH field layout and xCCH bit orders as gr-gsm (Piotr Krysik, GPL-3.0-or-later) and libosmocore (Osmocom, GPL-2.0-or-later) use them"],   // FORK
   [false, "5G NR polar reliability sequence (3GPP TS 38.212 Table 5.3.1.2-1) as Sionna's polar_5G.csv · Sionna by NVIDIA · Apache-2.0"],   // FORK
+  [false, "5G NR LDPC base graph 2 (3GPP TS 38.212 Table 5.3.2-3) as Sionna's 5G_bg2.csv · Sionna by NVIDIA · Apache-2.0"],   // FORK
   [false, "JS8Call by Jordan Sherer, KN4CRD · the JS8 dictionary, command and group tables · GPL-3.0"],
   [false, "mbelib (mbelib Author) · the AMBE+2, IMBE and D-STAR AMBE vocoders · ISC"],
   [false, "DSD (DSD Author) · the bit order of D-STAR voice frames · ISC"],
