@@ -43,7 +43,13 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | ★ | Full Mode-S in `dsp/adsb.ts`: DF0/4/5/11/16/20/21, Comm-B BDS 1,0/2,0/4,0/5,0/6,0, AP recovery vs known ICAOs, 1–2 bit CRC fix (DF11/17/18), "Mode-S only" aircraft | ICAO Annex 10 Vol IV, Doc 9871; pyModeS; readsb; dump1090-fa | pyModeS GPL-3.0 ✔ · readsb GPL-3.0 ✔ · dump1090-fa GPL-2.0-or-later ✔ · antirez dump1090 BSD-3 ✔ |
 | [x] | | Mode A/C replies (≥2 Msps), unassociated tracks | dump1090-fa `mode_ac.c` | GPL-2.0-or-later ✔ |
 | [x] | | BLE: auto-rotate 37/38/39, extended adv headers, PHY per packet (coded PHY: own row below) | Bluetooth Core 5.x Vol 6 | spec only |
-| [ ] | | BLE LE Coded PHY receiver (125/500 kbit/s: FEC, pattern mapping, coded access address) | Bluetooth Core 5.x Vol 6 Part B 3.3 | spec |
+| [x] | | BLE LE Coded PHY receiver (125 / 500 kbit/s), beside the 1M receiver in the BLE app on the same advertising channel (`dsp/blecoded.ts`, hooked into btle.ts).
+  - Detection: per sample phase the discriminator is integrated over each symbol. A running period-8 correlation flags the 80-symbol coded preamble. The coded access address is then confirmed.
+  - Timing and bias: the phase that integrates the most energy is chosen, then where on it the address ends. The bias from a carrier offset comes from the balanced preamble.
+  - FEC block 1 (AA, CI, TERM1) is de-spread at S = 8 and Viterbi decoded (K = 4, 1 + x + x² + x³ / 1 + x² + x³). Block 2 at the CI's S: header first, then the whole PDU, dewhitened and CRC-checked; the other S is tried if the CRC fails.
+  - Reports ADV_EXT_IND as "Coded S8 / S2" in the log and the device cards.
+
+  Verified: `test/blecoded.test.ts`. The K = 4 Viterbi corrects errors. ADV_EXT_IND at S = 8 and at S = 2, GFSK at 2 MS/s, through noise and a 30 kHz offset, decodes with a good CRC. Noise gives nothing. **Caveat:** written from the Core specification's structure as summarised publicly (the SIG PDF was not downloaded here); the code generators, pattern mapper and CI coding are standard knowledge but are checked only by self-consistent tests. Hardware: an nRF52840 dongle or phone advertising on Coded PHY (nRF Connect → Advertiser → Coded); the first real packet confirms it. | Bluetooth Core 5.x Vol 6 Part B 2.2, 3.3 (summaries) | spec (facts) |
 | [x] | | BLE tracker-following alert (AirTag/Find My/Tile/SmartTag/Find Hub) over time + GPS distance | IETF draft-ietf-dult-accessory-protocol-01 (Apple, Google) | spec only (IETF Trust, BCP 78); no code used |
 
 ## Phase 3 — Drones
