@@ -205,7 +205,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | Wireless · Zigbee / Thread: new Zigbee / Thread app, IEEE 802.15.4 O-QPSK on channels 11–26 (see the Zigbee note) | IEEE 802.15.4-2020 cl. 7, 12 | written from the specification |
 | [x] | Wireless · BT Classic LAP: new BT Classic app, the LAP of each piconet heard on one channel (see the BT Classic note) | Bluetooth Core Vol 2 Part B 6.3.3; libbtbb sync word generator | libbtbb GPL-2.0-or-later ✔ (file headers) |
 | [x] | Wireless · Reticulum / RNode: in the LoRa app, verified announces (aspect, LXMF name) and packets to announced destinations (see the Reticulum note) | Reticulum manual (packet format, announces) | written from the manual (Reticulum is MIT) |
-| [ ] | Wireless: 5G NR SSB/MIB/SIB1, GSM BCCH, Wi-Fi HaLow, DECT RFPI only | 3GPP; gr-ieee802-11; gr-ieee802-15-4; libbtbb; srsRAN | gr-ieee802-11 GPL-3.0 ✔ · gr-ieee802-15-4 GPL-3.0 ✔ · libbtbb GPL-2.0-or-later ✔ · srsRAN_4G AGPL-3.0 ✔ |
+| [x] | Wireless · DECT RFPI only: new DECT app, base stations by their RFPI (Europe 0–9, US DECT 6.0 23–27), the B-field never read (see the DECT note) | ETSI EN 300 175-2 / -3; gr-dect2 for the R-CRC detail | gr-dect2 GPL-3.0 ✔ (file headers) |
+| [ ] | Wireless: 5G NR SSB/MIB/SIB1, GSM BCCH, Wi-Fi HaLow | 3GPP; gr-ieee802-11; gr-ieee802-15-4; libbtbb; srsRAN | gr-ieee802-11 GPL-3.0 ✔ · gr-ieee802-15-4 GPL-3.0 ✔ · libbtbb GPL-2.0-or-later ✔ · srsRAN_4G AGPL-3.0 ✔ |
 
 ## Notes on upstream code already in the tree
 
@@ -1111,6 +1112,15 @@ for "or later" first.
   EN73) at 1620 Hz / 2.8 s as WSJT-X shows. Not done: WSJT-X's a-priori and list decoding, averaging, the fast-fading
   metric (its 30A ionoscatter and 60B troposcatter samples do not decode here), T/R 300 s (too heavy in a browser).
   Hardware: 6 m Q65-30A around 50.275 MHz USB, or 2 m / 70 cm EME nets on 60A/B with a big antenna; compare with WSJT-X.
+- **DECT RFPI** (`dsp/dect.ts`, a main.ts FORK block, registry lines). GFSK at 1.152 Mbit/s, 2.304 MS/s, a
+  discriminator, both sample phases sliced; the fixed part's S-field (AAAA E98A, or inverted: the spectrum is), the
+  64-bit A-field, its R-CRC (x^16+x^10+x^8+x^7+x^3+1, last bit inverted, as gr-dect2 does); tail type Nt (TA 3) gives the
+  40-bit RFPI, Qt bursts are counted. Identity only, as the fork rules ask: no call is followed, the B-field is never
+  read. The app: Europe / US carriers, SCAN (1.5 s a carrier, staying while a base is heard there), the base station
+  list. Verified: `test/dect.test.ts` — three bases' identity bursts (one twice, with a Qt burst between) through noise
+  and 50 kHz; an inverted one; a bad R-CRC and noise give nothing. Chromium: the app opens, region and channel chips
+  work. Hardware: HackRF near a DECT cordless phone base (Europe 1880–1900 MHz, US 1920–1930 MHz): its RFPI shows within
+  a second on the base's carrier.
 - **Reticulum / RNode** (`dsp/lora/reticulum.ts`; FORK lines in upstream's `dsp/lora/hub.ts`: tried after Meshtastic,
   MeshCore and LoRaWAN find nothing). The RNode header byte, then the Reticulum header (flags, hops, one or two
   hashes, context). Only what checks is Reticulum: an announce whose destination hash is SHA-256(name hash +

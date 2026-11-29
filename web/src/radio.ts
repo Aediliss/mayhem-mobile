@@ -153,6 +153,7 @@ export const APP_NEEDS: Record<string, AppNeeds> = {
   wifi: { freqHz: 2_437_000_000, rateHz: 20_000_000 },   // FORK: Wi-Fi (20 MS/s, 2.4 / 5 GHz: a HackRF)
   zigbee: { freqHz: 2_425_000_000 },   // FORK: Zigbee / Thread (2.4 GHz: a HackRF)
   btbr: { freqHz: 2_441_000_000 },   // FORK: Bluetooth Classic (2.4 GHz: a HackRF)
+  dect: { freqHz: 1_897_344_000 },   // FORK: DECT (1.9 GHz: a HackRF)
   amhd: { freqHz: 910_000, rateHz: 2_976_750 },   // FORK: AM HD (MW: an RTL-SDR with direct sampling, or a HackRF from 1 MHz)
   drm: { freqHz: 7_450_000, rateHz: 2_400_000 },   // FORK: DRM (HF / MW: a HackRF from 1 MHz; an RTL-SDR with direct sampling)
   dab: { freqHz: 225_648_000, rateHz: 2_048_000 },   // FORK: DAB (Band III at 2.048 MS/s: any radio)
