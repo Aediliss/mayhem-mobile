@@ -60,7 +60,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | | Remote ID over Bluetooth 5 long range: BLE app → LONG RANGE (HackRF, 20 MS/s: channel 37 + AUX packets on data channels 0–6, 1M and Coded) (see the BLE long range note) | ASTM F3411; Bluetooth Core 5.x | written from the specifications |
 | [ ] | | BLE long range: AUX packets on 2M, on data channels outside the span, AUX chains (AuxPtr in an AUX packet) | Bluetooth Core 5.x | — |
 | [–] | | Remote ID over Wi-Fi beacon / NAN — new Wi-Fi app: 802.11 OFDM (a / g, 6–54 Mbit/s) on one channel (1, 6, 11, 36, 44, 149, 157), access points and Remote ID drones (see the Wi-Fi note) | ASTM F3411; IEEE 802.11-2020 cl. 17; opendroneid-core-c wifi.c for the layout **Removed in the upstream merge of 2026-11-29: upstream ships its own Wi-Fi app (networks, clients, Zigbee); the fork's Wi-Fi and Zigbee apps and their decoders removed at the owner's choice.** | written from the specification · opendroneid-core-c Apache-2.0 ✔ |
-| [ ] | | Wi-Fi: CCK (5.5 / 11 Mbit/s), HT / VHT frames, channel scan | IEEE 802.11-2020 cl. 16, 19 | — |
+| [-] | | Wi-Fi: CCK (5.5 / 11 Mbit/s), HT / VHT frames, channel scan — superseded: the fork's Wi-Fi app was dropped for upstream's in the 2026-11-29 merge | IEEE 802.11-2020 cl. 16, 19 | — |
 | [x] | ★ | DJI DroneID (OcuSync 2.4 GHz OFDM): detect, demod, serial + drone/pilot/home GPS | proto17/dji_droneid; 3GPP TS 36.211 / 36.212 | dji_droneid MIT ✔ (file LICENSE) · turbofec GPL-3.0-or-later ✔ (one table row checked) · DroneSecurity not used |
 | [ ] | | DJI DroneID at 5.8 GHz, and the newer encrypted DroneID (detect only) | channel survey | needs recordings |
 | [x] | | FPV analog video detect at 5.8 GHz (raceband/A/B/E/F), NTSC/PAL frames if bandwidth allows | channel tables (public) | facts |
@@ -121,7 +121,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | ★ | JT9 (JT9-1) in Ham Radio → DIGITAL | WSJT-X lib/gen9, jt9sync, entail, encode232 / conv232, interleave9, symspec2, jt9fano | GPL-3.0 ✔ |
 | [x] | ★ | Q65 (T/R 15-120 s, submodes A-E) in Ham Radio → DIGITAL | WSJT-X lib/qra/q65 (q65.c, qracodes.c, qra15_65_64_irr_e23.c by Nico Palermo IV3NWV), genq65.f90, q65.f90 | GPL-3.0-or-later ✔ (file headers) |
 | [x] | ★ | FreeDV 1600 (FDMDV modem + Codec 2 1300, text channel) — Ham Radio → DIGITAL → FREEDV (see the FreeDV note) | codec2 | LGPL-2.1 ✔ (COPYING) |
-| [ ] | ★ | FreeDV 700D/700E (codec2's OFDM modem, LDPC, Codec 2 700C newamp1) — own item | codec2 | LGPL-2.1 ✔ (COPYING) |
+| [x] | ★ | FreeDV 700D/700E (codec2's OFDM modem, LDPC, Codec 2 700C newamp1) — own item | codec2 | LGPL-2.1 ✔ (COPYING) |
 | [x] | | PSK63, PSK125, QPSK31 in Ham Radio → DIGITAL | fldigi src/psk/psk.cxx, src/filters/viterbi.cxx (QPSK) | GPL-3.0-or-later ✔ (COPYING GPLv3; file headers "version 3 or later") |
 | [x] | | Feld Hell in Ham Radio → DIGITAL | the mode's definition (fldigi, the Feld Hell Club); nothing ported | — |
 | [x] | | Olivia and Contestia in Ham Radio → DIGITAL | fldigi src/include/jalocha/pj_mfsk.h, pj_fht.h, pj_gray.h, src/olivia/olivia.cxx | GPL-3.0 ✔ (fldigi COPYING; pj_mfsk.h has no header of its own) |
@@ -1528,3 +1528,19 @@ for "or later" first.
   decode, as it should. Also not done: averaging, deep search, EME shorthand messages, type-1 prefix / suffix calls.
   Hardware: a HackRF with a wire antenna on 14.076 MHz USB (JT65A; less busy than in its day, so try evenings or 10 m /
   6 m openings); compare with WSJT-X in JT65 mode.
+- **FreeDV 700D / 700E** (`dsp/freedv/{ofdm700,hra,codec2_700c,newamp1-tables,freedv700}.ts`; FORK edits in
+  `hamid/codec2.ts` (`synthH`: synthesis from a given phase spectrum and gain, which `synthFrame` now calls), the worker
+  (two DIGITAL decoders, analog muted while they run) and main.ts (two DIGITAL tiles, USB); `test/freedv700.test.ts`):
+  a port of codec2 (David Rowe, LGPL-2.1): ofdm.c's modem in both modes (700D: 17 carriers, 18 ms + 2 ms CP, 8-symbol
+  frames, edge pilots; 700E: 21 carriers, 14 ms + 6 ms CP, 4-symbol frames), the acquisition (pilot correlation over
+  ±40 Hz), fine timing, frequency tracking, pilot phase estimation, the unique word and the voice1 / voice2 sync
+  machines; the HRA_112_112 / HRA_56_56 repeat-accumulate LDPC codes (sum-product) and the Golden prime interleaver;
+  Codec 2 700C (newamp1: two 9-bit VQ stages of a 20-point mel spectrum, energy, log pitch, post filter, 25 → 100 Hz
+  interpolation, minimum phase from the magnitudes) on upstream's sinusoidal synthesis; the txt bits through varicode.
+  Verification: synthetic round trips (encoder → modem → decoder) in both modes clean and at ±27–45 Hz with noise
+  (raw BER a few %, ≥ 10 of 16 frames through the LDPC; probes: +7.5 dB SNR in 3 kHz 16/19 frames, +1.4 dB 14/19,
+  −3 dB 5/18), the 700C decoder's pitch and level from its indexes, text and speech through the DIGITAL decoder at
+  48 kHz; noise decodes nothing. Not checked against a real FreeDV transmission or codec2's own C output (building
+  codec2 here was not possible), so the speech quality is unverified; 2020 / 2020B (LPCNet) are out of scope.
+  Hardware: 14.236 MHz USB (the FreeDV calling frequency; 7.177, 3.625 too), or FreeDV GUI transmitting 700D / 700E into
+  a sound loop through AUDIO IN; compare text, sync and speech with FreeDV GUI's own receive.
