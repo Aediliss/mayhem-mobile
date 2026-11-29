@@ -60,7 +60,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | | Remote ID over Bluetooth 5 long range: BLE app → LONG RANGE (HackRF, 20 MS/s: channel 37 + AUX packets on data channels 0–6, 1M and Coded) (see the BLE long range note) | ASTM F3411; Bluetooth Core 5.x | written from the specifications |
 | [ ] | | BLE long range: AUX packets on 2M, on data channels outside the span, AUX chains (AuxPtr in an AUX packet) | Bluetooth Core 5.x | — |
 | [–] | | Remote ID over Wi-Fi beacon / NAN — new Wi-Fi app: 802.11 OFDM (a / g, 6–54 Mbit/s) on one channel (1, 6, 11, 36, 44, 149, 157), access points and Remote ID drones (see the Wi-Fi note) | ASTM F3411; IEEE 802.11-2020 cl. 17; opendroneid-core-c wifi.c for the layout **Removed in the upstream merge of 2026-11-29: upstream ships its own Wi-Fi app (networks, clients, Zigbee); the fork's Wi-Fi and Zigbee apps and their decoders removed at the owner's choice.** | written from the specification · opendroneid-core-c Apache-2.0 ✔ |
-| [ ] | | Wi-Fi: CCK (5.5 / 11 Mbit/s), HT / VHT frames, channel scan | IEEE 802.11-2020 cl. 16, 19 | — |
+| [-] | | Wi-Fi: CCK (5.5 / 11 Mbit/s), HT / VHT frames, channel scan — superseded: the fork's Wi-Fi app was dropped for upstream's in the 2026-11-29 merge | IEEE 802.11-2020 cl. 16, 19 | — |
 | [x] | ★ | DJI DroneID (OcuSync 2.4 GHz OFDM): detect, demod, serial + drone/pilot/home GPS | proto17/dji_droneid; 3GPP TS 36.211 / 36.212 | dji_droneid MIT ✔ (file LICENSE) · turbofec GPL-3.0-or-later ✔ (one table row checked) · DroneSecurity not used |
 | [ ] | | DJI DroneID at 5.8 GHz, and the newer encrypted DroneID (detect only) | channel survey | needs recordings |
 | [x] | | FPV analog video detect at 5.8 GHz (raceband/A/B/E/F), NTSC/PAL frames if bandwidth allows | channel tables (public) | facts |
@@ -121,7 +121,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | ★ | JT9 (JT9-1) in Ham Radio → DIGITAL | WSJT-X lib/gen9, jt9sync, entail, encode232 / conv232, interleave9, symspec2, jt9fano | GPL-3.0 ✔ |
 | [x] | ★ | Q65 (T/R 15-120 s, submodes A-E) in Ham Radio → DIGITAL | WSJT-X lib/qra/q65 (q65.c, qracodes.c, qra15_65_64_irr_e23.c by Nico Palermo IV3NWV), genq65.f90, q65.f90 | GPL-3.0-or-later ✔ (file headers) |
 | [x] | ★ | FreeDV 1600 (FDMDV modem + Codec 2 1300, text channel) — Ham Radio → DIGITAL → FREEDV (see the FreeDV note) | codec2 | LGPL-2.1 ✔ (COPYING) |
-| [ ] | ★ | FreeDV 700D/700E (codec2's OFDM modem, LDPC, Codec 2 700C newamp1) — own item | codec2 | LGPL-2.1 ✔ (COPYING) |
+| [x] | ★ | FreeDV 700D/700E (codec2's OFDM modem, LDPC, Codec 2 700C newamp1) — own item | codec2 | LGPL-2.1 ✔ (COPYING) |
 | [x] | | PSK63, PSK125, QPSK31 in Ham Radio → DIGITAL | fldigi src/psk/psk.cxx, src/filters/viterbi.cxx (QPSK) | GPL-3.0-or-later ✔ (COPYING GPLv3; file headers "version 3 or later") |
 | [x] | | Feld Hell in Ham Radio → DIGITAL | the mode's definition (fldigi, the Feld Hell Club); nothing ported | — |
 | [x] | | Olivia and Contestia in Ham Radio → DIGITAL | fldigi src/include/jalocha/pj_mfsk.h, pj_fht.h, pj_gray.h, src/olivia/olivia.cxx | GPL-3.0 ✔ (fldigi COPYING; pj_mfsk.h has no header of its own) |
@@ -161,7 +161,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | CubeSat telemetry: FUNcube (AO-73, EO-88 / Nayif-1, UKube-1, JY1Sat) — DIGITAL mode FUNCUBE in Ham Radio (USB). Our own DBPSK 1200 Bd modem: the carrier comes from the x² line, the 8 sample phases are detected differentially, and the distributed sync is searched. AO-40 FEC is ported from gr-satellites: the 80×65 deinterleaver, the K=7 Viterbi (0x4F / 0x6D inverted, terminated), the CCSDS descrambler, and 2 × RS(160,128) from the CCSDS RS(255,223) in conventional basis. FUNcube-1 / Nayif-1 real-time fields: sequence number, battery, solar current, RF temperature, eclipse / safe mode, fitter messages. Verified: `test/funcube.test.ts`. gr-satellites' AO-73 test frame decodes to its reference: the Viterbi output and the frame bytes. The RS repairs bursts. DBPSK audio decodes at 3 dB SNR in 2.4 kHz with the carrier found. Noise decodes nothing. Hardware: AO-73 on 145.935 MHz USB (or EO-88 145.940, JY1Sat 145.840) on a sunlit pass with a 2 m antenna; tune so the signal sits in the audio passband, retuning for Doppler every minute or two. | gr-satellites (ao40_fec_deframer, telemetry/funcube.py) | GPL-3.0-or-later ✔ (LICENSE; SPDX headers) |
 | [x] | CubeSat telemetry: GMSK 9600 beacons — already upstream. The Satellites app's packet view has 40-odd 9600 / 4800 Bd satellites (`packet-sats.ts`, from SatNOGS), with SGP4 passes and Doppler tracking, decoded by `dsp/g3ruh.ts`. Fork part: AO-73's and JO-97's (JY1Sat) FUNcube telemetry beacons in the Satellites app now tune USB with Doppler, switch on the FUNCUBE decoder and list its frames under PACKETS HEARD (`SatService.digi`). Verified: Chromium; AO-73 → TELEMETRY BEACON shows the list and "decoded (FUNCUBE)"; JO-97 lists its 145.840 MHz beacon; no console errors. The decoder's tests are under FUNcube. Hardware: a sunlit AO-73 pass in the Satellites app with LISTEN · TRACK DOPPLER on. | upstream; gr-satellites | GPL-3.0 ✔ |
 | [x] | GOES HRIT / EMWIN: new GOES HRIT app (BPSK 927 kbaud, K=7, NRZ-M, RS dual basis, CCSDS packets, LRIT files, Rice images, admin text, EMWIN ZIP); dish + LNA said in the UI (see the GOES HRIT note) | NOAA LRIT Mission Specific Data (in goestools' docs); CCSDS 121.0 (Rice), 101.0 (RS dual basis); goestools as the guide; upstream's LRPT Viterbi / RS / derandomiser reused | goestools BSD-2-Clause ✔ (LICENSE) · SatDump GPL-3.0 ✔ (not used) |
-| [ ] | Meteor HRPT (1.7 GHz, dish + LNA) | SatDump | GPL-3.0 ✔ |
+| [x] | Meteor HRPT: new Meteor HRPT app (PM 665.4 kbit/s Manchester, CADUs, MSU-MR six channels, RGB composites); dish / helix + LNA + HackRF said in the UI (see the Meteor HRPT note) | SatDump's Meteor-M pipeline, CADU deframer, MSU-MR reader and the instruments module's CADU slices | SatDump GPL-3.0 ✔ (LICENSE) |
 | [x] | Broadcast: WWV / WWVH time code. DIGITAL mode WWV in Ham Radio switches to AM. The 100 Hz subcarrier is detected synchronously and each pulse's width measured: 170 ms = 0, 470 ms = 1, 770 ms = identifier. Pulses are put on a 1 s grid. A frame is read when there is a hole at second 0, an identifier every tenth second, the blank bits are zero and every field is in range. Output: date, day of year, UTC hour:minute at the frame's start, DST status (both bits), the leap-second warning, UT1 ± tenths. Verified: `test/wwv.test.ts`. Three minutes across midnight decode through noise as strong as the code. DST / leap / UT1 are read. Out-of-range fields, a missing identifier or a filled hole are refused. Noise and a keyed 100 Hz tone decode nothing. Hardware: WWV 10 MHz (or 5 / 15 MHz) AM on a HackRF with an HF wire; WWVH from the Pacific. WWVB (60 kHz) is below the HackRF's 1 MHz. | NIST SP 432 (1990) Appendix B | US Government work (public domain) ✔ |
 | [x] | Broadcast: FM SCA subcarriers (67 / 92 kHz) — Audio app, WFM, SCA OFF / 67 kHz / 92 kHz: the subcarrier's audio replaces the main programme. Each discriminator sample at the wide stage is mixed down, box-averaged to ~125 kHz, filtered by a 95-tap windowed sinc (6.5 kHz) at every second sample, FM-demodulated and de-emphasised at 150 µs. Presence (shown beside the chips) is the band's power against a band 13 kHz above it. Verified: `test/sca.test.ts`. A composite with mono audio, pilot, an RDS-like signal and a 67 kHz SCA carrying 800 Hz is FM-modulated at 30 dB C/N and discriminated: the SCA audio is the 800 Hz tone with the main audio over 25 dB under it, and presence is over 15 dB. 92 kHz on that station, and 67 kHz on one without, read no subcarrier. Chromium: the chips toggle with no console errors. Hardware: a US station known to carry a 67 kHz SCA (reading services, some ethnic programming; lists at the FCC / fmscan.org), on a HackRF at 2+ Msps. | FCC 47 CFR 73.319 (facts) | own |
 | [x] | Broadcast: DAB ensembles — new app DAB Radio (Band III 5A-13F, SCAN). Transmission mode I at 2.048 MS/s.
@@ -1141,6 +1141,21 @@ for "or later" first.
   traffic alone give nothing. Not done: SIB1 (its own row). Hardware: a HackRF on n41 (2.5 GHz, T-Mobile US), n77/n78
   (3.3–4.2 GHz) or n71 / n25 / n66 with 15 kHz; compare PCI and SSB with a phone's engineering screen or srsRAN's
   cell search.
+- **Meteor HRPT** (`dsp/meteor/hrpt.ts`, `proc.ts`, a main.ts FORK block, registry lines). 1700 MHz at 3 MS/s. Phase
+  modulation on a residual carrier: the carrier line found by a 16k FFT, then a PLL on the slow means of I and Q
+  (split-phase data has no DC); the quadrature as the baseband; a chip-long integrate-and-dump; Gardner at 1.3308
+  Mchip/s; bits as Manchester pairs and as NRZ, each at both pair phases, into four CADU deframers (0x1ACFFC1D, ≤ 3
+  errors, either polarity; no coding, as SatDump's meteor_hrpt_decoder does it), the stream whose markers come in
+  cleanest used; the four MSU-MR slices of each CADU (22/238, 278/238, 534/238, 790/234, as SatDump's instruments
+  module) into a bit-level deframer (0x0218A7A392DD9ABF, < 10 errors, 11850-byte frames, sync first); each frame six
+  channels × 1572 10-bit pixels (5 bytes, 4 pixels at 50 + 30 l + 5 c, SatDump's msumr_reader). The app shows a
+  channel or an RGB composite (2-2-1, 1-2-3), up to 4000 lines. Manchester is taken from NOAA HRPT's documented
+  split-phase format and SatDump running the same PM demodulator at 665400 for both; the NRZ streams are a fallback.
+  Verified: `test/meteor.test.ts` — pixel packing; frames out of the CADU slices with a 5-bit-damaged sync; CADUs in
+  either polarity; PM Manchester at 3 MS/s through noise and ±35 kHz: lines with < 0.5% wrong pixels (no FEC on HRPT:
+  0.08% at the heavier noise); the processor on int8; noise gives no line. Not done: MTVZA and BIS-M, calibration,
+  projection. Hardware: a 60–90 cm dish or a helix tracking a Meteor-M N2-3 / N2-4 pass, an LNA (a SAWbird for 1.7 GHz),
+  a HackRF at 3 MS/s; compare with SatDump on the same recording (Capture it as .cs8).
 - **GOES HRIT** (`dsp/goes/bpsk.ts`, `hrit.ts`, `rice.ts`, `proc.ts`, a main.ts FORK block, registry lines). 1694.1 MHz at
   2.4 MS/s (an RTL-SDR reaches it; a HackRF too). BPSK at 927 kbaud: AGC, RRC 0.5, squaring acquisition (±60 kHz),
   Costas loop, Gardner timing on cubic interpolation (2.59 samples a symbol). Frame sync on the coded, NRZ-M marker
@@ -1513,3 +1528,30 @@ for "or later" first.
   decode, as it should. Also not done: averaging, deep search, EME shorthand messages, type-1 prefix / suffix calls.
   Hardware: a HackRF with a wire antenna on 14.076 MHz USB (JT65A; less busy than in its day, so try evenings or 10 m /
   6 m openings); compare with WSJT-X in JT65 mode.
+- **FreeDV 700D / 700E** (`dsp/freedv/{ofdm700,hra,codec2_700c,newamp1-tables,freedv700}.ts`; FORK edits in
+  `hamid/codec2.ts` (`synthH`: synthesis from a given phase spectrum and gain, which `synthFrame` now calls), the worker
+  (two DIGITAL decoders, analog muted while they run) and main.ts (two DIGITAL tiles, USB); `test/freedv700.test.ts`):
+  a port of codec2 (David Rowe, LGPL-2.1): ofdm.c's modem in both modes (700D: 17 carriers, 18 ms + 2 ms CP, 8-symbol
+  frames, edge pilots; 700E: 21 carriers, 14 ms + 6 ms CP, 4-symbol frames), the acquisition (pilot correlation over
+  ±40 Hz), fine timing, frequency tracking, pilot phase estimation, the unique word and the voice1 / voice2 sync
+  machines; the HRA_112_112 / HRA_56_56 repeat-accumulate LDPC codes (sum-product) and the Golden prime interleaver;
+  Codec 2 700C (newamp1: two 9-bit VQ stages of a 20-point mel spectrum, energy, log pitch, post filter, 25 → 100 Hz
+  interpolation, minimum phase from the magnitudes) on upstream's sinusoidal synthesis; the txt bits through varicode.
+  Verification: synthetic round trips (encoder → modem → decoder) in both modes clean and at ±27–45 Hz with noise
+  (raw BER a few %, ≥ 10 of 16 frames through the LDPC; probes: +7.5 dB SNR in 3 kHz 16/19 frames, +1.4 dB 14/19,
+  −3 dB 5/18), the 700C decoder's pitch and level from its indexes, text and speech through the DIGITAL decoder at
+  48 kHz; noise decodes nothing. Not checked against a real FreeDV transmission or codec2's own C output (building
+  codec2 here was not possible), so the speech quality is unverified; 2020 / 2020B (LPCNet) are out of scope.
+  Hardware: 14.236 MHz USB (the FreeDV calling frequency; 7.177, 3.625 too), or FreeDV GUI transmitting 700D / 700E into
+  a sound loop through AUDIO IN; compare text, sync and speech with FreeDV GUI's own receive.
+- **UI: the grouped Home and a shorter bar** (`src/ui/launcher.ts`, `src/ui/launcher-view.ts`, `src/ui/glyphs-fork.ts`; FORK
+  edits in main.ts (renderLauncher, noteOpened, the bar's keys), glyphs.ts (the fallback) and a FORK block at the end of
+  styles.css; `test/launcher.test.ts`). Sixty-odd apps under upstream's four headings made one endless row on Home and
+  in the bar. Home is now one scrolling page: the waterfall, volume and bands, then a pinned search box (by name or by
+  what an app hears: "planes", "wifi", "weather"), RECENT, and every app in one of nine plain-language groups that fold
+  shut with a tap; EDIT hides apps (they wait under a folded HIDDEN group; search still finds them). The bar holds the
+  apps used lately, then the ones ticked in Settings, BAR; a bar never changed from upstream's every-app default starts
+  from eight everyday apps, once. The fork's 24 apps that fell back to a generic dot have glyphs of their own.
+  Verification: Chromium at iPhone 13 and 1400×900, no console errors; search, fold, EDIT / hide / DONE, RECENT and the
+  bar exercised; the test checks every app in main.ts's APPS sits in exactly one group and has a glyph. Next: the app
+  screens one at a time (long about text, crowded control columns), as the user picks them.

@@ -470,7 +470,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   body { box-sizing: border-box; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
   header.bar, #hint, #unsupported, #log-panel { flex: none; }
   main#view { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 10px 10px 6px; }
-  .view.launcher, .view.audio, .view.prowl, .view.sat, .view.ham, .view.adsb, .view.sat, .view.ais, .view.aprs, .view.pager, .view.ert, .view.lora, .view.sondes, .view.uat, .view.btle, .view.droneid, .view.fpv /* FORK: Drones, FPV */, .view.iridium /* FORK: Iridium */, .view.navaid /* FORK: Navaids */, .view.tpms, .view.acars, .view.vdl2, .view.hfdl /* FORK: HFDL */, .view.subghz, .view.devices, .view.lookingglass, .view.search, .view.capture, .view.trains, .view.satcom, .view.fleet, .view.hd, .view.cell, .view.atsc {
+  .view.launcher, .view.audio, .view.prowl, .view.sat, .view.ham, .view.adsb, .view.sat, .view.ais, .view.aprs, .view.pager, .view.ert, .view.lora, .view.sondes, .view.uat, .view.btle, .view.wlan, .view.droneid, .view.fpv /* FORK: Drones, FPV */, .view.iridium /* FORK: Iridium */, .view.navaid /* FORK: Navaids */, .view.tpms, .view.acars, .view.vdl2, .view.hfdl /* FORK: HFDL */, .view.subghz, .view.devices, .view.lookingglass, .view.search, .view.capture, .view.trains, .view.satcom, .view.fleet, .view.hd, .view.cell, .view.atsc, .view.wfapp /* FORK: every fork app with a waterfall (main.ts FORK_WF_APPS) */ {
     display: flex; flex-direction: column; overflow: hidden;
   }
   .visual { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -562,7 +562,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   #hint, #unsupported, #log-panel { flex: none; }
   /* main#view IS the .view.* element, so its display comes from the per-app rules below; it just flexes to fill. */
   main#view { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 8px 12px 6px; }
-  .view.audio, .view.prowl, .view.sat, .view.ham, .view.adsb, .view.sat, .view.ais, .view.aprs, .view.pager, .view.ert, .view.lora, .view.sondes, .view.uat, .view.btle, .view.droneid, .view.fpv /* FORK: Drones, FPV */, .view.iridium /* FORK: Iridium */, .view.navaid /* FORK: Navaids */, .view.tpms, .view.acars, .view.vdl2, .view.hfdl /* FORK: HFDL */, .view.subghz, .view.devices, .view.lookingglass, .view.search, .view.capture, .view.trains, .view.satcom, .view.fleet, .view.hd, .view.cell, .view.atsc {
+  .view.audio, .view.prowl, .view.sat, .view.ham, .view.adsb, .view.sat, .view.ais, .view.aprs, .view.pager, .view.ert, .view.lora, .view.sondes, .view.uat, .view.btle, .view.wlan, .view.droneid, .view.fpv /* FORK: Drones, FPV */, .view.iridium /* FORK: Iridium */, .view.navaid /* FORK: Navaids */, .view.tpms, .view.acars, .view.vdl2, .view.hfdl /* FORK: HFDL */, .view.subghz, .view.devices, .view.lookingglass, .view.search, .view.capture, .view.trains, .view.satcom, .view.fleet, .view.hd, .view.cell, .view.atsc, .view.wfapp /* FORK */ {
     display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); gap: 12px; flex: 1; min-height: 0; align-items: stretch;
   }
   .visual { display: flex; flex-direction: column; min-height: 0; }
@@ -624,7 +624,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   .chip { font-size: 13px; }
   .view.launcher { grid-template-columns: minmax(0, 1fr) minmax(330px, 500px); }
   /* Controls stop growing past ~560 px so an ultra-wide monitor turns into waterfall, not a wall of chips. */
-  .view.audio, .view.prowl, .view.sat, .view.ham, .view.adsb, .view.sat, .view.ais, .view.aprs, .view.pager, .view.ert, .view.lora, .view.sondes, .view.uat, .view.btle, .view.droneid, .view.fpv /* FORK: Drones, FPV */, .view.iridium /* FORK: Iridium */, .view.navaid /* FORK: Navaids */, .view.tpms, .view.acars, .view.vdl2, .view.hfdl /* FORK: HFDL */, .view.subghz, .view.devices, .view.lookingglass, .view.search, .view.capture, .view.trains, .view.satcom, .view.fleet, .view.hd, .view.cell, .view.atsc {
+  .view.audio, .view.prowl, .view.sat, .view.ham, .view.adsb, .view.sat, .view.ais, .view.aprs, .view.pager, .view.ert, .view.lora, .view.sondes, .view.uat, .view.btle, .view.wlan, .view.droneid, .view.fpv /* FORK: Drones, FPV */, .view.iridium /* FORK: Iridium */, .view.navaid /* FORK: Navaids */, .view.tpms, .view.acars, .view.vdl2, .view.hfdl /* FORK: HFDL */, .view.subghz, .view.devices, .view.lookingglass, .view.search, .view.capture, .view.trains, .view.satcom, .view.fleet, .view.hd, .view.cell, .view.atsc, .view.wfapp /* FORK */ {
     grid-template-columns: minmax(0, 1fr) minmax(360px, 560px);
   }
   .view.transmit { grid-template-columns: minmax(0, 820px); }
@@ -872,7 +872,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   .controls { max-height: 58%; }
   /* The card apps share the screen the way the Android app does: the waterfall keeps a real height under the readout
    * (it was squeezed to a strip with its frequency scale cut off) and the cards take the rest and scroll. */
-  .view.ert:has(> .visual:not(.nowf)) .controls, .view.lora:has(> .visual:not(.nowf)) .controls, .view.sondes:has(> .visual:not(.nowf)) .controls, .view.uat:has(> .visual:not(.nowf)) .controls, .view.btle:has(> .visual:not(.nowf)) .controls,
+  .view.ert:has(> .visual:not(.nowf)) .controls, .view.lora:has(> .visual:not(.nowf)) .controls, .view.sondes:has(> .visual:not(.nowf)) .controls, .view.uat:has(> .visual:not(.nowf)) .controls, .view.btle:has(> .visual:not(.nowf)) .controls, .view.wlan:has(> .visual:not(.nowf)) .controls,
   .view.acars:has(> .visual:not(.nowf)) .controls, .view.vdl2:has(> .visual:not(.nowf)) .controls, .view.hfdl:has(> .visual:not(.nowf)) .controls /* FORK: HFDL */, .view.trains:has(> .visual:not(.nowf)) .controls, .view.satcom:has(> .visual:not(.nowf)) .controls, .view.fleet:has(> .visual:not(.nowf)) .controls, .view.hd:has(> .visual:not(.nowf)) .controls, .view.cell:has(> .visual:not(.nowf)) .controls, .view.atsc:has(> .visual:not(.nowf)) .controls { max-height: clamp(180px, calc(100% - 350px), 52%); }
   /* A waterfall put away: the readout keeps its own height and the cards, map or log take everything under it. */
   .view .visual.nowf { flex: none; }
@@ -1267,6 +1267,9 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   /* RDS gets its own row the full width, between the dial-and-controls row and the waterfall (no empty half beside it) */
   main#view.view.stack > .visual > .rdsbar { grid-row: 3; grid-column: 1 / -1; }
   main#view.view.stack > .controls { grid-column: 2; grid-row: 1 / 3; align-self: start; max-height: 46vh; }
+  /* FORK: Capture's recordings list grew this column, which grew the rows above the waterfall and shrank it with every
+   * recording. The column now takes the height of the dial rows beside it and scrolls inside that. */
+  main#view.view.stack.capture > .controls { contain: size; align-self: stretch; max-height: none; min-height: 220px; }
 }
 
 /* The RDS strip arrives with its data: it fades and slides in under the dial the moment a name or RadioText is read. */
@@ -2009,6 +2012,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .mt-card.wl .mt-k b { font-size: 12px; letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wl-wps { font-size: 9px; font-weight: 700; letter-spacing: .5px; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wl-chs .chip { min-width: 34px; justify-content: center; }
+.wl-sort { flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.wl-sort[hidden] { display: none; }
+.wl-sort .chip { font-size: 9px; padding: 3px 7px; }
+.wl-sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
 .wl-chs .chip.here { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
 .wl-rows { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; font-size: 9px; }
 .wl-rows > div { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr) 80px; gap: 6px; color: var(--muted); cursor: pointer; }
@@ -3710,3 +3717,55 @@ main#view.view:is(.hamplus, .cb, .gmrs).hpwide { display: grid; grid-template-co
 .pl-tags span.band { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 .pl-tags span.warn { background: color-mix(in srgb, var(--accent2) 18%, transparent); color: var(--accent2); }
 .pl-none { color: var(--muted); font-size: 12px; padding: 18px 4px; text-align: center; }
+
+/* ---- FORK: the grouped Home (src/ui/launcher-view.ts) ------------------------------------------------------------
+ * Sixty-odd apps under four headings made one endless row. Home now has a search box, the apps used lately, then
+ * every app in a plain-language group that folds shut; EDIT hides the ones never used. Compact tiles, glyph and name,
+ * a one-line blurb on wide screens. Every rule here is the fork's: upstream's .launch-grid rules no longer match. */
+.fl { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.fl-top { position: sticky; top: -12px; z-index: 2; display: flex; gap: 8px; align-items: center; padding: 14px 0 6px; margin-top: -8px; background: var(--paper); box-shadow: 0 6px 10px -6px var(--paper); }
+.fl-q { flex: 1; min-width: 0; height: 38px; padding: 0 14px; border-radius: 19px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; outline: none; }
+.fl-q:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.fl-q::placeholder { color: var(--muted); }
+.fl-edit { flex: none; height: 38px; padding: 0 14px; }
+.fl-body { display: flex; flex-direction: column; gap: 4px; }
+.fl-note, .fl-none { color: var(--muted); font-size: 12px; line-height: 1.45; padding: 6px 2px; }
+.fl-none { text-align: center; padding: 22px 8px; }
+.fl-g { min-width: 0; }
+.fl-h { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 2px 6px; background: none; border: 0; color: var(--ink); font: inherit; cursor: pointer; text-align: left; }
+.fl-h:disabled { cursor: default; }
+.fl-h b { font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: color-mix(in srgb, var(--ink) 82%, var(--muted)); }
+.fl-h span { font-size: 10px; color: var(--muted); padding: 1px 7px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); }
+.fl-h i { margin-left: auto; font-style: normal; color: var(--muted); transition: transform .15s ease; }
+.fl-g.shut .fl-h i { transform: rotate(-90deg); }
+.fl-g.shut .fl-h b { color: var(--muted); }
+.fl-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
+.ftile.tile { aspect-ratio: auto; min-height: 64px; padding: 10px 12px; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 10px; row-gap: 1px; align-items: center; }
+.ftile .badge { grid-row: 1 / 3; width: 38px; height: 38px; }
+.ftile .badge svg { width: 24px; height: 24px; }
+.ftile .tile-title { margin: 0; font-size: 13px; align-self: end; }
+.ftile .tile-blurb { margin: 0; height: auto; font-size: 9.5px; line-height: 1.3; white-space: nowrap; text-overflow: ellipsis; align-self: start; }
+.ftile:hover { filter: brightness(1.12); }
+.ftile.fl-hid { opacity: .45; }
+.ftile .fl-eye { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--panel); color: var(--ink); }
+.fl-editing .ftile:not(.fl-hid) .fl-eye { color: var(--accent); }
+.ftile.limited::after { top: 4px; right: 6px; }
+/* Home scrolls as one page: the waterfall, volume and bands first, then the whole menu, its search row pinned at the top
+ * (a menu in a little box of its own under them left a third of a phone for sixty apps). */
+main#view.view.launcher { display: block; overflow-x: hidden; overflow-y: auto; }
+main#view.view.launcher .visual.launch-visual { display: flex; flex-direction: column; overflow: visible; }
+main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible; max-height: none; min-height: 0; padding: 0 2px 16px; }
+.fl-side > .sh { display: none; }
+@media (max-width: 719.98px) {
+  /* a phone: the waterfall a strip, three tiles to a row, glyph over name */
+  main#view.view.launcher .visual.launch-visual > .launch-scope { flex: none; height: 150px; }
+  .fl-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .ftile.tile { grid-template-columns: 1fr; grid-template-rows: auto auto; justify-items: center; text-align: center; min-height: 0; padding: 9px 4px 7px; row-gap: 5px; }
+  .ftile .badge { grid-row: auto; width: 34px; height: 34px; }
+  .ftile .badge svg { width: 22px; height: 22px; }
+  .ftile .tile-title { font-size: 11.5px; max-width: 100%; }
+  .ftile .tile-blurb { display: none; }
+}
+@media (min-width: 720px) {
+  main#view.view.launcher .visual.launch-visual > .launch-scope { flex: none; height: 34vh; min-height: 180px; }
+}

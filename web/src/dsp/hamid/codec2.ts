@@ -285,12 +285,18 @@ export class Codec2Decoder {
   private synthFrame(m: C2Model, lsp: Float64Array, E: number, out: Int16Array, at: number): void {
     const { awRe, awIm } = aksToM2(lspToLpc(lsp), m, E);
     if (m.wo < PI * 150 / 4000) m.A[1] *= 0.032;
-    // sample_phase + phase_synth_zero_order: H = conj(A) at each harmonic, excitation m·φ1 (voiced) or random
-    const r = R_BIN;
+    // sample_phase: H = conj(A) at each harmonic
+    const r = R_BIN, hRe = new Float64Array(m.L + 1), hIm = new Float64Array(m.L + 1);   // FORK: H handed to synthH (700C has its own)
+    for (let k = 1; k <= m.L; k++) { const b = Math.trunc(f32(f32(k * m.wo) / r) + 0.5); hRe[k] = awRe[b]; hIm[k] = -awIm[b]; }   // FORK
+    this.synthH(m, hRe, hIm, 1, out, at);   // FORK
+  }
+  /** FORK: phase_synth_zero_order (H per harmonic), postfilter, synthesise, the gain, ear_protection (synthesise_one_frame). */
+  synthH(m: C2Model, hRe: ArrayLike<number>, hIm: ArrayLike<number>, gain: number, out: Int16Array, at: number): void {
+    // phase_synth_zero_order: excitation m·φ1 (voiced) or random, through H
     this.exPhase = f32(this.exPhase + f32(m.wo * C2_N));
     this.exPhase = f32(this.exPhase - TWO_PI * Math.floor(f32(this.exPhase / TWO_PI + 0.5)));
     for (let k = 1; k <= m.L; k++) {
-      const b = Math.trunc(f32(f32(k * m.wo) / r) + 0.5), hr = awRe[b], hi = -awIm[b];
+      const hr = hRe[k], hi = hIm[k];   // FORK
       let er: number, ei: number;
       if (m.voiced) { const x = f32(this.exPhase * k); er = Math.cos(x); ei = Math.sin(x); }
       else { const phi = TWO_PI * this.rand() / RAND_MAX; er = Math.cos(phi); ei = Math.sin(phi); }
@@ -316,6 +322,7 @@ export class Codec2Decoder {
     fft512(re, im, true);
     for (let i = 0; i < n - 1; i++) sn[i] += re[C2_NDFT - n + 1 + i] * PN[i];
     for (let i = n - 1, j = 0; i < 2 * n; i++, j++) sn[i] = re[j] * PN[i];
+    if (gain !== 1) for (let i = 0; i < n; i++) sn[i] *= gain;   // FORK: synthesise_one_frame's gain (1.5 for 700C)
     // ear_protection, then C's float to short
     let max = 0; for (let i = 0; i < n; i++) if (sn[i] > max) max = sn[i];
     const over = max / 30000;

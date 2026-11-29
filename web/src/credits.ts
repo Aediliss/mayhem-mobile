@@ -50,6 +50,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "OpenStreetMap contributors — map tiles · Leaflet (Vladimir Agafonkin) · osmdroid"],
   [false, "Codec 2 voice for M17 · Codec 2 by David Rowe · LGPL-2.1 · github.com/drowe67/codec2"],
   [false, "FreeDV 1600 (FDMDV modem, Codec 2 1300, varicode) · codec2 by David Rowe · LGPL-2.1 · github.com/drowe67/codec2"],   // FORK
+  [false, "FreeDV 700D / 700E (OFDM modem, HRA LDPC, Codec 2 700C newamp1) · codec2 by David Rowe · LGPL-2.1 · github.com/drowe67/codec2"],   // FORK
   [false, "ARDOP frame layout, CRC, Packed6 · ardopcf by Rick Muething, John Wiseman, Peter LaRue · MIT · Reed-Solomon after Simon Rockliff"],   // FORK
   [false, "Digital SSTV (HamDRM) based on QSSTV by Johan Maes ON4QZ · its transmitter from Dream (Volker Fischer, Alexander Kurpiers) with HamDRM by M. Bos PA0MBO · GPL-2.0+"],   // FORK
   [false, "Bluetooth Classic sync words (libbtbb's generator) · libbtbb by Dominic Spill, Michael Ossmann, Will Code · GPL-2.0-or-later"],   // FORK
@@ -59,6 +60,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "5G NR polar reliability sequence (3GPP TS 38.212 Table 5.3.1.2-1) as Sionna's polar_5G.csv · Sionna by NVIDIA · Apache-2.0"],   // FORK
   [false, "5G NR LDPC base graph 2 (3GPP TS 38.212 Table 5.3.2-3) as Sionna's 5G_bg2.csv · Sionna by NVIDIA · Apache-2.0"],   // FORK
   [false, "GOES HRIT layers after NOAA's LRIT Mission Specific Data and goestools by Pieter Noordhuis · BSD-2-Clause · Rice after CCSDS 121.0"],   // FORK
+  [false, "Meteor HRPT frame and MSU-MR layout as SatDump reads them · SatDump by Aang23 and contributors · GPL-3.0"],   // FORK
   [false, "JS8Call by Jordan Sherer, KN4CRD · the JS8 dictionary, command and group tables · GPL-3.0"],
   [false, "mbelib (mbelib Author) · the AMBE+2, IMBE and D-STAR AMBE vocoders · ISC"],
   [false, "DSD (DSD Author) · the bit order of D-STAR voice frames · ISC"],
