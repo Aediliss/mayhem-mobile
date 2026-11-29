@@ -57,7 +57,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | Done | ★ | Item | Reference | License |
 |---|---|---|---|---|
 | [x] | ★ | Remote ID: BLE legacy (UUID 0xFFFA, message pack) · map with drone + operator | ASTM F3411, ASD-STAN prEN 4709-002; opendroneid-core-c | opendroneid-core-c Apache-2.0 ✔ |
-| [ ] | | Remote ID over Bluetooth 5 long range (AUX packets on data channels, LE Coded PHY) | ASTM F3411 | needs the LE Coded row and AUX following |
+| [x] | | Remote ID over Bluetooth 5 long range: BLE app → LONG RANGE (HackRF, 20 MS/s: channel 37 + AUX packets on data channels 0–6, 1M and Coded) (see the BLE long range note) | ASTM F3411; Bluetooth Core 5.x | written from the specifications |
+| [ ] | | BLE long range: AUX packets on 2M, on data channels outside the span, AUX chains (AuxPtr in an AUX packet) | Bluetooth Core 5.x | — |
 | [ ] | | Remote ID over Wi-Fi beacon / NAN (2.4 GHz ch 6, 5.8 GHz) | ASTM F3411; IEEE 802.11 | needs an 802.11 receiver (Phase 9 Wi-Fi row) |
 | [x] | ★ | DJI DroneID (OcuSync 2.4 GHz OFDM): detect, demod, serial + drone/pilot/home GPS | proto17/dji_droneid; 3GPP TS 36.211 / 36.212 | dji_droneid MIT ✔ (file LICENSE) · turbofec GPL-3.0-or-later ✔ (one table row checked) · DroneSecurity not used |
 | [ ] | | DJI DroneID at 5.8 GHz, and the newer encrypted DroneID (detect only) | channel survey | needs recordings |
@@ -1104,6 +1105,21 @@ for "or later" first.
   EN73) at 1620 Hz / 2.8 s as WSJT-X shows. Not done: WSJT-X's a-priori and list decoding, averaging, the fast-fading
   metric (its 30A ionoscatter and 60B troposcatter samples do not decode here), T/R 300 s (too heavy in a browser).
   Hardware: 6 m Q65-30A around 50.275 MHz USB, or 2 m / 70 cm EME nets on 60A/B with a big antenna; compare with WSJT-X.
+- **BLE long range / Remote ID over Bluetooth 5** (`dsp/blewide.ts`; FORK edits in btle's worker wiring and the BLE screen:
+  LONG RANGE chip). The HackRF takes 2399–2419 MHz at 20 MS/s; channel 37 is cut out all the time (mix + a 10-sample CIC
+  of order 2, its nulls on the neighbouring channel centres, every tenth sample: 2 MS/s) into the existing 1M + Coded
+  decoders; an ADV_EXT_IND whose AuxPtr names a data channel in the span (0–6) and 1M or Coded becomes a job over the
+  time it names (the block it ended in, the longest primary and auxiliary packets), cut out of the last 0.45 s of raw
+  samples and decoded with that channel's whitening. The AUX_ADV_IND goes to the page as any BLE packet, so its 0xFFFA
+  service data makes the drone card. 0.44 s of CPU per second of signal (Node). Fixed on the way: the LE Coded receiver
+  armed its access address window once, a few symbols into the preamble, which out of noise or silence closed before the
+  address ended (its test had sent alternating symbols before the preamble, which kept re-arming it): the window now
+  follows the last symbol that passed. Verified: `test/blewide.test.ts` — a Coded S8 ADV_EXT_IND on 37 pointing 3 ms
+  ahead to channel 3, whose AUX_ADV_IND carries a Remote ID pack (basic ID, operator ID), in one 20 MS/s capture with
+  noise: followed, the pack read; a pointer to channel 20 is counted, not followed; `test/blecoded.test.ts` adds packets
+  out of noise and silence. Chromium: the chip toggles, a channel chip leaves it. Not done (row above): 2M, channels
+  outside the span (about four in five), AUX chains. Hardware: a Bluetooth 5 Remote ID module (Dronetag, BlueMark,
+  DroneBeacon) or a phone app advertising extended on Coded, HackRF, LONG RANGE: its drone card fills in.
 - **FreeDV 1600** (`dsp/freedv/`: `fdmdv.ts` is codec2's fdmdv.c — 16 DQPSK carriers 75 Hz apart at 50 baud plus the
   BPSK pilot, centred on 1500 Hz at 8 kHz, pilot-FFT coarse frequency, fine tracking, timing, freq_state sync;
   `freedv1600.ts` is freedv_1600.c — two modem frames per 40 ms codec frame, the (23,12) Golay over the first 12

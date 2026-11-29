@@ -13,6 +13,7 @@ import { SKINS, applySkin, currentSkin, loadSkin } from './theme.js';
 import { glyph } from './glyphs.js';
 import { Scope, WF_ICON, centredLabels, rangeLabels, rowToSpec, setWaterfallLut } from './scope.js';
 import { btleChannelFreq } from './dsp/btle.js';
+import { WIDE_CENTRE, WIDE_RATE } from './dsp/blewide.js';   // FORK: BLE long range
 import { BleTracker, KIND_LABEL, parseAdv, type BleDevice } from './ble.js';
 import { AcarsPlanes, labelMeaning, normReg, parseAcarsLine, type AcarsMsg } from './acars-planes.js';
 import { HFDL_BANDS, HFDL_FREQS, type HfdlPdu } from './dsp/hfdl/pdu.js';   // FORK: HFDL
@@ -1208,7 +1209,7 @@ function open(app: AppId | null): void {
     case 'ert': configure('NONE', 911_600_000, radioCan(METERS_WIDE) ? METERS_WIDE : radioCan(METERS_RATE) ? METERS_RATE : 2e6, 32, 40, true, 'ert'); break;
     case 'lora': loraOpen(); break;
     case 'sondes': sondesOpen(); break;
-    case 'btle': configure('NONE', btleChannelFreq(state.btleCh), 2e6, 32, 40, true, 'btle'); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); break;
+    case 'btle': if (bleWide) { configure('NONE', WIDE_CENTRE, WIDE_RATE, 32, 40, true, 'blewide'); break; } /* FORK: BLE long range */ configure('NONE', btleChannelFreq(state.btleCh), 2e6, 32, 40, true, 'btle'); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); break;
     case 'droneid': configure('NONE', droneUi.freq, 15.36e6, 32, 40, true, 'droneid'); break;   // FORK: DJI DroneID at 15.36 MS/s
     case 'navaid': navOpen(); break;   // FORK: Navaids
     case 'adsl': configure('NONE', ADSL_CENTRE_HZ, ADSL_RATE, 32, 32, true, 'adsl'); break;   // FORK: ADS-L, both M-band channels at once
@@ -4353,7 +4354,7 @@ function renderPacket(view: HTMLElement, app: AppId): void {
     <section class="controls">${controls}${logHtml(app, why ? 'out of range for this radio' : 'listening…')}</section>`;
   scope = attach(app === 'btle' ? new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }) : tunableScope('scope', 80, 70));
   qa<HTMLButtonElement>('[data-pager]', view).forEach(b => { b.classList.toggle('on', b.dataset.pager === state.pager); b.onclick = () => { state.pager = b.dataset.pager as typeof state.pager; worker?.postMessage({ type: 'pager', which: state.pager }); qa('[data-pager]').forEach(x => x.classList.toggle('on', x === b)); }; });
-  qa<HTMLButtonElement>('[data-btle]', view).forEach(b => b.onclick = () => { setBtleAuto(false); state.btleCh = Number(b.dataset.btle); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); tune(btleChannelFreq(state.btleCh)); refreshBtle(); });   // FORK: a channel picked stops AUTO
+  qa<HTMLButtonElement>('[data-btle]', view).forEach(b => b.onclick = () => { if (bleWide) setBleWide(false); /* FORK */ setBtleAuto(false); state.btleCh = Number(b.dataset.btle); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); tune(btleChannelFreq(state.btleCh)); refreshBtle(); });   // FORK: a channel picked stops AUTO
   qa<HTMLButtonElement>('[data-btleauto]', view).forEach(b => b.onclick = () => setBtleAuto(!btleAuto));   // FORK: AUTO
   refreshList(app); refreshAis(); refreshBtle();
 }
@@ -5333,7 +5334,7 @@ function renderBle(view: HTMLElement): void {
   view.innerHTML = `
     <section class="${visCls('btle')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="controls">${why ? `<div class="note warn">${esc(radio!.label)} cannot receive this: ${esc(why)}. Nothing will decode here. A HackRF covers 1 MHz to 6 GHz.</div>` : ''}
-      <div class="row">${[37, 38, 39].map(ch => `<button class="chip" data-btle="${ch}">CH ${ch} · ${btleChannelFreq(ch) / 1e6}</button>`).join('')}<button class="chip" data-btleauto title="step through 37, 38 and 39">AUTO</button>${'' /* FORK: AUTO channel rotation */}</div>
+      <div class="row">${[37, 38, 39].map(ch => `<button class="chip" data-btle="${ch}">CH ${ch} · ${btleChannelFreq(ch) / 1e6}</button>`).join('')}<button class="chip" data-btleauto title="step through 37, 38 and 39">AUTO</button>${'' /* FORK: AUTO channel rotation */}<button class="chip" data-blewide title="HackRF at 20 MS/s: channel 37 and the Bluetooth 5 auxiliary packets it points to on data channels 0–6 (long range Remote ID)">LONG RANGE</button>${'' /* FORK: BLE long range */}</div>
       <div id="ble-alert" class="ble-warn big" hidden></div>
       <div id="ble-map" class="panel map" hidden></div><!-- FORK: drones (Remote ID) and their operators -->
       <div class="ctlrow">${segHtml(['cards', 'log'].map(v => `<button data-bleview="${v}">${v.toUpperCase()}</button>`))}${pauseClearHtml('btle')}</div>
@@ -5343,8 +5344,9 @@ function renderBle(view: HTMLElement): void {
     </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
   geo = new GeoMap($('ble-map'), { home: state.home, start: mapStart(state.home), fitPins: true, onPick: id => { bleUi.sel = id.replace(/^op:/, ''); refreshBle(true); }, log });   // FORK: drone map
-  qa<HTMLButtonElement>('[data-btle]', view).forEach(b => b.onclick = () => { setBtleAuto(false); state.btleCh = Number(b.dataset.btle); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); tune(btleChannelFreq(state.btleCh)); refreshBtle(); });   // FORK: a channel picked stops AUTO
-  qa<HTMLButtonElement>('[data-btleauto]', view).forEach(b => b.onclick = () => setBtleAuto(!btleAuto));   // FORK: AUTO
+  qa<HTMLButtonElement>('[data-btle]', view).forEach(b => b.onclick = () => { if (bleWide) setBleWide(false); /* FORK */ setBtleAuto(false); state.btleCh = Number(b.dataset.btle); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); tune(btleChannelFreq(state.btleCh)); refreshBtle(); });   // FORK: a channel picked stops AUTO
+  qa<HTMLButtonElement>('[data-btleauto]', view).forEach(b => b.onclick = () => { if (bleWide) setBleWide(false); setBtleAuto(!btleAuto); });   // FORK: AUTO (leaves LONG RANGE)
+  qa<HTMLButtonElement>('[data-blewide]', view).forEach(b => b.onclick = () => setBleWide(!bleWide));   // FORK: BLE long range
   qa<HTMLButtonElement>('[data-bleview]', view).forEach(b => b.onclick = () => { bleUi.view = b.dataset.bleview as typeof bleUi.view; refreshBle(true); });
   $('ble-cards').onclick = (e) => { const c = (e.target as HTMLElement).closest<HTMLElement>('[data-ble]'); if (c) { bleUi.sel = bleUi.sel === c.dataset.ble ? '' : c.dataset.ble!; refreshBle(true); } };
   $('ble-detail').onclick = (e) => { if ((e.target as HTMLElement).closest('[data-bdo="close"]')) { bleUi.sel = ''; refreshBle(true); } };
@@ -11981,10 +11983,19 @@ function renderSpotCard(s: HamSpot | undefined): void {
   set('FIRST HEARD', `${ageText(now - s.firstMs)} · ${new Date(s.firstMs).toLocaleTimeString()}`);
   set('DECODES', String(s.heard));
 }
-function refreshBtle(): void { qa('[data-btle]').forEach(b => b.classList.toggle('on', Number(b.dataset.btle) === state.btleCh)); qa('[data-btleauto]').forEach(b => b.classList.toggle('on', btleAuto)); }   // FORK: + AUTO
+function refreshBtle(): void { qa('[data-btle]').forEach(b => b.classList.toggle('on', !bleWide && Number(b.dataset.btle) === state.btleCh)); qa('[data-btleauto]').forEach(b => b.classList.toggle('on', btleAuto)); qa('[data-blewide]').forEach(b => b.classList.toggle('on', bleWide)); }   // FORK: + AUTO, + LONG RANGE
 // FORK: AUTO steps the BLE receiver through the three advertising channels, 1.5 s each (an advertiser sends on all three
 // in turn, so every one is heard on one of them); it stops when a channel is picked or the app is left
 let btleAuto = false, btleAutoTimer = 0;
+/** FORK: BLE long range: a 20 MS/s span (HackRF only) instead of one advertising channel. */
+let bleWide = false;
+function setBleWide(on: boolean): void {
+  if (on && radio && radio.kind !== 'hackrf') { log(`LONG RANGE needs a HackRF: ${radio.label} cannot take 20 MS/s`); return; }
+  bleWide = on; if (on) setBtleAuto(false);
+  if (on) configure('NONE', WIDE_CENTRE, WIDE_RATE, 32, 40, true, 'blewide');
+  else { configure('NONE', btleChannelFreq(state.btleCh), 2e6, 32, 40, true, 'btle'); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); }
+  refreshBtle();
+}
 function setBtleAuto(on: boolean): void {
   btleAuto = on; if (btleAutoTimer) { clearInterval(btleAutoTimer); btleAutoTimer = 0; }
   if (on) btleAutoTimer = window.setInterval(() => {

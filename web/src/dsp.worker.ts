@@ -29,6 +29,7 @@ import { AdsbDecoder } from './dsp/adsb.js';
 import { AisDecoder } from './dsp/ais.js';
 import { AprsDecoder } from './dsp/aprs.js';
 import { BtleDecoder } from './dsp/btle.js';
+import { BleWide } from './dsp/blewide.js';   // FORK: BLE long range
 import { ErtDecoder } from './dsp/ert.js';
 import { MeshDecoder, MetersProcessor } from './dsp/mesh.js';
 import { LoraHub } from './dsp/lora/hub.js';
@@ -171,6 +172,7 @@ function loraPoolFor(r: number): WorkerPool | null {
   return loraPool.failed ? null : loraPool;
 }
 const btle = new BtleDecoder(emit);
+const bleWide = new BleWide(emit);   // FORK: BLE long range (channel 37 + the AUX packets it points to)
 const droneid = new DroneIdProcessor(emit);   // FORK: DJI DroneID (dsp/droneid.ts)
 const fpv = new FpvProcessor(emit);   // FORK: analog FPV video (dsp/fpv.ts)
 const hfdl = new HfdlDecoder(emit);   // FORK: HFDL (dsp/hfdl/)
@@ -705,6 +707,7 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'ert': mesh.centerHz = centreHz; mesh.flush(); return meters;
     case 'lora': lora.setCenter(centreHz); lora.flush(); return lora;
     case 'btle': return btle;
+    case 'blewide': return bleWide;   // FORK
     case 'droneid': return droneid;   // FORK: DJI DroneID
     case 'fpv': return fpv;   // FORK: analog FPV video
     case 'tpms': return tpms;

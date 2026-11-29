@@ -28,3 +28,12 @@ test('noise gives nothing', () => {
   const q = new Int8Array(2 * 2_000_000); let s = 1; for (let i = 0; i < q.length; i++) { s = (s * 1664525 + 1013904223) >>> 0; q[i] = (s >> 24) / 3; }
   rx.push(q); assert.equal(n, 0);
 });
+// FORK: out of noise or silence (no carrier before the preamble): the access address window follows the preamble's end
+for (const [pre, nz] of [[0, 20], [2000, 20], [3000, 0]] as const) test(`ADV_EXT_IND out of ${nz ? 'noise' : 'silence'} (${pre} samples before)`, () => {
+  const sig = nrfIq(codedSymbols(PDU, 8), 1e6, 250_000, 2e6, 30_000, 60), iq = new Float32Array(sig.length + 16000); iq.set(sig, 2 * pre);
+  let s = 3; for (let i = 0; i < iq.length; i++) { s = (s * 1664525 + 1013904223) >>> 0; iq[i] += (s / 2 ** 32 - 0.5) * nz; }
+  const rx = new BleCodedRx(); rx.reset(2e6); const got: number[][] = []; rx.onPdu = p => got.push(p);
+  const q = Int8Array.from(iq, v => Math.max(-127, Math.min(127, Math.round(v))));
+  for (let i = 0; i < q.length; i += 8192) rx.push(q.subarray(i, i + 8192));
+  assert.deepEqual(got, [PDU]);
+});
