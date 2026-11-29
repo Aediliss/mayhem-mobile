@@ -206,7 +206,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | Wireless · BT Classic LAP: new BT Classic app, the LAP of each piconet heard on one channel (see the BT Classic note) | Bluetooth Core Vol 2 Part B 6.3.3; libbtbb sync word generator | libbtbb GPL-2.0-or-later ✔ (file headers) |
 | [x] | Wireless · Reticulum / RNode: in the LoRa app, verified announces (aspect, LXMF name) and packets to announced destinations (see the Reticulum note) | Reticulum manual (packet format, announces) | written from the manual (Reticulum is MIT) |
 | [x] | Wireless · DECT RFPI only: new DECT app, base stations by their RFPI (Europe 0–9, US DECT 6.0 23–27), the B-field never read (see the DECT note) | ETSI EN 300 175-2 / -3; gr-dect2 for the R-CRC detail | gr-dect2 GPL-3.0 ✔ (file headers) |
-| [ ] | Wireless: 5G NR SSB/MIB/SIB1, GSM BCCH, Wi-Fi HaLow | 3GPP; gr-ieee802-11; gr-ieee802-15-4; libbtbb; srsRAN | gr-ieee802-11 GPL-3.0 ✔ · gr-ieee802-15-4 GPL-3.0 ✔ · libbtbb GPL-2.0-or-later ✔ · srsRAN_4G AGPL-3.0 ✔ |
+| [x] | Wireless · GSM BCCH: new GSM Cells app, 2G base stations by BSIC, network, LAC and cell ID from the FCCH, SCH and System Information (see the GSM BCCH note) | 3GPP TS 45.002 / 45.003 / 44.018; gr-gsm, libosmocore for bit orders and the SCH field layout | gr-gsm GPL-3.0-or-later ✔ · libosmocore gsm0503_coding.c GPL-2.0+ ✔ (file headers; layouts only, no code) |
+| [ ] | Wireless: 5G NR SSB/MIB/SIB1, Wi-Fi HaLow | 3GPP; srsRAN | srsRAN_4G AGPL-3.0 ✔ |
 
 ## Notes on upstream code already in the tree
 
@@ -1121,6 +1122,21 @@ for "or later" first.
   and 50 kHz; an inverted one; a bad R-CRC and noise give nothing. Chromium: the app opens, region and channel chips
   work. Hardware: HackRF near a DECT cordless phone base (Europe 1880–1900 MHz, US 1920–1930 MHz): its RFPI shows within
   a second on the base's carrier.
+- **GSM BCCH** (`dsp/gsm/coding.ts`, `si.ts`, `rx.ts`, a main.ts FORK block, registry lines). The radio at 2.1667 MS/s,
+  its centre 400 kHz below the carrier (off the DC spike); the worker mixes, filters (31 taps, 150 kHz) and halves to 4
+  samples a symbol. FCCH: x·x*(n−1) and x·x*(n−4) summed over 480 samples (a tone keeps the one-symbol sum coherent, GMSK
+  data does not), offsets to ±43 kHz. SCH one frame later: the 64-bit training finds the timing, a 5-tap channel
+  estimate and a 16-state MLSE give the bits, K=5 Viterbi + CRC-10 give BSIC and FN (gr-gsm's field layout). Then
+  every TS0 burst's place is known: SCH frames keep the timing and offset; BCCH frames 2–5 (the cell's TSC from the BCC),
+  deinterleaved, Viterbi, Fire code → 23 bytes → SI1/2/3/4 (MCC-MNC, operator, LAC, cell ID, CCCH, reselection). Identity
+  and broadcast data only: no CCCH paging, SDCCH or traffic is read. The app: GSM 850 / 900 (with E-GSM) / 1800 / 1900,
+  ARFCN entry, SCAN (0.9 s a carrier, up to 8 s while it locks and the cell ID is not read yet), cell cards with every
+  SI's fields. Verified: `test/gsm.test.ts` — SCH and xCCH codes round trip with errors corrected; a C0 carrier (FCCH,
+  SCH, BCCH alternating SI3 / SI4, random bursts on TS1–7) GMSK BT 0.3 through 12 dB and 12 kHz, and through 5 dB and
+  −30 kHz, gives BSIC, LAC, cell ID and the offset; the processor at 2.1667 MS/s int8 with the 400 kHz offset; GMSK
+  data without an FCCH and noise give nothing. Hardware: an RTL-SDR or HackRF on GSM 900 (Europe, 925–960 MHz) or
+  GSM 850 / PCS 1900 where 2G still runs; SCAN; compare cells with a phone's field-test screen or gr-gsm's
+  grgsm_livemon + Wireshark.
 - **Reticulum / RNode** (`dsp/lora/reticulum.ts`; FORK lines in upstream's `dsp/lora/hub.ts`: tried after Meshtastic,
   MeshCore and LoRaWAN find nothing). The RNode header byte, then the Reticulum header (flags, hops, one or two
   hashes, context). Only what checks is Reticulum: an announce whose destination hash is SHA-256(name hash +

@@ -55,6 +55,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "Bluetooth Classic sync words (libbtbb's generator) · libbtbb by Dominic Spill, Michael Ossmann, Will Code · GPL-2.0-or-later"],   // FORK
   [false, "Reticulum packet and announce format from the Reticulum manual (Mark Qvist; Reticulum is MIT)"],   // FORK
   [false, "DECT R-CRC as gr-dect2 computes it · gr-dect2 by Pavel Yazev · GPL-3.0"],   // FORK
+  [false, "GSM SCH field layout and xCCH bit orders as gr-gsm (Piotr Krysik, GPL-3.0-or-later) and libosmocore (Osmocom, GPL-2.0-or-later) use them"],   // FORK
   [false, "JS8Call by Jordan Sherer, KN4CRD · the JS8 dictionary, command and group tables · GPL-3.0"],
   [false, "mbelib (mbelib Author) · the AMBE+2, IMBE and D-STAR AMBE vocoders · ISC"],
   [false, "DSD (DSD Author) · the bit order of D-STAR voice frames · ISC"],
