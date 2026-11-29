@@ -2258,6 +2258,7 @@ function render(app: AppId | null): void {
   // Audio, Looking Glass and Capture have short controls: on a wide screen they sit beside the card, over a
   // full-width waterfall (the .stack layout)
   view.className = 'view ' + (app ?? 'launcher') + (app === 'audio' || app === 'lookingglass' || app === 'capture' ? ' stack' : '');
+  if (app && FORK_WF_APPS.has(app)) view.classList.add('wfapp');   // FORK: the waterfall layout (styles.css .view.wfapp) for the fork's apps
   view.dataset.tab = app === 'ham' ? state.ham.tab : '';   // phones size the waterfall by what the tab is for
   switch (app) {
     case null: renderLauncher(view); break;
@@ -5365,7 +5366,7 @@ function gsmTune(): void {
 }
 function renderGsm(view: HTMLElement): void {
   const u = gsmUi, bands: [GsmBand, string][] = [['GSM850', '850 · 869–894'], ['GSM900', '900 · 925–960'], ['DCS1800', '1800 · 1805–1880'], ['PCS1900', '1900 · 1930–1990']];
-  view.innerHTML = `<div class="split">
+  view.innerHTML = `
     <section class="${visCls('gsm')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="panel controls">
       <div class="row">${segHtml(bands.map(([b, t]) => `<button data-gsmb="${b}" class="${b === u.band ? 'on' : ''}">${t}</button>`))}</div>
@@ -5374,7 +5375,7 @@ function renderGsm(view: HTMLElement): void {
       <div id="gsm-cards" class="panel list"></div>
       <div id="gsm-log">${logHtml('gsm', 'listening…')}</div>
       <div class="note about">GSM (2G) base stations by what they broadcast to every phone: the frequency correction and synchronisation bursts (the BSIC, the frame number) and the BCCH's System Information (the network's MCC-MNC, the location area, the cell identity, neighbour lists). Written from 3GPP TS 45.002 / 45.003 / 44.018; no call, SMS or paging content is read and nothing is sent. SCAN steps through the band's ARFCNs and stays on a carrier while it locks. GSM 850 / 900 work on an RTL-SDR or a HackRF; 1800 / 1900 need a HackRF (an RTL-SDR stops near 1.77 GHz). Many countries have switched 2G off.</div>
-    </section></div>`;
+    </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
   qa<HTMLButtonElement>('[data-gsmb]', view).forEach(b => b.onclick = () => { u.band = b.dataset.gsmb as GsmBand; u.arfcn = gsmList(u.band)[0]; gsmTune(); render('gsm'); });
   const go = () => { const n = Number(($('gsm-arfcn') as HTMLInputElement).value); if (gsmList(u.band).includes(n)) { u.arfcn = n; u.scan = false; gsmTune(); render('gsm'); } else { const st = q("#gsm-stats"); if (st) st.textContent = `ARFCN ${n} is not in ${u.band}`; } };
@@ -5431,7 +5432,7 @@ function nrStep(m: { gscn: number; found: number }): void {
 }
 function renderNr(view: HTMLElement): void {
   const u = nrUi;
-  view.innerHTML = `<div class="split">
+  view.innerHTML = `
     <section class="${visCls('nr')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="panel controls">
       <div class="row" style="flex-wrap:wrap">${NR_BANDS.map(b => `<button class="chip${b.id === u.band ? ' on' : ''}" data-nrb="${b.id}">${b.id} · ${b.scs} kHz</button>`).join('')}</div>
@@ -5440,7 +5441,7 @@ function renderNr(view: HTMLElement): void {
       <div id="nr-cards" class="panel list"></div>
       <div id="nr-log">${logHtml('nr', 'listening…')}</div>
       <div class="note about">5G NR cells by their SS/PBCH block, the part every phone reads first: the PSS and SSS give the physical cell ID (PCI), the PBCH's DM-RS the beam (SSB index), the PBCH (polar coded) the MIB: the frame number, the common subcarrier spacing, k_SSB, the CORESET#0 and search space #0 indices (where SIB1 is), whether the cell is barred. READ SIB1 retunes to the cell's CORESET#0 at 19.2 MS/s and decodes SIB1 (PDCCH with SI-RNTI, then its PDSCH: LDPC): the networks (MCC-MNC), the tracking area code and the NR cell identity. Written from 3GPP TS 38.211 / 38.212 / 38.213 / 38.214 / 38.331; nothing else is read (no paging, no user data) and nothing is sent. SCAN steps through the band's sync raster (GSCN), 21 ms a step. A HackRF is needed (the block is 3.6 or 7.2 MHz wide; n77–n79 up to 5 GHz are in its range).</div>
-    </section></div>`;
+    </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
   qa<HTMLButtonElement>('[data-nrb]', view).forEach(b => b.onclick = () => { u.band = b.dataset.nrb!; u.gscn = 0; nrTune(); render('nr'); });
   const go = () => { const g = Number(($('nr-gscn') as HTMLInputElement).value), list = bandGscns(nrBand()); const st = q('#nr-stats'); if (list.includes(g)) { u.gscn = g; u.scan = false; nrTune(); render('nr'); } else if (st) st.textContent = `GSCN ${g} is not in ${u.band} (${list[0]}–${list[list.length - 1]})`; };
@@ -5470,7 +5471,7 @@ const goesUi = { demod: null as null | { lock: boolean; freqHz: number; snrDb: n
   files: [] as GoesRow[], texts: [] as { name: string; text: string; at: number }[], imgs: new Map<string, { name: string; w: number; h: number; px: Uint8Array; segs: number; maxSeg: number; ancillary: string; at: number }>(), sel: '' };
 function goesTune(): void { configure('NONE', GOES_HRIT_HZ, GOES_RATE, 40, 40, true, 'goes', { goesBaud: 927_000 }); }
 function renderGoes(view: HTMLElement): void {
-  view.innerHTML = `<div class="split">
+  view.innerHTML = `
     <section class="${visCls('goes')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="panel controls">
       <div id="goes-stats" class="caption"></div>
@@ -5479,7 +5480,7 @@ function renderGoes(view: HTMLElement): void {
       <div id="goes-files" class="panel list"></div>
       <div id="goes-log">${logHtml('goes', 'listening…')}</div>
       <div class="note about">GOES-R series HRIT, receive only: BPSK at 927 kbaud on 1694.1 MHz, the K=7 code, Reed-Solomon, CCSDS packets, LRIT files. Images (ABI products, Rice-compressed, assembled from their segments), administrative messages and EMWIN weather text are shown as they arrive; every file is listed. Written from NOAA's LRIT mission data document and CCSDS 121.0 / 131.0, with goestools (BSD-2-Clause) as the guide. Needs a dish and a filtered LNA pointed at GOES-East or GOES-West; an RTL-SDR or a HackRF at 2.4 MS/s.</div>
-    </section></div>`;
+    </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
   refreshList('goes'); refreshGoes();
 }
@@ -5512,7 +5513,7 @@ function onGoes(m: Record<string, unknown>): void {
 const meteorUi = { rows: [] as Uint8Array[], stats: null as null | { carrier: boolean; freqHz: number; mode: string; cadus: number; lines: number }, view: '221' };
 function renderMeteor(view: HTMLElement): void {
   const u = meteorUi, views: [string, string][] = [['221', 'RGB 2-2-1'], ['123', 'RGB 1-2-3'], ['1', 'CH 1'], ['2', 'CH 2'], ['3', 'CH 3'], ['4', 'CH 4'], ['5', 'CH 5'], ['6', 'CH 6']];
-  view.innerHTML = `<div class="split">
+  view.innerHTML = `
     <section class="${visCls('meteor')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="panel controls">
       <div id="met-stats" class="caption"></div>
@@ -5520,7 +5521,7 @@ function renderMeteor(view: HTMLElement): void {
       <div class="panel" style="overflow:auto;max-height:70vh"><canvas id="met-img" width="${MSU_W}" height="1" style="width:100%;background:#000"></canvas></div>
       <div id="met-log">${logHtml('meteor', 'listening…')}</div>
       <div class="note about">Meteor-M N2-3 / N2-4 HRPT, receive only: 665.4 kbit/s phase modulation on 1700 MHz, 1024-byte frames, the MSU-MR imager's six channels (1572 pixels, 10 bits; 1–3 visible and near infrared, 4–6 infrared) a line at a time. Frame and pixel layout as SatDump (GPL-3.0) reads them; the demodulator is our own. Needs a small dish or a helix tracking the pass, an LNA and a HackRF at 3 MS/s.</div>
-    </section></div>`;
+    </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
   qa<HTMLButtonElement>('[data-metv]', view).forEach(b => b.onclick = () => { u.view = b.dataset.metv!; render('meteor'); });
   $('met-clear').onclick = () => { u.rows = []; worker?.postMessage({ type: 'clear' }); render('meteor'); };
@@ -6538,6 +6539,9 @@ const WF_PHONE: Partial<Record<AppId, boolean>> = { hamplus: false, cb: false, g
 const WF_SVG = WF_ICON;
 /** The apps whose waterfall can be put away. The button is the scope's own (Scope.setHide, top left corner), wired
  *  for these apps in wireCommon, so no screen draws one of its own. */
+/** FORK: the fork's apps that have a waterfall: styles.css gives `.view.wfapp` upstream's pinned-waterfall layout, so a
+ *  growing list scrolls in its own column instead of squeezing the waterfall. A new fork app with a waterfall goes here. */
+const FORK_WF_APPS = new Set<AppId>(['nrf', 'atvx', 'dab', 'drm', 'amhd', 'atsc3', 'btbr', 'dect', 'gsm', 'meteor', 'goes', 'nr', 'adsl', 'dsc', 'beacons', 'navtex', 'jam', 'gps', 'survey', 'fox']);
 const WF_HIDE = new Set<AppId>(['adsb', 'uat', 'btle', 'wlan', 'acars', 'vdl2', 'hfdl', 'ert', 'lora', 'sondes', 'trains', 'fleet', 'hd', 'cell', 'atsc']);   // FORK: + hfdl
 function wfShown(app: AppId): boolean {
   let v: string | null = null;
