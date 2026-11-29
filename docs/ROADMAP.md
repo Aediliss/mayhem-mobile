@@ -204,7 +204,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | Wireless · Wi-Fi b/g beacons: 802.11b DSSS 1 / 2 Mbit/s (long and short preamble) beside the 802.11a/g OFDM receiver in the Wi-Fi app (see the Wi-Fi note) | IEEE 802.11-2020 cl. 15–17 | written from the specification |
 | [x] | Wireless · Zigbee / Thread: new Zigbee / Thread app, IEEE 802.15.4 O-QPSK on channels 11–26 (see the Zigbee note) | IEEE 802.15.4-2020 cl. 7, 12 | written from the specification |
 | [x] | Wireless · BT Classic LAP: new BT Classic app, the LAP of each piconet heard on one channel (see the BT Classic note) | Bluetooth Core Vol 2 Part B 6.3.3; libbtbb sync word generator | libbtbb GPL-2.0-or-later ✔ (file headers) |
-| [ ] | Wireless: 5G NR SSB/MIB/SIB1, GSM BCCH, Wi-Fi HaLow, Reticulum/RNode, DECT RFPI only | 3GPP; gr-ieee802-11; gr-ieee802-15-4; libbtbb; srsRAN | gr-ieee802-11 GPL-3.0 ✔ · gr-ieee802-15-4 GPL-3.0 ✔ · libbtbb GPL-2.0-or-later ✔ · srsRAN_4G AGPL-3.0 ✔ |
+| [x] | Wireless · Reticulum / RNode: in the LoRa app, verified announces (aspect, LXMF name) and packets to announced destinations (see the Reticulum note) | Reticulum manual (packet format, announces) | written from the manual (Reticulum is MIT) |
+| [ ] | Wireless: 5G NR SSB/MIB/SIB1, GSM BCCH, Wi-Fi HaLow, DECT RFPI only | 3GPP; gr-ieee802-11; gr-ieee802-15-4; libbtbb; srsRAN | gr-ieee802-11 GPL-3.0 ✔ · gr-ieee802-15-4 GPL-3.0 ✔ · libbtbb GPL-2.0-or-later ✔ · srsRAN_4G AGPL-3.0 ✔ |
 
 ## Notes on upstream code already in the tree
 
@@ -1110,6 +1111,17 @@ for "or later" first.
   EN73) at 1620 Hz / 2.8 s as WSJT-X shows. Not done: WSJT-X's a-priori and list decoding, averaging, the fast-fading
   metric (its 30A ionoscatter and 60B troposcatter samples do not decode here), T/R 300 s (too heavy in a browser).
   Hardware: 6 m Q65-30A around 50.275 MHz USB, or 2 m / 70 cm EME nets on 60A/B with a big antenna; compare with WSJT-X.
+- **Reticulum / RNode** (`dsp/lora/reticulum.ts`; FORK lines in upstream's `dsp/lora/hub.ts`: tried after Meshtastic,
+  MeshCore and LoRaWAN find nothing). The RNode header byte, then the Reticulum header (flags, hops, one or two
+  hashes, context). Only what checks is Reticulum: an announce whose destination hash is SHA-256(name hash +
+  SHA-256(public key)[0..16])[0..16] (its aspect named when it is one of the usual — lxmf.delivery, lxmf.propagation,
+  nomadnetwork.node, rnstransport.*, rnsh, meshchat, lxst — and its LXMF display name from the msgpack app data), and
+  later packets to a destination already announced (type, destination type, hops, size; encrypted, not opened). Each
+  destination gets a node card. Split packets are not joined; IFAC interfaces are skipped. Verified:
+  `test/reticulum.test.ts` — an LXMF announce built as Reticulum builds it verifies and names itself; a data packet to
+  it is read only once it is known; a tampered announce and 2000 random frames are not taken. Hardware: an RNode on the
+  LoRa app's channel (RNodes have no fixed plan: set the frequency, SF and bandwidth the RNode uses as a custom
+  channel), with Sideband / NomadNet announcing: the node appears with its name.
 - **BT Classic LAP** (`dsp/btbr.ts`, a main.ts FORK block, registry lines). The sync word of a LAP is libbtbb's
   DEFAULT_CODEWORD XOR its sw_matrix rows (btbb_gen_syncword); the search is written here: at every bit, a Barker-tail
   filter, then the LAP the 64 bits carry (bits 34–57) is regenerated and compared (≤ 2 bits differ). GFSK at 1 Mbit/s,
