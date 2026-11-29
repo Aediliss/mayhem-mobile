@@ -1,190 +1,152 @@
 /**
- * FORK: LTR (Logic Trunked Radio) Standard and LTR Passport, receive only. Neither has a control channel: every
- * repeater sends 300 bit/s sub-audible data under its own voice (NRZ, frequency-shifting the FM carrier by about a
- * kilohertz), naming the call it carries, the group's home repeater and a free repeater. Field layout and sync after
- * SDRTrunk by Dennis Sheirer (GPL-3.0-or-later, module/decode/ltrstandard and module/decode/passport); both checks are
- * built here from the generators their published per-bit tables follow (the tests compare them).
+ * LTR (E.F. Johnson Logic Trunked Radio) and LTR Passport: the low-speed data every repeater of the system sends under
+ * its voice while it is keyed, 300 bits a second of plain NRZ below the voice band. There is no control channel: each
+ * repeater says what it carries. No DOM.
  *
- * LTR Standard word, 40 bits: SYNC 101011000 · AREA 1 · CHANNEL 5 (the repeater the call is on; 31 = call over) ·
- * HOME 5 · GROUP 8 · FREE 5 · CHECK 7. A group is written A-HH-GGG (area, home repeater, group).
- * Passport word, 68 bits: SYNC 101011000 · DCC 2 · LCN 11 · SITE 7 · GROUP 16 · TYPE 4 · FREE 11 · CHECK 8. The radio id
- * of a type-6 word spans SITE and GROUP (23 bits).
+ * LTR Standard, outbound (sdrtrunk's LTRStandardMessage, CRCLTR): 40 bits, the sync 101011000, then area (1), the
+ * channel the call is on (5), the talkgroup's home repeater (5), its group (8), the free repeater (5) and a 7-bit check
+ * (the XOR of a column for every set bit of the 24 data bits). The talkgroup is area-home-group (0-05-004). Channel 31
+ * is the turn-off word that ends a call; group 255 on a word whose channel is its free channel is idle. Confirmed on
+ * sigidwiki's "Ltrtx" recording (a call to 0-05-004 on repeater 5, the free repeater stepping 3, 1, 2, then turn-off).
+ *
+ * LTR Passport (sdrtrunk's PassportMessage, CRCPassport): 68 bits, the same sync, then the digital color code (2), the
+ * channel (11), the site (7), the group (16), the type (4), the free channel (11) and an 8-bit check over bits 9 to 59.
+ * The radio ID is site and group together (23 bits) on the messages that carry one. Passport channels are 12.5 kHz
+ * steps from the base of a band the idle message names. No Passport recording was at hand: it is proved on synthetic
+ * words only.
+ *
+ * Both run on the channel's discriminator: a moving average half a bit long and a one-pole low-pass keep only what is
+ * under the voice, the DC is tracked out, the bit clock is pulled to the zero crossings, and every bit position is tried
+ * for the sync (either polarity: an inverted sync is the inbound word, or the receiver's own spectrum turned over).
  */
 
-export const LTR_SYNC = 0x158;            // 101011000
-const parity = (v: number) => { let p = 0; while (v) { p ^= v & 1; v >>>= 1; } return p; };
+export const LTR_BAUD = 300;
+export const LTR_SYNC = 0b101011000;
+/** The check column of each data bit (area, channel 4..0, home 4..0, group 7..0, free 4..0). */
+const LTR_COLS = [0x38, 0x1c, 0x0e, 0x46, 0x23, 0x51, 0x68, 0x75, 0x7a, 0x3d, 0x1f, 0x4f, 0x26, 0x52, 0x29, 0x15, 0x0b, 0x45, 0x62, 0x31, 0x19, 0x0d, 0x07, 0x43];
+/** Passport's check columns for bits 9 to 59 (color code 1..0, channel 10..0, site 6..0, group 15..0, type 3..0, free 10..0). */
+const PP_COLS = [0x6e, 0xbf, 0xd6, 0xe3, 0xf8, 0x7c, 0x3e, 0x97, 0xc2, 0xe9, 0x75, 0x3b, 0x94, 0x4a, 0xad, 0x57, 0xa2, 0xd9, 0x6d, 0x37, 0x92, 0xc1, 0x61, 0x31, 0x19, 0x0d,
+  0x07, 0x8a, 0xcd, 0x67, 0xba, 0xd5, 0x6b, 0xbc, 0x5e, 0xa7, 0xda, 0xe5, 0x73, 0xb0, 0x58, 0x2c, 0x16, 0x83, 0xc8, 0x64, 0x32, 0x91, 0x49, 0x25, 0x13];
 
-/**
- * LTR Standard check: 7 bits over bits 9-32, a 6-bit shift register (each step back from the last data bit shifts left
- * and feeds the XOR of its top two stages into the bottom) plus a parity bit that makes the data bit, the six register
- * bits and itself even. Entry k is what data bit 9 + k adds to the check.
- */
-export const LTR_CHECK_TABLE: Uint8Array = (() => {
-  const t = new Uint8Array(24); let s = 0x21;
-  for (let k = 23; k >= 0; k--) { t[k] = (s << 1) | (1 ^ parity(s)); s = ((s << 1) & 63) | (((s >> 5) ^ (s >> 4)) & 1); }
-  return t;
-})();
+export interface LtrWord { area: number; ch: number; home: number; group: number; free: number; inbound: boolean }
+export interface PassportWord { dcc: number; ch: number; site: number; group: number; type: number; free: number; radio: number; inbound: boolean }
 
-/**
- * Passport check: 8 bits over bits 9-59, a CRC-7 with generator x^7 + x^3 + 1 (entry k is x^(7 + 50 - k) mod the
- * generator) and an even-parity bit, as for LTR.
- */
-export const PASSPORT_CHECK_TABLE: Uint8Array = (() => {
-  const t = new Uint8Array(51); let c = 0x09;            // x^7 mod g
-  for (let k = 50; k >= 0; k--) { t[k] = (c << 1) | (1 ^ parity(c)); c <<= 1; if (c & 0x80) c ^= 0x89; }
-  return t;
-})();
+const val = (b: ArrayLike<number>, from: number, n: number) => { let v = 0; for (let i = 0; i < n; i++) v = v * 2 + (b[from + i] & 1); return v; };
+/** The LTR check of a 40-bit word's data bits (9 to 32). */
+export function ltrCheck(b: ArrayLike<number>): number { let c = 0; for (let k = 9; k < 33; k++) if (b[k]) c ^= LTR_COLS[k - 9]; return c; }
+/** The Passport check residual of a 68-bit word: 0 when it passes. */
+export function passportResidual(b: ArrayLike<number>): number { let c = 0; for (let k = 9; k <= 59; k++) if (b[k]) c ^= PP_COLS[k - 9]; return (c ^ val(b, 60, 8)) & 0xff; }
 
-const field = (w: Uint8Array, a: number, b: number) => { let v = 0; for (let k = a; k <= b; k++) v = v * 2 + w[k]; return v; };
-const checkOf = (w: Uint8Array, table: Uint8Array, from: number) => { let c = 0; for (let k = 0; k < table.length; k++) if (w[from + k]) c ^= table[k]; return c; };
-
-/** A 40-bit LTR word (sync first, normal polarity) passes its check. No correction: a 7-bit check has none to spare. */
-export const ltrCheck = (w: Uint8Array): boolean => checkOf(w, LTR_CHECK_TABLE, 9) === field(w, 33, 39);
-/** A 68-bit Passport word passes its check. */
-export const passportCheck = (w: Uint8Array): boolean => checkOf(w, PASSPORT_CHECK_TABLE, 9) === field(w, 60, 67);
-
-export interface LtrWord { std: 'ltr'; kind: 'call' | 'end' | 'idle' | 'other'; area: number; chan: number; home: number; group: number; free: number }
-export interface PassportWord {
-  std: 'passport'; kind: 'call' | 'end' | 'idle' | 'page' | 'unit' | 'data' | 'assign' | 'register' | 'other';
-  dcc: number; lcn: number; site: number; group: number; type: number; free: number; radio: number;
+/** An LTR word as sent (40 bits, sync first), for the tests' transmitter. */
+export function encodeLtr(w: Omit<LtrWord, 'inbound'>): Uint8Array {
+  const b = new Uint8Array(40), put = (from: number, n: number, v: number) => { for (let i = 0; i < n; i++) b[from + i] = (v >> (n - 1 - i)) & 1; };
+  put(0, 9, LTR_SYNC); put(9, 1, w.area); put(10, 5, w.ch); put(15, 5, w.home); put(20, 8, w.group); put(28, 5, w.free); put(33, 7, ltrCheck(b));
+  return b;
 }
-export type LtrMsg = LtrWord | PassportWord;
-
-const repeater = (n: number) => n >= 1 && n <= 20;
-export function parseLtr(w: Uint8Array): LtrWord {
-  const area = w[9], chan = field(w, 10, 14), home = field(w, 15, 19), group = field(w, 20, 27), free = field(w, 28, 32);
-  const kind = repeater(chan) && repeater(home) && free <= 20 ? (chan === free && group === 255 ? 'idle' : 'call')
-    : chan === 31 && repeater(home) && free <= 20 ? 'end' : 'other';
-  return { std: 'ltr', kind, area, chan, home, group, free };
+/** A Passport word as sent (68 bits), for the tests. */
+export function encodePassport(w: Omit<PassportWord, 'inbound' | 'radio'>): Uint8Array {
+  const b = new Uint8Array(68), put = (from: number, n: number, v: number) => { for (let i = 0; i < n; i++) b[from + i] = (v >> (n - 1 - i)) & 1; };
+  put(0, 9, LTR_SYNC); put(9, 2, w.dcc); put(11, 11, w.ch); put(22, 7, w.site); put(29, 16, w.group); put(45, 4, w.type); put(49, 11, w.free);
+  let c = 0; for (let k = 9; k <= 59; k++) if (b[k]) c ^= PP_COLS[k - 9];
+  put(60, 8, c);
+  return b;
 }
-export function parsePassport(w: Uint8Array): PassportWord {
-  const lcn = field(w, 11, 21), type = field(w, 45, 48), free = field(w, 49, 59);
-  const kind: PassportWord['kind'] = type === 0 || type === 2 ? 'call'
-    : type === 1 ? (free === 2042 ? 'assign' : lcn < 1792 ? 'call' : lcn === 1792 || lcn === 1793 ? 'idle' : lcn === 2047 ? 'end' : 'other')
-    : type === 5 ? 'page' : type === 6 ? 'unit' : type === 9 ? 'data' : type === 11 ? 'register' : 'other';
-  return { std: 'passport', kind, dcc: field(w, 9, 10), lcn, site: field(w, 22, 28), group: field(w, 29, 44), type, free, radio: field(w, 22, 44) };
-}
-
-/** An LTR group as one number: A-HH-GGG reads as A·100000 + HH·1000 + GGG (0-05-123 → 5123). */
-export const ltrTg = (m: { area: number; home: number; group: number }) => m.area * 100_000 + m.home * 1000 + m.group;
-export const ltrTgText = (m: { area: number; home: number; group: number }) => `${m.area}-${String(m.home).padStart(2, '0')}-${String(m.group).padStart(3, '0')}`;
-
-export function ltrLine(m: LtrMsg): string {
-  if (m.std === 'ltr') {
-    const tg = ltrTgText(m);
-    switch (m.kind) {
-      case 'call': return `CALL ${tg} · REPEATER ${m.chan} · FREE ${m.free}`;
-      case 'end': return `CALL END ${tg} · FREE ${m.free}`;
-      case 'idle': return `IDLE · AREA ${m.area} · HOME ${m.home} · FREE ${m.free}`;
-      default: return `UNKNOWN · AREA ${m.area} · CHANNEL ${m.chan} · HOME ${m.home} · GROUP ${m.group} · FREE ${m.free}`;
-    }
-  }
-  const site = `SITE ${m.site}`;
-  switch (m.kind) {
-    case 'call': return `CALL TG ${m.group} · ${site} · LCN ${m.lcn} · FREE ${m.free}`;
-    case 'end': return `CALL END TG ${m.group} · ${site}`;
-    case 'idle': return `IDLE · ${site} · DCC ${m.dcc} · NEIGHBOR ${m.free}`;
-    case 'page': return `PAGE TG ${m.group} · ${site} · LCN ${m.lcn}`;
-    case 'unit': return `RADIO ${m.radio} · FREE ${m.free}`;
-    case 'data': return `DATA TG ${m.group} · ${site} · LCN ${m.lcn}`;
-    case 'assign': return `ASSIGN TG ${m.group} · ${site} · LCN ${m.lcn}`;
-    case 'register': return `REGISTER TG ${m.group}`;
-    default: return `TYPE ${m.type} · TG ${m.group} · ${site} · LCN ${m.lcn} · FREE ${m.free}`;
-  }
-}
-
-// ---------------------------------------------------------------------------------------------------- test transmitter
-
-const put = (w: Uint8Array, a: number, b: number, v: number) => { for (let k = b; k >= a; k--) { w[k] = v & 1; v = Math.floor(v / 2); } };
-/** A 40-bit LTR Standard word with its sync and check (test transmitter). */
-export function encodeLtr(f: { area: number; chan: number; home: number; group: number; free: number }): Uint8Array {
-  const w = new Uint8Array(40);
-  put(w, 0, 8, LTR_SYNC); put(w, 9, 9, f.area); put(w, 10, 14, f.chan); put(w, 15, 19, f.home); put(w, 20, 27, f.group); put(w, 28, 32, f.free);
-  put(w, 33, 39, checkOf(w, LTR_CHECK_TABLE, 9));
+/** An LTR word from its 40 bits (polarity applied), or null when its check fails or a field is out of range. */
+export function readLtr(b: ArrayLike<number>, inbound = false): LtrWord | null {
+  if (val(b, 0, 9) !== LTR_SYNC) return null;
+  const c = ltrCheck(b), t = val(b, 33, 7);
+  if (c !== t && !(inbound && (c ^ 0x7f) === t)) return null;
+  const w = { area: b[9] & 1, ch: val(b, 10, 5), home: val(b, 15, 5), group: val(b, 20, 8), free: val(b, 28, 5), inbound };
+  // repeaters are numbered 1 to 20; 31 is the turn-off word
+  if (!((w.ch >= 1 && w.ch <= 20) || w.ch === 31) || w.home < 1 || w.home > 20 || w.free > 20) return null;
   return w;
 }
-/** A 68-bit Passport word with its sync and check (test transmitter). `radio` (type 6) overwrites SITE and GROUP. */
-export function encodePassport(f: { dcc?: number; lcn: number; site: number; group: number; type: number; free: number; radio?: number }): Uint8Array {
-  const w = new Uint8Array(68);
-  put(w, 0, 8, LTR_SYNC); put(w, 9, 10, f.dcc ?? 0); put(w, 11, 21, f.lcn); put(w, 22, 28, f.site); put(w, 29, 44, f.group);
-  if (f.radio !== undefined) put(w, 22, 44, f.radio);
-  put(w, 45, 48, f.type); put(w, 49, 59, f.free);
-  put(w, 60, 67, checkOf(w, PASSPORT_CHECK_TABLE, 9));
-  return w;
+export function readPassport(b: ArrayLike<number>, inbound = false): PassportWord | null {
+  if (val(b, 0, 9) !== LTR_SYNC || passportResidual(b) !== 0) return null;
+  return { dcc: val(b, 9, 2), ch: val(b, 11, 11), site: val(b, 22, 7), group: val(b, 29, 16), type: val(b, 45, 4), free: val(b, 49, 11), radio: val(b, 22, 23), inbound };
 }
 
-// ---------------------------------------------------------------------------------------------------- receiver
-
-/**
- * The receiver on a channel's complex baseband at `fs`: FM discriminator, averaged down to about 2400 S/s, two
- * bit-long moving averages (a matched filter that also takes the voice out: its first null is at 300 Hz), sliced at
- * the middle of the recent highs and lows (the carrier's own frequency offset is whatever the middle is), a bit clock
- * pulled by the slicer's crossings, then the sync looked for at every bit in either polarity and the 40-bit LTR and
- * 68-bit Passport words behind it checked.
- */
+/** The 300 bps receiver on a channel's discriminator samples (radians a sample) at [fs]. */
 export class LtrRx {
-  onWord: (m: LtrMsg, w: Uint8Array) => void = () => undefined;
-  /** Syncs found and words through their check (both decay, so a carrier heard as noise first is not held back). */
-  frames = 0; good = 0;
-  private pi = 0; private pq = 0;
-  private readonly dec: number; private acc = 0; private na = 0;
-  private readonly spb: number;
-  private readonly ma1: Float32Array; private readonly ma2: Float32Array; private p1 = 0; private p2 = 0; private s1 = 0; private s2 = 0;
-  private hi = 0; private lo = 0; private readonly fast = 0.3; private readonly slow: number;
-  private bitPh = 0; private last = 0;
-  private readonly ring = new Uint8Array(256); private n = 0; private doneTo = 0;
-
+  onLtr: (w: LtrWord) => void = () => undefined;
+  onPassport: (w: PassportWord) => void = () => undefined;
+  /** Words that passed their check. */
+  good = 0;
+  private readonly sps: number; private readonly hist: Float32Array; private hp = 0; private hs = 0;
+  private lp = 0; private dc = 0; private hi = 0; private lo = 0; private ph = 0; private last = 0; private acc = 0; private accN = 0;
+  private readonly ring = new Uint8Array(128); private n = 0; private hold = 0;
   constructor(readonly fs: number) {
-    this.dec = Math.max(1, Math.round(fs / 2400));
-    const fs2 = fs / this.dec;
-    this.spb = fs2 / 300;
-    const L = Math.max(2, Math.round(this.spb));
-    this.ma1 = new Float32Array(L); this.ma2 = new Float32Array(L);
-    this.slow = 1 / (fs2 * 0.15);                        // the highs and lows forget in about 0.15 s (a word's longest run is far shorter)
+    this.sps = fs / LTR_BAUD;
+    this.hist = new Float32Array(Math.max(2, Math.round(this.sps * 0.5)));
   }
-
-  push(zi: Float32Array, zq: Float32Array, m: number): void {
-    const toHz = this.fs / (2 * Math.PI), L = this.ma1.length, half = this.spb / 2;
+  push(disc: ArrayLike<number>, m: number): void {
+    const L = this.hist.length, sps = this.sps, half = sps / 2, a = 2 * Math.PI * 160 / this.fs;
     for (let k = 0; k < m; k++) {
-      const i = zi[k], q = zq[k];
-      this.acc += Math.atan2(q * this.pi - i * this.pq, i * this.pi + q * this.pq) * toHz; this.pi = i; this.pq = q;
-      if (++this.na < this.dec) continue;
-      const x = this.acc / this.dec; this.acc = 0; this.na = 0;
-      // two bit-long moving averages
-      this.s1 += x - this.ma1[this.p1]; this.ma1[this.p1] = x; this.p1 = (this.p1 + 1) % L;
-      const y1 = this.s1 / L;
-      this.s2 += y1 - this.ma2[this.p2]; this.ma2[this.p2] = y1; this.p2 = (this.p2 + 1) % L;
-      const y = this.s2 / L;
-      // the slicer level: the middle of the highs and lows, each following a new extreme fast and forgetting slowly
-      this.hi += (y > this.hi ? this.fast : this.slow) * (y - this.hi);
-      this.lo += (y < this.lo ? this.fast : this.slow) * (y - this.lo);
-      const sg = y > (this.hi + this.lo) / 2 ? 1 : -1;
-      if (sg !== this.last) { let e = this.bitPh - half; if (e > half) e -= this.spb; else if (e < -half) e += this.spb; this.bitPh -= 0.2 * e; this.last = sg; }
-      this.bitPh += 1;
-      if (this.bitPh >= this.spb) { this.bitPh -= this.spb; this.bit(sg > 0 ? 1 : 0); }
+      const f = disc[k];
+      this.hs += f - this.hist[this.hp]; this.hist[this.hp] = f; if (++this.hp >= L) this.hp = 0;
+      this.lp += a * (this.hs / L - this.lp);
+      // the slow DC (the radio's frequency error), then a slicer between the levels the ones and the zeros come at
+      // (words with long runs of one level would pull a DC tracker fast enough to follow the error off the middle)
+      this.dc += (this.lp - this.dc) / (sps * 200);
+      const x = this.lp - this.dc - (this.hi + this.lo) / 2, sg = x > 0 ? 1 : -1;
+      if (sg !== this.last) { let e = this.ph; if (e > half) e -= sps; this.ph -= 0.05 * e; this.last = sg; }
+      // the middle half of the bit is what is summed
+      if (this.ph > sps * 0.25 && this.ph < sps * 0.75) { this.acc += x; this.accN++; }
+      this.ph += 1;
+      if (this.ph >= sps) {
+        this.ph -= sps;
+        const v = this.accN ? this.acc / this.accN + (this.hi + this.lo) / 2 : 0, one = this.acc > 0;
+        if (one) this.hi += 0.05 * (v - this.hi); else this.lo += 0.05 * (v - this.lo);
+        this.bit(one ? 1 : 0); this.acc = 0; this.accN = 0;
+      }
     }
   }
-
-  private bit(b: number): void {
-    const R = this.ring.length; this.ring[this.n % R] = b; this.n++;
-    this.tryAt(this.n - 40, 40);
-    this.tryAt(this.n - 68, 68);
+  private bit(v: number): void {
+    const R = this.ring.length; this.ring[this.n % R] = v; this.n++;
+    if (this.n < 40 || this.n < this.hold) return;
+    const at = (len: number) => this.n - len, get = (s: number, i: number) => this.ring[(s + i) % R];
+    // a whole LTR word just ended, or a whole Passport word
+    for (const len of [40, 68]) {
+      if (this.n < len) continue;
+      const s0 = at(len); let sync = 0; for (let i = 0; i < 9; i++) sync = (sync << 1) | get(s0, i);
+      const inv = sync === (~LTR_SYNC & 0x1ff); if (sync !== LTR_SYNC && !inv) continue;
+      const b = new Uint8Array(len); for (let i = 0; i < len; i++) b[i] = get(s0, i) ^ (inv ? 1 : 0);
+      const w = len === 40 ? readLtr(b, inv) : readPassport(b, inv);
+      if (!w) continue;
+      this.hold = this.n + len - 1;
+      // a repeater sends its words back to back: one counts when the word before it ended where it starts (the
+      // first of a run is handed on with the second), so a chance pass in the voice (a 16- or 17-bit check) does not
+      const run = this.end === s0 && this.endLen === len;
+      const first = this.pend; this.pend = run ? null : { len, w }; this.end = this.n; this.endLen = len;
+      if (!run) return;
+      if (first) this.give(first.len, first.w);
+      this.give(len, w);
+      return;
+    }
   }
-
-  /** A word of `len` bits starting at bit `s0`, if a sync starts it and it was not already read as part of another. */
-  private tryAt(s0: number, len: 40 | 68): void {
-    if (s0 < 0 || s0 < this.doneTo) return;
-    const R = this.ring.length;
-    let v = 0; for (let k = 0; k < 9; k++) v = v * 2 + this.ring[(s0 + k) % R];
-    const pol = v === LTR_SYNC ? 0 : (v ^ 0x1ff) === LTR_SYNC ? 1 : -1;
-    if (pol < 0) return;
-    if (len === 40) { this.frames++; if (this.frames > 32) { this.frames /= 2; this.good /= 2; } }
-    const w = new Uint8Array(len); for (let k = 0; k < len; k++) w[k] = this.ring[(s0 + k) % R] ^ pol;
-    let m: LtrMsg | null = null;
-    if (len === 40) { if (ltrCheck(w)) { const x = parseLtr(w); if (x.kind !== 'other') m = x; } }
-    else if (passportCheck(w)) { const x = parsePassport(w); if (x.kind !== 'other') m = x; }
-    if (!m) return;
-    this.good++; this.doneTo = s0 + len;
-    this.onWord(m, w);
+  private end = -1; private endLen = 0; private pend: { len: number; w: LtrWord | PassportWord } | null = null;
+  private give(len: number, w: LtrWord | PassportWord): void {
+    this.good++;
+    if (len === 40) this.onLtr(w as LtrWord); else this.onPassport(w as PassportWord);
   }
 }
+
+/** A talkgroup as LTR radios show it: area, home repeater, group (0-05-004). */
+export const ltrTg = (area: number, home: number, group: number) => (area << 13) | (home << 8) | group;
+export const ltrTgText = (tg: number) => `${(tg >> 13) & 1}-${String((tg >> 8) & 31).padStart(2, '0')}-${String(tg & 255).padStart(3, '0')}`;
+/** Passport: a call start (types 0, 2, and 1 below channel 1792), idle (type 1 on 1792 or 1793), call end (type 1 on 2047). */
+export type PassportKind = 'call' | 'idle' | 'end' | 'page' | 'radio' | 'data' | 'register' | 'tgas' | 'other';
+export function passportKind(w: PassportWord): PassportKind {
+  switch (w.type) {
+    case 0: case 2: return 'call';
+    case 1: return w.free === 2042 ? 'tgas' : w.ch < 1792 ? 'call' : w.ch === 1792 || w.ch === 1793 ? 'idle' : w.ch === 2047 ? 'end' : 'other';
+    case 5: return 'page';
+    case 6: return 'radio';
+    case 9: return 'data';
+    case 11: return 'register';
+    default: return 'other';
+  }
+}
+/** Passport band bases (Hz) by the 4-bit band code its idle message carries; 0 where the band has no fixed base. */
+export const PASSPORT_BANDS = [800e6, 900e6, 400e6, 420e6, 440e6, 450e6, 460e6, 470e6, 480e6, 490e6, 0, 0, 0, 216e6, 0, 700e6];
+export const passportHz = (band: number, ch: number) => { const b = PASSPORT_BANDS[band] ?? 0; return b ? b + ch * 12_500 : 0; };

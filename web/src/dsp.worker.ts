@@ -21,8 +21,6 @@ import { DabProcessor } from './dsp/dab/dab.js';   // FORK: DAB
 import { DrmProcessor } from './dsp/drm/proc.js';   // FORK: DRM
 import { AmHdProcessor } from './dsp/hd/amproc.js';   // FORK: AM HD
 import { Atsc3Processor } from './dsp/atsc3/proc.js';   // FORK: ATSC 3.0
-import { WifiProcessor } from './dsp/wifi/proc.js';   // FORK: Wi-Fi
-import { ZigbeeProcessor } from './dsp/zigbee.js';   // FORK: Zigbee / Thread
 import { BrProcessor } from './dsp/btbr.js';   // FORK: Bluetooth Classic
 import { DectProcessor } from './dsp/dect.js';   // FORK: DECT
 import { GsmProcessor, type GsmBand } from './dsp/gsm/rx.js';   // FORK: GSM BCCH
@@ -50,12 +48,13 @@ import { AcarsDecoder } from './dsp/acars.js';
 import { Vdl2Decoder } from './dsp/vdl2.js';
 import { TrainsProcessor } from './dsp/trains.js';
 import { FleetProcessor, type TgPrefs, type KnownState } from './dsp/fleet/fleet.js';
-import { setPlans, type LcnPlan } from './dsp/fleet/plugins.js';   // FORK: plug-in protocols' channel plans
 import type { OswCustom } from './dsp/fleet/smartnet.js';
 import { AudioFader, MAKEUP } from './dsp/fleet/codec.js';
 import { CellProcessor } from './dsp/cell/cell.js';
 import { AtscProcessor } from './dsp/atsc/atsc.js';
 import { AtscPool, ATSC_POOL_NAME, startAtscPoolWorker } from './dsp/atsc/pool.js';
+import { WlanCensus } from './dsp/wlan/census.js';
+import { ZbRemote, ZB_WORKER_NAME, startZbWorker } from './dsp/wlan/zbworker.js';
 import { SondeProcessor } from './dsp/sonde/front.js';
 import { UatProcessor } from './dsp/uat/demod.js';
 import { IsmDecoder } from './dsp/ism/ism.js';
@@ -199,8 +198,6 @@ const dab = new DabProcessor(emit);   // FORK: DAB (dsp/dab/)
 const drm = new DrmProcessor(emit);   // FORK: DRM (dsp/drm/)
 const amhd = new AmHdProcessor(emit);   // FORK: AM HD (dsp/hd/am.ts)
 const atsc3 = new Atsc3Processor(emit);   // FORK: ATSC 3.0 (dsp/atsc3/)
-const wifi = new WifiProcessor(emit);   // FORK: Wi-Fi (dsp/wifi/)
-const zigbee = new ZigbeeProcessor(emit);   // FORK: Zigbee / Thread (dsp/zigbee.ts)
 const btbr = new BrProcessor(emit);   // FORK: Bluetooth Classic (dsp/btbr.ts)
 const dect = new DectProcessor(emit);   // FORK: DECT (dsp/dect.ts)
 const gsm = new GsmProcessor(emit);   // FORK: GSM BCCH (dsp/gsm)
@@ -233,6 +230,21 @@ function atscPoolFor(r: number): AtscPool | null {
     catch (e) { emit({ type: 'log', line: `ATSC: no burst decoders (${(e as Error).message}), bursts decode inline` }); return null; }
   }
   return atscPool.failed ? null : atscPool;
+}
+/**
+ * The 2.4 GHz census: Wi-Fi networks and clients, and 802.15.4 (Zigbee, Thread) on every channel inside the span.
+ * 802.15.4 runs on a worker of its own when there is one (made the first time the app opens).
+ */
+const wlan = new WlanCensus(emit);
+let wlanZbRemote = false;
+function wlanOpen(): WlanCensus {
+  if (!wlanZbRemote && typeof Worker !== 'undefined') {
+    wlanZbRemote = true;
+    try { wlan.zb = new ZbRemote(new URL(import.meta.url), f => wlan.onZb(f)); emit({ type: 'log', line: 'Wi-Fi: 802.15.4 on its own worker' }); }
+    catch (e) { emit({ type: 'log', line: `Wi-Fi: 802.15.4 inline (${(e as Error).message})` }); }
+  }
+  wlan.setCenter(centreHz); wlan.zb.setCenter(centreHz);
+  return wlan;
 }
 /** Sondes: every carrier in the 400–406 MHz band (or 1680 MHz), every sonde type on each. */
 const sonde = new SondeProcessor(emit);
@@ -598,7 +610,7 @@ self.onmessage = (e: MessageEvent) => {
       if (processor === lora && typeof m.centreHz === 'number' && m.centreHz !== centreHz) { dropQueued(); lora.gap(0); }
       if (typeof m.rate === 'number') rate = m.rate;
       if (typeof m.specBins === 'number') setSpecBins(m.specBins);
-      if (typeof m.centreHz === 'number') { centreHz = m.centreHz; if (processor === sonde) sonde.setCenter(centreHz); }
+      if (typeof m.centreHz === 'number') { centreHz = m.centreHz; if (processor === sonde) sonde.setCenter(centreHz); if (processor === wlan) wlan.setCenter(centreHz); }
       // The channel being demodulated is the span center plus the offset, not the span center.
       orbcomm.channelHz = centreHz + offsetHz;
       if (typeof m.offsetHz === 'number') offsetHz = m.offsetHz;
@@ -620,7 +632,6 @@ self.onmessage = (e: MessageEvent) => {
       else if (m.cmd === 'known') emit({ type: 'fleetKnown', known: fleet.known() });
       else if (m.cmd === 'restore') fleet.restore(m.known as KnownState);
       else if (m.cmd === 'prefs') fleet.setPrefs(m.prefs as TgPrefs);
-      else if (m.cmd === 'plans') setPlans(m.plans as LcnPlan[]);   // FORK: EDACS / MPT1327 / LTR channel plans
       // a Type II channel plan entered (or forgotten) for a control channel: kept on the device at once
       else if (m.cmd === 'plan') { fleet.setOswPlan(Number(m.ccHz), (m.plan as OswCustom | null) ?? null); emit({ type: 'fleetKnown', known: fleet.known() }); }
       else if (m.cmd === 'audio') { if (!m.on && fleetAudio.on) { const t = fleetFader.tail(); if (t) toAudio(t); } fleetAudio.on = !!m.on; fleetAudio.gain = Math.max(0, Math.min(1.5, Number(m.gain ?? fleetAudio.gain))); }
@@ -644,6 +655,11 @@ self.onmessage = (e: MessageEvent) => {
       else if (m.cmd === 'export') emit({ type: 'atscExport', ...atsc.exportAll() });
       else if (m.cmd === 'restore') { atsc.restore(m.state as Parameters<AtscProcessor['restore']>[0]); atscSaved = atsc.version; }
       else if (m.cmd === 'clear') atsc.clear();
+      break;
+    case 'wlan':
+      if (m.cmd === 'clear') wlan.clear();
+      else if (m.cmd === 'post') wlan.post();
+      else if (m.cmd === 'parts') { wlan.wifiOn = m.wifi !== false; wlan.zbOn = m.zb !== false; }
       break;
     case 'sondeBand': sonde.setBand(m.id as string); break;
     case 'sondeHints': sonde.setHints(m.hz as number[]); break;
@@ -737,8 +753,6 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'drm': drm.tune(Number(m.drmOffset ?? 100_000)); return drm;   // FORK: DRM
     case 'amhd': amhd.tune(Number(m.amhdOffset ?? 100_000)); return amhd;   // FORK: AM HD
     case 'atsc3': atsc3.tune(Number(m.atsc3Ch ?? 0)); return atsc3;   // FORK: ATSC 3.0
-    case 'wifi': return wifi;   // FORK: Wi-Fi
-    case 'zigbee': zigbee.channel = Number(m.zbCh ?? 15); return zigbee;   // FORK: Zigbee / Thread
     case 'btbr': btbr.channel = Number(m.brCh ?? 39); return btbr;   // FORK: Bluetooth Classic
     case 'dect': dect.channel = Number(m.dectCh ?? 0); return dect;   // FORK: DECT
     case 'nr': nr.gscn = Number(m.nrGscn ?? 0); nr.freqHz = Number(m.nrHz ?? 0); nr.scs = Number(m.nrScs ?? 30) === 15 ? 15 : 30; nr.lmax = Number(m.nrLmax ?? 4); nr.sib1 = (m.nrSib1 ?? null) as typeof nr.sib1; return nr;   // FORK: 5G NR (+ SIB1 mode)
@@ -757,6 +771,7 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'trains': trains.centerHz = centreHz; if (m.band === 'EOT' || m.band === 'PTC') trains.band = m.band; return trains;
     case 'fleet': fleet.centerHz = centreHz; return fleet;
     case 'atsc': atsc.centerHz = centreHz; return atsc;
+    case 'wlan': return wlanOpen();
     case 'subghz': return ism;
     case 'r433': r433.centerHz = centreHz; return r433;
     case 'analyzer': return analyzer;
@@ -1044,6 +1059,7 @@ function flushAudio(): void {
 // Started as one of the LoRa pool's workers: that is all this script does then.
 if ((self as unknown as { name?: string }).name === POOL_WORKER_NAME) startPoolWorker();
 if ((self as unknown as { name?: string }).name === ATSC_POOL_NAME) startAtscPoolWorker();
+if ((self as unknown as { name?: string }).name === ZB_WORKER_NAME) startZbWorker();
 
 /**
  * A file opened in the Analyzer: a recording (.cu8 .u8 .iq unsigned, .cs8 signed; the rate from its name, else 2 Msps)
