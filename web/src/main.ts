@@ -20,6 +20,7 @@ import { brFreq } from './dsp/btbr.js';   // FORK: Bluetooth Classic
 import { dectFreq, DECT_RATE } from './dsp/dect.js';   // FORK: DECT
 import { gsmArfcnHz, GSM_BANDS, GSM_RATE, GSM_OFFSET, type GsmBand } from './dsp/gsm/rx.js';   // FORK: GSM BCCH
 import { NR_BANDS, bandGscns, gscnHz, lmaxFor, NFFT as NR_NFFT } from './dsp/nr/ssb.js';   // FORK: 5G NR
+import { coreset0 as nrCoreset0, sib1Tuning, SIB1_FS } from './dsp/nr/sib1.js';   // FORK: 5G NR SIB1
 import { BleTracker, KIND_LABEL, parseAdv, type BleDevice } from './ble.js';
 import { AcarsPlanes, labelMeaning, normReg, parseAcarsLine, type AcarsMsg } from './acars-planes.js';
 import { HFDL_BANDS, HFDL_FREQS, type HfdlPdu } from './dsp/hfdl/pdu.js';   // FORK: HFDL
@@ -5425,14 +5426,32 @@ function refreshGsm(): void {
 // FORK: end GSM BCCH
 
 // FORK: ------------------------------------------------------------------------------------------------ 5G NR SSB / MIB (dsp/nr)
-type NrCellSt = { gscn: number; pci: number; beams: number[]; snrDb: number; cfoHz: number; lmax: number; first: number; last: number; count: number; mib: { sfn: number; scsCommon: number; kSsb: number; dmrsTypeAPos: number; coreset0: number; ss0: number; cellBarred: boolean; intraFreqReselection: boolean } };
-const nrUi = { band: 'n41', gscn: 0, scan: true, cells: [] as NrCellSt[], stay: 0 };
+type NrSib1St = { sib1: { qRxLevMinDbm?: number; plmn: { plmns: { mcc: string; mnc: string; operator: string }[]; tac?: number; ranac?: number; cellId: number; gnbHint: string }[]; present: string[] }; slot: number; frame: number; al: number; tbs: number; qm: number; snrDb: number; dci: { mcs: number; nrb: number; rbStart: number }; hex: string };
+type NrCellSt = { sib1?: NrSib1St; gscn: number; pci: number; beams: number[]; snrDb: number; cfoHz: number; lmax: number; first: number; last: number; count: number; mib: { sfn: number; scsCommon: number; kSsb: number; dmrsTypeAPos: number; coreset0: number; ss0: number; cellBarred: boolean; intraFreqReselection: boolean } };
+const nrUi = { band: 'n41', gscn: 0, scan: true, cells: [] as NrCellSt[], stay: 0, sib1: null as null | { pci: number; tries: number; failed?: boolean } };
 const nrBand = () => NR_BANDS.find(b => b.id === nrUi.band) ?? NR_BANDS[0];
 function nrTune(): void {
   const u = nrUi, b = nrBand(), list = bandGscns(b);
   if (!list.includes(u.gscn)) u.gscn = list[0];
   const hz = gscnHz(u.gscn);
+  u.sib1 = null;
   configure('NONE', hz, b.scs * 1000 * NR_NFFT, 32, 40, false, 'nr', { nrGscn: u.gscn, nrHz: hz, nrScs: b.scs, nrLmax: lmaxFor(hz, b.tdd) });
+}
+/** SIB1: the radio on this cell's CORESET#0 at 19.2 MS/s until it decodes (or four captures fail), then back on its SSB. */
+function nrReadSib1(x: NrCellSt): void {
+  const u = nrUi, b = nrBand(), scs = b.scs, cs = nrCoreset0(scs, x.mib.coreset0);
+  const st = q('#nr-stats');
+  if (!cs || x.mib.scsCommon !== scs || x.mib.kSsb > 23) { if (st) st.textContent = `PCI ${x.pci}: no SIB1 to read here (${x.mib.kSsb > 23 ? 'k_SSB > 23: no CORESET#0' : 'CORESET#0 at another subcarrier spacing'})`; return; }
+  const ssbHz = gscnHz(x.gscn), t = sib1Tuning(ssbHz, scs, x.mib.kSsb, cs);
+  u.scan = false; u.gscn = x.gscn; u.sib1 = { pci: x.pci, tries: 0 };
+  configure('NONE', t.tuneHz, SIB1_FS, 32, 40, false, 'nr', { nrGscn: x.gscn, nrHz: ssbHz, nrScs: scs, nrLmax: x.lmax, nrSib1: { scs, pci: x.pci, lmax: x.lmax, kSsb: x.mib.kSsb, coreset0: x.mib.coreset0, ss0: x.mib.ss0, dmrsTypeAPos: x.mib.dmrsTypeAPos, ssbShiftHz: t.ssbShiftHz, cfoHz: x.cfoHz } });
+  render('nr');
+}
+function nrSib1Done(m: { pci: number; ok: boolean; tries: number; done: boolean }): void {
+  const u = nrUi; if (state.app !== 'nr' || !u.sib1 || u.sib1.pci !== m.pci) return;
+  u.sib1.tries = m.tries;
+  if (m.done) { const failed = !m.ok; nrTune(); u.sib1 = failed ? { pci: m.pci, tries: m.tries, failed } : null; }
+  refreshNr();
 }
 function nrStep(m: { gscn: number; found: number }): void {
   const u = nrUi; if (state.app !== 'nr' || !u.scan || m.gscn !== u.gscn) return;
@@ -5449,7 +5468,7 @@ function renderNr(view: HTMLElement): void {
       <div id="nr-stats" class="caption"></div>
       <div id="nr-cards" class="panel list"></div>
       <div id="nr-log">${logHtml('nr', 'listening…')}</div>
-      <div class="note about">5G NR cells by their SS/PBCH block, the part every phone reads first: the PSS and SSS give the physical cell ID (PCI), the PBCH's DM-RS the beam (SSB index), the PBCH (polar coded) the MIB: the frame number, the common subcarrier spacing, k_SSB, the CORESET#0 and search space #0 indices (where SIB1 is), whether the cell is barred. Written from 3GPP TS 38.211 / 38.212 / 38.213 / 38.331; nothing else is read and nothing is sent. SCAN steps through the band's sync raster (GSCN), 21 ms a step. A HackRF is needed (the block is 3.6 or 7.2 MHz wide; n77–n79 up to 5 GHz are in its range).</div>
+      <div class="note about">5G NR cells by their SS/PBCH block, the part every phone reads first: the PSS and SSS give the physical cell ID (PCI), the PBCH's DM-RS the beam (SSB index), the PBCH (polar coded) the MIB: the frame number, the common subcarrier spacing, k_SSB, the CORESET#0 and search space #0 indices (where SIB1 is), whether the cell is barred. READ SIB1 retunes to the cell's CORESET#0 at 19.2 MS/s and decodes SIB1 (PDCCH with SI-RNTI, then its PDSCH: LDPC): the networks (MCC-MNC), the tracking area code and the NR cell identity. Written from 3GPP TS 38.211 / 38.212 / 38.213 / 38.214 / 38.331; nothing else is read (no paging, no user data) and nothing is sent. SCAN steps through the band's sync raster (GSCN), 21 ms a step. A HackRF is needed (the block is 3.6 or 7.2 MHz wide; n77–n79 up to 5 GHz are in its range).</div>
     </section></div>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
   qa<HTMLButtonElement>('[data-nrb]', view).forEach(b => b.onclick = () => { u.band = b.dataset.nrb!; u.gscn = 0; nrTune(); render('nr'); });
@@ -5461,9 +5480,16 @@ function renderNr(view: HTMLElement): void {
 function refreshNr(): void {
   if (state.app !== 'nr') return;
   const u = nrUi, now = Date.now(), list = [...u.cells].sort((a, b) => a.gscn - b.gscn || a.pci - b.pci);
-  const st = q('#nr-stats'); if (st) st.textContent = `${u.scan ? 'SCANNING · ' : ''}${u.band} · GSCN ${u.gscn} (${(gscnHz(u.gscn) / 1e6).toFixed(2)} MHz) · ${list.length} CELL${list.length === 1 ? '' : 'S'}`;
+  const st = q('#nr-stats'); if (st) st.textContent = `${u.sib1 && !u.sib1.failed ? `READING SIB1 of PCI ${u.sib1.pci} (capture ${u.sib1.tries + 1} of 4) · ` : u.sib1?.failed ? `SIB1 of PCI ${u.sib1.pci} not decoded in 4 captures · ` : ''}${u.scan ? 'SCANNING · ' : ''}${u.band} · GSCN ${u.gscn} (${(gscnHz(u.gscn) / 1e6).toFixed(2)} MHz) · ${list.length} CELL${list.length === 1 ? '' : 'S'}`;
   const c = q('#nr-cards'); if (!c) return;
-  c.innerHTML = list.length ? list.map(x => `<div class="li${now - x.last < 60_000 ? '' : ' dim'}"><b>PCI ${x.pci} · GSCN ${x.gscn} (${(gscnHz(x.gscn) / 1e6).toFixed(2)} MHz)</b> <small>SSB ${x.beams.join(', ')} of ${x.lmax} · SFN ${x.mib.sfn} · SCS common ${x.mib.scsCommon} kHz · k_SSB ${x.mib.kSsb}${x.mib.kSsb > 23 ? ' (no SIB1 here)' : ''} · CORESET#0 ${x.mib.coreset0} · SS#0 ${x.mib.ss0} · DM-RS type A pos ${x.mib.dmrsTypeAPos}${x.mib.cellBarred ? ' · BARRED' : ''}${x.mib.intraFreqReselection ? '' : ' · no intra-freq reselection'} · ${x.snrDb} dB · offset ${x.cfoHz} Hz · last ${Math.round((now - x.last) / 1000)} s ago</small></div>`).join('') : '<div class="li"><small>no cell yet</small></div>';
+  c.innerHTML = list.length ? list.map(x => `<div class="li${now - x.last < 60_000 ? '' : ' dim'}"><b>PCI ${x.pci} · GSCN ${x.gscn} (${(gscnHz(x.gscn) / 1e6).toFixed(2)} MHz)</b> <small>SSB ${x.beams.join(', ')} of ${x.lmax} · SFN ${x.mib.sfn} · SCS common ${x.mib.scsCommon} kHz · k_SSB ${x.mib.kSsb}${x.mib.kSsb > 23 ? ' (no SIB1 here)' : ''} · CORESET#0 ${x.mib.coreset0} · SS#0 ${x.mib.ss0} · DM-RS type A pos ${x.mib.dmrsTypeAPos}${x.mib.cellBarred ? ' · BARRED' : ''}${x.mib.intraFreqReselection ? '' : ' · no intra-freq reselection'} · ${x.snrDb} dB · offset ${x.cfoHz} Hz · last ${Math.round((now - x.last) / 1000)} s ago</small>${x.sib1 ? nrSib1Html(x.sib1) : `<div class="row"><button class="chip" data-nrsib1="${x.gscn}:${x.pci}">READ SIB1</button></div>`}</div>`).join('') : '<div class="li"><small>no cell yet</small></div>';
+  qa<HTMLButtonElement>('[data-nrsib1]', c).forEach(b => b.onclick = () => { const x = u.cells.find(y => `${y.gscn}:${y.pci}` === b.dataset.nrsib1); if (x) nrReadSib1(x); });
+}
+function nrSib1Html(s: NrSib1St): string {
+  const kv = (k: string, v: string) => `<div class="kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`;
+  return s.sib1.plmn.map(p => kv('NETWORK', p.plmns.map(q => `${q.mcc}-${q.mnc}${q.operator ? ` · ${q.operator}` : ''}`).join(', ')) + (p.tac !== undefined ? kv('TAC', `${p.tac} (0x${p.tac.toString(16).toUpperCase()})`) : '') + kv('NR CELL ID', `${p.cellId} (0x${p.cellId.toString(16).toUpperCase().padStart(9, '0')}) · gNB/cell ${p.gnbHint}`) + (p.ranac !== undefined ? kv('RANAC', String(p.ranac)) : '')).join('')
+    + (s.sib1.qRxLevMinDbm !== undefined ? kv('Q-RXLEVMIN', `${s.sib1.qRxLevMinDbm} dBm`) : '') + (s.sib1.present.length ? kv('ALSO IN SIB1', s.sib1.present.join(', ')) : '')
+    + kv('SIB1 PDSCH', `slot ${s.slot} · ${s.dci.nrb} RB · MCS ${s.dci.mcs} · TBS ${s.tbs} · PDCCH AL ${s.al} · ${s.snrDb} dB`);
 }
 // FORK: end 5G NR
 
@@ -12704,6 +12730,7 @@ function ensureWorker(): Worker {
       case 'zigbee': onZb(m); break;   // FORK: Zigbee / Thread
       case 'btbr': brUi.laps = m.laps as BrLap[]; refreshBr(); break;   // FORK: Bluetooth Classic
       case 'nr': nrUi.cells = m.cells as NrCellSt[]; refreshNr(); nrStep(m as unknown as { gscn: number; found: number }); break;   // FORK: 5G NR (SCAN moves on after each capture)
+      case 'nrSib1': nrUi.cells = m.cells as NrCellSt[]; nrSib1Done(m as unknown as { pci: number; ok: boolean; tries: number; done: boolean }); break;   // FORK: 5G NR SIB1
       case 'gsm': { const u = gsmUi; u.cells = m.cells as GsmCellSt[]; u.locked = !!m.locked && m.arfcn === u.arfcn; const here = u.cells.find(x => x.arfcn === u.arfcn && Date.now() - x.last < 3000); if ((u.locked || here) && here?.cellId === undefined) u.holdUntil = Math.min(u.tunedAt + 8000, Math.max(u.holdUntil, Date.now() + 3000)); refreshGsm(); break; }   // FORK: GSM BCCH (SCAN stays on a carrier while it locks)
       case 'dect': dectUi.st = m.stations as DectSt[]; if (dectUi.st.some(x => x.channels.includes(dectUi.ch) && Date.now() - x.last < 2000)) dectUi.holdUntil = Date.now() + 3000; refreshDect(); break;   // FORK: DECT (SCAN stays while a base is heard here)
       case 'atvField': onAtvField(m as unknown as { ch: string; width: number; lines: number; pixels: Uint8ClampedArray }); break;

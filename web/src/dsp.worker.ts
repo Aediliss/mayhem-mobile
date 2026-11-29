@@ -741,7 +741,7 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'zigbee': zigbee.channel = Number(m.zbCh ?? 15); return zigbee;   // FORK: Zigbee / Thread
     case 'btbr': btbr.channel = Number(m.brCh ?? 39); return btbr;   // FORK: Bluetooth Classic
     case 'dect': dect.channel = Number(m.dectCh ?? 0); return dect;   // FORK: DECT
-    case 'nr': nr.gscn = Number(m.nrGscn ?? 0); nr.freqHz = Number(m.nrHz ?? 0); nr.scs = Number(m.nrScs ?? 30) === 15 ? 15 : 30; nr.lmax = Number(m.nrLmax ?? 4); return nr;   // FORK: 5G NR
+    case 'nr': nr.gscn = Number(m.nrGscn ?? 0); nr.freqHz = Number(m.nrHz ?? 0); nr.scs = Number(m.nrScs ?? 30) === 15 ? 15 : 30; nr.lmax = Number(m.nrLmax ?? 4); nr.sib1 = (m.nrSib1 ?? null) as typeof nr.sib1; return nr;   // FORK: 5G NR (+ SIB1 mode)
     case 'gsm': gsm.arfcn = Number(m.gsmArfcn ?? 1); gsm.band = (m.gsmBand ?? 'GSM900') as GsmBand; return gsm;   // FORK: GSM BCCH
     case 'nrf': nrf.rx.rateBps = Number(m.nrfRate ?? 2e6); nrf.rx.offsetHz = Number(m.nrfOffset ?? -1e6); nrf.rx.legacy = !!m.nrfLegacy; return nrf;   // FORK: nRF24
     case 'fox': fox.meter.offsetHz = Number(m.foxOffsetHz ?? -250_000); fox.meter.bwHz = Number(m.foxBw ?? 25_000); return fox;   // FORK: Fox Hunt

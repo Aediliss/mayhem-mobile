@@ -208,7 +208,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | Wireless · DECT RFPI only: new DECT app, base stations by their RFPI (Europe 0–9, US DECT 6.0 23–27), the B-field never read (see the DECT note) | ETSI EN 300 175-2 / -3; gr-dect2 for the R-CRC detail | gr-dect2 GPL-3.0 ✔ (file headers) |
 | [x] | Wireless · GSM BCCH: new GSM Cells app, 2G base stations by BSIC, network, LAC and cell ID from the FCCH, SCH and System Information (see the GSM BCCH note) | 3GPP TS 45.002 / 45.003 / 44.018; gr-gsm, libosmocore for bit orders and the SCH field layout | gr-gsm GPL-3.0-or-later ✔ · libosmocore gsm0503_coding.c GPL-2.0+ ✔ (file headers; layouts only, no code) |
 | [x] | Wireless · 5G NR SSB / MIB: new 5G NR Cells app, cells by PCI, beams (SSB index) and MIB from the SS/PBCH block; polar CA-SCL decoder (see the 5G NR note) | 3GPP TS 38.211 / 38.212 / 38.213 / 38.331 / 38.104; the polar reliability sequence via Sionna's polar_5G.csv; py3gpp's MATLAB known-answer BCH vector as a test | Sionna Apache-2.0 ✔ (a spec table) · py3gpp AGPL-3.0: used only to check output, no code taken |
-| [ ] | Wireless · 5G NR SIB1: CORESET#0 / search space #0 (38.213 tables 13-1…13-11), PDCCH (polar, DCI 1_0 with SI-RNTI), PDSCH (LDPC base graphs, rate recovery), SIB1 ASN.1 (PLMN, TAC, cell ID) | 3GPP; py3gpp ships bg1/bg2.csv (spec tables) | — |
+| [x] | Wireless · 5G NR SIB1: READ SIB1 on a 5G NR cell: CORESET#0 / Type0-PDCCH, DCI 1_0 (SI-RNTI), PDSCH (LDPC base graph 2), SIB1 UPER → networks, TAC, NR cell identity (see the 5G NR SIB1 note) | 3GPP TS 38.211 / 212 / 213 / 214 / 331 (tables checked against ETSI TS 138 21x V15.3.0); base graph 2 via Sionna's 5G_bg2.csv | Sionna Apache-2.0 ✔ (a spec table) |
 | [ ] | Wireless: Wi-Fi HaLow (802.11ah) | IEEE 802.11ah; needs licence-compatible 1 MHz / 2 MHz S1G tables | — |
 
 ## Notes on upstream code already in the tree
@@ -1140,6 +1140,26 @@ for "or later" first.
   traffic alone give nothing. Not done: SIB1 (its own row). Hardware: a HackRF on n41 (2.5 GHz, T-Mobile US), n77/n78
   (3.3–4.2 GHz) or n71 / n25 / n66 with 15 kHz; compare PCI and SSB with a phone's engineering screen or srsRAN's
   cell search.
+- **5G NR SIB1** (`dsp/nr/sib1.ts`, `ldpc.ts`, `sib1asn.ts`, `dft.ts`; `proc.ts` SIB1 mode; main.ts FORK block lines). READ
+  SIB1 on a cell card retunes to CORESET#0's middle subcarrier (from k_SSB, in 15 kHz units, and the Table 13-1 / 13-4
+  offset) at 19.2 MS/s (640 / 1280-point DFTs by Bluestein); 25 ms captured; the cell's PSS found by FFT correlation at
+  the SSB's offset (any, half a subcarrier too) → its PBCH again (SSB index, SFN, half frame) → the half frame's timing;
+  the Type0 monitoring slots n0 / n0 + 1 of that SSB index (Table 13-11, frame parity) → the CORESET#0 symbols; REG
+  bundles of 6, interleaved (R 2, n_shift = PCI); candidates AL 4 ×4, 8 ×2, 16 ×1; channel per RB from the PDCCH DM-RS;
+  descrambling (c_init = PCI); polar (K = A + 24, E = AL × 108) with the ones-prepended CRC24C masked by SI-RNTI → DCI 1_0
+  (FDRA RIV, TDRA, VRB-to-PRB, MCS, RV); PDSCH: Table 5.1.2.1.1-2 (type A / B), DM-RS type 1 (pos2 additional, 3 dB
+  boost, reference CORESET#0's subcarrier 0, two CDM groups without data), VRB bundles of 2 interleaved, the SSB's RBs
+  left out in its symbols; QPSK / 16QAM / 64QAM max-log LLRs; descrambling (SI-RNTI · 2^15 + PCI); TBS (≤ 3824);
+  one base graph 2 block: rate recovery at the DCI's RV, layered normalised min-sum, CRC16 → SIB1 UPER: cellSelectionInfo,
+  every PLMN-IdentityInfo (MCC-MNC with operator names, TAC, RANAC, the 36-bit NR cell identity). Four captures, then back
+  on the SSB. Verified: `test/nrsib1.test.ts` — base graph 2 parity checks and round trips (RV 0–3, Qm 2–6); DCI 1_0 round
+  trips at 24 / 48 / 96 RB and a C-RNTI CRC rejected; table rows; SIB1 UPER; at 30 kHz with k_SSB 3 (the SSB 45 kHz off
+  CORESET#0's centre, half a subcarrier off its grid) and SIB1 around the SSB through 10 dB / 3 kHz; at 15 kHz with
+  48 RB, 16QAM, interleaved VRBs, AL 8, beam 1 in slot 6 through 14 dB; the processor in SIB1 mode on int8; noise and a
+  wrong PCI give nothing. Not done: base graph 1 and more than one code block (TBS > 3824: not a SIB1 seen in practice),
+  CORESET#0 at another SCS than the SSB (Tables 13-2 / 13-3), multiplexing patterns 2 / 3 (FR2), other SIs. Hardware:
+  a HackRF on an n41 / n77 / n78 cell found by the app, READ SIB1; the network, TAC and NCI should match a phone's
+  engineering screen (or cellmapper.net for that gNB).
 - **GSM BCCH** (`dsp/gsm/coding.ts`, `si.ts`, `rx.ts`, a main.ts FORK block, registry lines). The radio at 2.1667 MS/s,
   its centre 400 kHz below the carrier (off the DC spike); the worker mixes, filters (31 taps, 150 kHz) and halves to 4
   samples a symbol. FCCH: x·x*(n−1) and x·x*(n−4) summed over 480 samples (a tone keeps the one-symbol sum coherent, GMSK

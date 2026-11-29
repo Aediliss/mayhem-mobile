@@ -6,6 +6,7 @@
  * LLRs → bchDecode. Written from the spec; no code used. No DOM.
  */
 import { fft } from '../../fft.js';
+import { dft } from './dft.js';
 import { gold } from '../cell/common.js';
 import { bchDecode, pbchScrambling, type Mib } from './pbch.js';
 
@@ -121,31 +122,38 @@ export class SsbRx {
     for (const p of picked) { const hit = this.block(xr, xi, 2 * p.pos, p.nid2, p.cfo, p.score); if (hit) hits.push(hit); }
     return hits;
   }
-  /** One block whose PSS starts near sample [at] (full rate). */
-  block(xr: Float32Array, xi: Float32Array, at: number, nid2: number, cfoHz: number, score: number): SsbHit | null {
-    if (at < 8 || at + 4 * SYM + 8 > xr.length) return null;
-    const fs = this.fs, ref = pss(nid2);
+  /**
+   * One block whose PSS starts near sample [at]. [o]: another FFT size (a wider capture: fs = nfft × the SCS) and the
+   * block's centre [shiftHz] off the capture's centre (not a whole number of bins when k_SSB is odd at 30 kHz).
+   */
+  block(xr: Float32Array, xi: Float32Array, at: number, nid2: number, cfoHz: number, score: number, o: { nfft?: number; shiftHz?: number; fs?: number } = {}): SsbHit | null {
+    const N = o.nfft ?? NFFT, SYMN = N + (144 * N) / 2048, shift = o.shiftHz ?? 0, binN = (k: number) => (k - 120 + N) % N;
+    if (at < 8 * N / NFFT || at + 4 * SYMN + 8 * N / NFFT > xr.length) return null;
+    const fs = o.fs ?? this.fs, ref = pss(nid2);
+    cfoHz += shift;
     // timing ±4 samples and the fine offset from the PSS symbol's two halves (frequency domain correlation → time)
     const sym = (start: number, cfo: number): [Float32Array, Float32Array] => {
-      const re = new Float32Array(NFFT), im = new Float32Array(NFFT), w = -2 * Math.PI * cfo / fs;
-      for (let i = 0; i < NFFT; i++) { const c = Math.cos(w * (start + i)), s = Math.sin(w * (start + i)), a = xr[start + i], b = xi[start + i]; re[i] = a * c - b * s; im[i] = a * s + b * c; }
-      fft(re, im); return [re, im];
+      const re = new Float32Array(N), im = new Float32Array(N), w = -2 * Math.PI * cfo / fs;
+      for (let i = 0; i < N; i++) { const c = Math.cos(w * (start + i)), s = Math.sin(w * (start + i)), a = xr[start + i], b = xi[start + i]; re[i] = a * c - b * s; im[i] = a * s + b * c; }
+      dft(re, im); return [re, im];
     };
     // the fine offset: PSS correlation in time, first half against second half
-    const [tr, ti] = (() => { const r = new Float32Array(NFFT), i = new Float32Array(NFFT); for (let n = 0; n < 127; n++) r[bin(56 + n)] = ref[n]; for (let q = 0; q < NFFT; q++) i[q] = -i[q]; fft(r, i); for (let q = 0; q < NFFT; q++) i[q] = -i[q] / NFFT; for (let q = 0; q < NFFT; q++) r[q] /= NFFT; return [r, i]; })();
+    const [tr, ti] = (() => { const r = new Float32Array(N), i = new Float32Array(N); for (let n = 0; n < 127; n++) r[binN(56 + n)] = ref[n]; dft(r, i); for (let q = 0; q < N; q++) { r[q] /= N; i[q] /= N; } r.reverse(); i.reverse(); const r2 = new Float32Array(N), i2 = new Float32Array(N); for (let q = 0; q < N; q++) { r2[q] = r[(q + N - 1) % N]; i2[q] = i[(q + N - 1) % N]; } return [r2, i2]; })();
     const w0 = -2 * Math.PI * cfoHz / fs;
     const corr = (t: number, from: number, to: number) => { let a = 0, b = 0; for (let i = from; i < to; i++) { const c = Math.cos(w0 * (t + i)), s = Math.sin(w0 * (t + i)), yr = xr[t + i] * c - xi[t + i] * s, yi = xr[t + i] * s + xi[t + i] * c; a += yr * tr[i] + yi * ti[i]; b += yi * tr[i] - yr * ti[i]; } return [a, b]; };
     // the timing: the full-rate correlation's peak within ±6 samples (the PSS's autocorrelation is narrow)
     let best = -1, bt = 0;
-    for (let d = -6; d <= 6; d++) { const [a, b] = corr(at + d, 0, NFFT); if (a * a + b * b > best) { best = a * a + b * b; bt = d; } }
+    const dw = Math.ceil(6 * N / NFFT);
+    for (let d = -dw; d <= dw; d++) { const [a, b] = corr(at + d, 0, N); if (a * a + b * b > best) { best = a * a + b * b; bt = d; } }
     const t0 = at + bt;
     const half = (from: number, to: number) => { let a = 0, b = 0; for (let i = from; i < to; i++) { const c = Math.cos(w0 * (t0 + i)), s = Math.sin(w0 * (t0 + i)), yr = xr[t0 + i] * c - xi[t0 + i] * s, yi = xr[t0 + i] * s + xi[t0 + i] * c; a += yr * tr[i] + yi * ti[i]; b += yi * tr[i] - yr * ti[i]; } return [a, b]; };
-    const [a1, b1] = half(0, 128), [a2, b2] = half(128, 256);
-    const cfo = cfoHz + Math.atan2(b2 * a1 - a2 * b1, a2 * a1 + b2 * b1) / (2 * Math.PI * 128 / fs);
+    const [a1, b1] = half(0, N / 2), [a2, b2] = half(N / 2, N);
+    const cfo = cfoHz + Math.atan2(b2 * a1 - a2 * b1, a2 * a1 + b2 * b1) / (2 * Math.PI * (N / 2) / fs);
     // the four symbols, 3 samples into the cyclic prefix
-    const g = [0, 1, 2, 3].map(l => sym(t0 + l * SYM - 3, cfo));
-    for (const [re, im] of g) { re[0] = 0; im[0] = 0; }   // the DC subcarrier (a radio's DC spike)
-    const Y = (l: number, k: number): [number, number] => { const q = bin(k); return [g[l][0][q], g[l][1][q]]; };
+    const back = Math.round(3 * N / NFFT), g = [0, 1, 2, 3].map(l => sym(t0 + l * SYMN - back, cfo));
+    if (!shift) for (const [re, im] of g) { re[0] = 0; im[0] = 0; }   // the DC subcarrier (a radio's DC spike)
+    // the window starts [back] samples early: undo that turn along the subcarriers
+    const Y = (l: number, k: number): [number, number] => { const q = binN(k), a = 2 * Math.PI * (k - 120) * back / N, c = Math.cos(a), s = Math.sin(a), x = g[l][0][q], y = g[l][1][q]; return [x * c - y * s, x * s + y * c]; };
     // the channel on the PSS's subcarriers, then the SSS: 336 hypotheses for N_ID1
     const H: [number, number][] = []; for (let n = 0; n < 127; n++) { const [a, b] = Y(0, 56 + n); H.push([a * ref[n], b * ref[n]]); }
     let bestS = -1, nid1 = 0;
@@ -185,7 +193,7 @@ export class SsbRx {
     for (const lmax of [this.lmax, this.lmax === 4 ? 8 : 4]) {
       const ssbIndex = lmax === 4 ? ibar & 3 : ibar, c = pbchScrambling(pci, lmax, ssbIndex), l2 = Float32Array.from(llr, (v, i) => (c[i] ? -v : v));
       const mib = bchDecode(l2, lmax, pci);
-      if (mib && (lmax !== 4 || mib.hrf === ibar >> 2)) return { pci, ssbIndex, hrf: mib.hrf, mib, pos: t0, cfoHz: Math.round(cfo), snrDb: Math.round(snrDb * 10) / 10, pssScore: Math.round(score * 100) / 100, lmax };
+      if (mib && (lmax !== 4 || mib.hrf === ibar >> 2)) return { pci, ssbIndex, hrf: mib.hrf, mib, pos: t0, cfoHz: Math.round(cfo - shift), snrDb: Math.round(snrDb * 10) / 10, pssScore: Math.round(score * 100) / 100, lmax };
     }
     return null;
   }
