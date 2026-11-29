@@ -563,7 +563,8 @@ for "or later" first.
   spreads them, which the "larger of two samples" read allows for); garbling from overlapping replies is not resolved.
   Hardware: Flights at 1090 MHz, 2 Msps, within reach of an SSR radar (most airports): MODE A/C should appear in the
   header; general-aviation squawks such as 1200 / 7000 / 2000 with no Mode-S aircraft should be listed on their own.
-- **Phase 2 · BLE: AUTO, extended advertising, PHY** (`src/dsp/ble-ext.ts`, `test/ble-ext.test.ts`): written from
+- **Phase 2 · BLE: AUTO, extended advertising, PHY** (AUTO was dropped at the upstream merge of 2026-11-29: upstream's HOP
+  does the same, with per-channel tags and a SHOW filter; LONG RANGE stops HOP) (`src/dsp/ble-ext.ts`, `test/ble-ext.test.ts`): written from
   Bluetooth Core 5.x Vol 6 (no code used). AUTO steps the receiver through channels 37 → 38 → 39, 1.5 s each, until a
   channel is picked or the app is left. The receiver reads BLE 5's full 8-bit length and accepts ADV_EXT_IND (type 7,
   1-255 bytes; legacy PDUs stay 6-37), its buffer grown to 260 bytes. The Common Extended Advertising header is read:
