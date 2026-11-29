@@ -152,6 +152,7 @@ export const APP_NEEDS: Record<string, AppNeeds> = {
   atsc3: { freqHz: 557_000_000, rateHz: 6_144_000 },   // FORK: ATSC 3.0 (6.144 MS/s: a HackRF)
   btbr: { freqHz: 2_441_000_000 },   // FORK: Bluetooth Classic (2.4 GHz: a HackRF)
   dect: { freqHz: 1_897_344_000 },   // FORK: DECT (1.9 GHz: a HackRF)
+  goes: { freqHz: 1_694_100_000, rateHz: 2_400_000 },   // FORK: GOES HRIT (1694.1 MHz: an RTL-SDR reaches it; a dish and an LNA either way)
   nr: { freqHz: 2_506_950_000, rateHz: 7_680_000 },   // FORK: 5G NR (an SSB is 3.6 or 7.2 MHz wide: a HackRF)
   amhd: { freqHz: 910_000, rateHz: 2_976_750 },   // FORK: AM HD (MW: an RTL-SDR with direct sampling, or a HackRF from 1 MHz)
   drm: { freqHz: 7_450_000, rateHz: 2_400_000 },   // FORK: DRM (HF / MW: a HackRF from 1 MHz; an RTL-SDR with direct sampling)
