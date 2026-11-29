@@ -202,7 +202,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
   Verified: `test/atsc3.test.ts`. Every 8-bit value round-trips through the cyclic shift coding, tolerating ±3 samples of error. Bootstraps of versions 0.0 and 1.0, built from the standard's formulas, are found among noise-like signal through 1.2 kHz offset at 3 dB SNR and their fields read exactly. Noise gives none. Chromium: the app opens, tunes, no console errors. The L1 basic / detail (A/322: LDPC, BCH) and everything after are not decoded. Hardware: a US NextGen TV station (most metro areas), HackRF at 6.144 MS/s. | ATSC A/321:2026-06 (supplied by the owner) | spec ✔ |
 | [ ] | Broadcast: ATSC 3.0 L1 basic / detail (A/322: preamble OFDM, LDPC + BCH, the L1 fields: what PLPs carry what) | ATSC A/322 | spec |
 | [x] | Wireless · Wi-Fi b/g beacons: 802.11b DSSS 1 / 2 Mbit/s (long and short preamble) beside the 802.11a/g OFDM receiver in the Wi-Fi app (see the Wi-Fi note) | IEEE 802.11-2020 cl. 15–17 | written from the specification |
-| [ ] | Wireless: 5G NR SSB/MIB/SIB1, GSM BCCH, Zigbee/Thread, BT Classic LAP, Wi-Fi HaLow, Reticulum/RNode, DECT RFPI only | 3GPP; gr-ieee802-11; gr-ieee802-15-4; libbtbb; srsRAN | gr-ieee802-11 GPL-3.0 ✔ · gr-ieee802-15-4 GPL-3.0 ✔ · libbtbb GPL-2.0-or-later ✔ · srsRAN_4G AGPL-3.0 ✔ |
+| [x] | Wireless · Zigbee / Thread: new Zigbee / Thread app, IEEE 802.15.4 O-QPSK on channels 11–26 (see the Zigbee note) | IEEE 802.15.4-2020 cl. 7, 12 | written from the specification |
+| [ ] | Wireless: 5G NR SSB/MIB/SIB1, GSM BCCH, BT Classic LAP, Wi-Fi HaLow, Reticulum/RNode, DECT RFPI only | 3GPP; gr-ieee802-11; gr-ieee802-15-4; libbtbb; srsRAN | gr-ieee802-11 GPL-3.0 ✔ · gr-ieee802-15-4 GPL-3.0 ✔ · libbtbb GPL-2.0-or-later ✔ · srsRAN_4G AGPL-3.0 ✔ |
 
 ## Notes on upstream code already in the tree
 
@@ -1108,6 +1109,19 @@ for "or later" first.
   EN73) at 1620 Hz / 2.8 s as WSJT-X shows. Not done: WSJT-X's a-priori and list decoding, averaging, the fast-fading
   metric (its 30A ionoscatter and 60B troposcatter samples do not decode here), T/R 300 s (too heavy in a browser).
   Hardware: 6 m Q65-30A around 50.275 MHz USB, or 2 m / 70 cm EME nets on 60A/B with a big antenna; compare with WSJT-X.
+- **Zigbee / Thread** (`dsp/zigbee.ts`, main.ts FORK block, worker / radio.ts registry lines). IEEE 802.15.4 O-QPSK at
+  2 Mchip/s read as MSK: a discriminator, summed per chip (a running sum), correlated against each symbol's sign
+  pattern — made by running the standard's modulator once, so it matches by construction (the first chip, which
+  depends on the symbol before, is left out); a window with silent chips does not count (an energy-normalised
+  correlation scored 1.0 on a burst's edge). Preamble symbol 0, SFD 7 / A, PHR, PSDU, FCS (CRC-16 ITU-T); the MAC
+  header (type, sequence, PAN, short / long addresses, security flag), Zigbee beacon payloads (stack profile, protocol
+  version, extended PAN, joining permitted) and Thread beacons (network name, extended PAN). The app: channel chips,
+  SCAN (2 s a channel, staying 6 s after a frame), one card per PAN with its devices and frame types, the log. Payloads
+  are not opened (AES-CCM). 0.53 s of CPU per second of 4 MS/s. Verified: `test/zigbee.test.ts` — the chip table's
+  structure; MAC and beacon parsing; a Zigbee beacon, a Thread beacon and a data frame through the modulator at 6 dB
+  and 60 kHz; a frame with one wrong symbol fails its FCS (a few dozen flipped chips do not: the spreading corrects
+  them); noise gives nothing. Chromium: the app opens, chips retune. Hardware: HackRF near a Zigbee hub (Hue bridge,
+  SmartThings) or a Thread border router (HomePod mini, Nest Hub): SCAN finds its channel, beacons name the network.
 - **Wi-Fi / Remote ID over Wi-Fi** (`dsp/wifi/`: `ofdm.ts` the 802.11 legacy OFDM receiver written from IEEE 802.11-2020
   clause 17 — packet detection by the short training field's 16-sample autocorrelation (running sums, 0.23 s of CPU per
   second of 20 MS/s), coarse offset from it, timing on the long training symbol, fine offset from its repeat, channel
