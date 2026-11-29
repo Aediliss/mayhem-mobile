@@ -141,9 +141,14 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 
 | Done | Item | Reference | License |
 |---|---|---|---|
-| [ ] | Mayhem parity: NRF24 (`nrf_rx`), Sigfox (`ui_sigfrx`), Horus Binary (`horus_rx`), analog TV, AFSK RX | Mayhem; horusdemodlib | Mayhem GPL-3.0 ✔ · horusdemodlib LGPL-2.1 ✔ |
-| [ ] | Pagers: GSC; more on-site pagers | spec / recordings | — |
-| [ ] | CubeSat telemetry: FUNcube BPSK 1200, GMSK 9600 beacons | gr-satellites | GPL-3.0 ✔ |
+| [x] | Horus Binary v1 / v2 (balloon telemetry) in Ham Radio → DIGITAL, positions to Ham Map | horusdemodlib (horus_l2.c, golay23.c, decoder.py) | LGPL-2.1 ✔ (LICENSE) |
+| [x] | NRF24 (nRF24L01+ Enhanced ShockBurst / ShockBurst, promiscuous) as its own app | Nordic nRF24L01+ Product Specification v1.0 | spec only (no Mayhem code used) |
+| [x] | Analog broadcast TV (NTSC-M / PAL-B/G picture, black and white) as its own app | FCC 47 CFR 73.603 and CEPT channel plans (facts); the FPV app's video code | own |
+| [x] | Mayhem parity: AFSK RX — DIGITAL mode AFSK in Ham Radio, presets Bell 202 (1200 Bd 1200/2200), Bell 103 originate / answer (300 Bd 1270/1070, 2225/2025), V.23 (1200 Bd 1300/2100) and its 75 Bd back channel (390/450); async serial 8N1, one-bit sliding DFTs at mark and space, the start edge times each character, a framing error drops it; the squelch opens on five letters or digits in a row that frame well and shows them. Verified: `test/afsk.test.ts` (every preset: clean text whole, and through noise 10 Hz off — 12 dB SNR in 3 kHz at 1200 Bd, 6 dB slower; noise alone prints nothing). Hardware: an APRS / Bell 202 signal (144.390 / 144.800 MHz NFM, preset BELL 202 shows the raw bytes) or a dial-up modem's audio played into AUDIO IN; Bell 103 from an acoustic coupler or a TTY. | Mayhem (own code, from the modem standards) | facts ✔ |
+| [-] | Mayhem parity: Sigfox (`ui_sigfrx`) — nothing to port: Mayhem's Sigfox RX is a stub (its baseband `proc_sigfrx.cpp` `execute()` is empty; the UI only marks the strongest bin of 868.11 MHz ± 384 kHz). A real uplink decoder (DBPSK 100 bit/s ultra-narrowband, frame CRC-16; payloads are authenticated, not decodable beyond ID / sequence) needs the frame format: candidates are Sigfox's published radio specification and Florian Euchner's renard (licence not yet checked). Deferred until one is checked. | Mayhem | Mayhem GPL-3.0 ✔ (stub) |
+| [ ] | Pagers: GSC — **blocked**: no published specification found. Patents (US 4,427,980 / 4,423,416 and others) give the outline: 300 / 600 bit/s NRZ, 28 comma bits, a preamble word sent 18 times, a start code, two-word addresses from a 100-word subset of the Golay (23,12) code, BCH (15,7) data blocks, an inverted preamble for batch mode. They do not give the address-to-codeword tables, so addresses cannot be read. The full description is Motorola's "A Guide to the Golay Sequential Code" (not found online). More on-site pagers: needs recordings | Motorola GSC guide (not found); patents | — |
+| [x] | CubeSat telemetry: FUNcube (AO-73, EO-88 / Nayif-1, UKube-1, JY1Sat) — DIGITAL mode FUNCUBE in Ham Radio (USB). Our own DBPSK 1200 Bd modem: the carrier comes from the x² line, the 8 sample phases are detected differentially, and the distributed sync is searched. AO-40 FEC is ported from gr-satellites: the 80×65 deinterleaver, the K=7 Viterbi (0x4F / 0x6D inverted, terminated), the CCSDS descrambler, and 2 × RS(160,128) from the CCSDS RS(255,223) in conventional basis. FUNcube-1 / Nayif-1 real-time fields: sequence number, battery, solar current, RF temperature, eclipse / safe mode, fitter messages. Verified: `test/funcube.test.ts`. gr-satellites' AO-73 test frame decodes to its reference: the Viterbi output and the frame bytes. The RS repairs bursts. DBPSK audio decodes at 3 dB SNR in 2.4 kHz with the carrier found. Noise decodes nothing. Hardware: AO-73 on 145.935 MHz USB (or EO-88 145.940, JY1Sat 145.840) on a sunlit pass with a 2 m antenna; tune so the signal sits in the audio passband, retuning for Doppler every minute or two. | gr-satellites (ao40_fec_deframer, telemetry/funcube.py) | GPL-3.0-or-later ✔ (LICENSE; SPDX headers) |
+| [ ] | CubeSat telemetry: GMSK 9600 beacons (G3RUH AX.25 is in `dsp/g3ruh.ts`: a satellite list / Doppler helper is the remaining part) | gr-satellites | GPL-3.0 ✔ |
 | [ ] | GOES HRIT/LRIT/EMWIN, Meteor HRPT (dish + LNA; say so in UI) | goestools; SatDump | check |
 | [ ] | Broadcast: DAB/DAB+, DRM, FM SCA (67/92 kHz), AM HD Radio (if missing), ATSC 3.0 bootstrap/L1, WWV/WWVH | ETSI specs; qt-dab / dab-cmdline | spec · check |
 | [ ] | Wireless: 5G NR SSB/MIB/SIB1, GSM BCCH, Wi-Fi b/g beacons, Zigbee/Thread, BT Classic LAP, Wi-Fi HaLow, Reticulum/RNode, DECT RFPI only | 3GPP; gr-ieee802-11; gr-ieee802-15-4; libbtbb; srsRAN | gr-ieee802-11 GPL-3.0 ✔ · gr-ieee802-15-4 GPL-3.0 ✔ · libbtbb GPL-2.0-or-later ✔ · srsRAN_4G AGPL-3.0 ✔ |
@@ -1144,6 +1149,50 @@ for "or later" first.
   antenna switcher), a map with bearing lines. Hardware: a handheld on 146.565 MHz low power in a park, a phone with a
   compass, the HackRF / dongle with a small Yagi: turn slowly, the bearing should point at the handheld within one or
   two sectors; walk toward it and step the gain down as it saturates.
+- **Horus Binary** (`dsp/ham/horus.ts`; FORK edits in the worker (the decoder, its packets to the page) and main.ts
+  (the DIGITAL tile, packets with a position to Ham Map as DV stations "HORUS<id>"); `test/horus.test.ts`): layer 2
+  ported from horusdemodlib (LGPL-2.1): the "$$" unique word, Golay (23,12) parity per 12 payload bits, the algebraic
+  interleaver (b 337 / 389), the 16-bit DVB additive scrambler, CRC-16; the v1 / v2 layouts from decoder.py. Its
+  decoder never Golay-decodes the last, partial word: those bits are taken as sent (the code is systematic) and the CRC
+  decides. Modem written here: 4FSK at 100 baud, the tones as the strongest evenly spaced peaks of the last 4 s, fitted
+  to a line and smoothed (found on horusdemodlib's v2 sample: the raw peaks, smeared ±30 Hz at 270 Hz spacing,
+  decoded 1 packet of 8; the fit over 4 s decodes all 8), ten symbol phases, a collector for every unique word (a false
+  match in the preamble must not hide the real one: found while testing), the last 4 s replayed when the tones lock.
+  Tests: CRC check value, Golay, interleaver; v1 and v2 through the codec with 20 bit errors; the modem at 270 and
+  200 Hz spacing through noise; noise gives nothing; horusdemodlib's own samples (fixtures, LGPL-2.1): the v1 packet at
+  Eb/No 4.5 dB ending 1C9A9545 and all eight v2 packets including ...0102030405060708091DBB, as its CMake tests expect.
+  Not done: Horus v3 (ASN.1) and the payload-ID → callsign list (fetched from GitHub by horusdemodlib: a network
+  request), RTTY telemetry. Hardware: a Horus balloon launch (they are announced on the UKHAS / Project Horus lists),
+  usually 434.200-434.660 MHz USB; compare with horus-gui and the SondeHub-Amateur map.
+- **NRF24** (`dsp/nrf24.ts`; FORK edits in the worker (the processor; rate, IF and legacy from the app message), main.ts
+  (the NRF24 app: channel, SCAN, rate, LEGACY, devices by address, the log), radio.ts (APP_NEEDS 2.4 GHz);
+  `test/nrf24.test.ts`): written from the nRF24L01+ specification: GFSK at 250 kbit/s, 1 or 2 Mbit/s, MSB first, the
+  preamble 0xAA / 0x55 by the address's first bit, 3-5 byte address, ESB's 9-bit control field, 0-32 byte payload, CRC-8
+  (0x07 from 0xFF) or CRC-16 (0x1021 from 0xFFFF) over address, control field and payload. Promiscuous, as Travis
+  Goodspeed's sniffing: after a preamble every address width and frame shape is tried and the CRC decides. The channel
+  1 MHz off the radio's centre (DC spike), mixed down, a one-bit low-pass, the FM discriminator; bursts gated on energy
+  10× the floor and searched only at their start (one preamble byte alone would find frames in noise), the carrier
+  offset as the mean of the first 8 bits, one bit stream per sample phase. Found while testing: the floor must start from
+  the first samples' mean (from zero, the first noise was a burst that never ended). Tests: ESB at 2 Mbit/s (5-byte
+  address, PID, 10-byte payload, CRC-16, 80 kHz off, 20 dB), 1 Mbit/s (3-byte address, CRC-8, no-ack), 250 kbit/s
+  (4-byte), an empty ACK; legacy ShockBurst with LEGACY; a flipped bit and noise give nothing; the CRC-16 check value.
+  Browser: the app, rate and channel, no console errors. Not done: following frequency-hopping devices (SCAN finds them
+  on one channel at a time), decrypting anything (many keyboards encrypt; by design), Bluetooth-mode nRF52s (the
+  Bluetooth app). Hardware: a HackRF near a cheap 2.4 GHz wireless mouse or an nRF24 sensor (an Arduino with an
+  nRF24L01 module and the RF24 library's GettingStarted sketch: channel 76, 1 Mbit/s, address "1Node"): its address
+  and payloads should appear; compare with an nRF24 sniffer (e.g. a second module in promiscuous mode).
+- **Analog TV** (`dsp/atv.ts`; FORK edits in the worker (the processor; channel and IF from the app message), main.ts
+  (the Analog TV app, id `atvx`: US / Europe plans, channel chips, SCAN, the picture), radio.ts (APP_NEEDS);
+  `test/atv.test.ts`): the vision carrier (AM-VSB, negative modulation) mixed to 0 Hz, its envelope low-passed over 0.25
+  µs (video under ~4 MHz, the first null near the sound carrier's beat) and handed to the FPV app's own video code
+  (lookForVideo: the standard by line rate and the sync polarity; buildField: a field in grayscale). The vision carriers
+  of US channels 2-36 (FCC 47 CFR 73.603) and European E2-E12, 21-69. 40 ms looked at every 250 ms; 20 MS/s on a
+  HackRF (2 MHz off the carrier), 2.4 MS/s on a dongle (a blurred picture). Tests: NTSC and PAL with a sound carrier
+  and noise: the standard, and a field whose eight bars rise from black to white; noise is not video; the channel
+  plans. Browser: the app, region, a channel, no console errors. Not done: colour (NTSC / PAL chroma), the sound
+  carrier (FM, 4.5 / 5.5 MHz up), SECAM, teletext / closed captions. Hardware: an RF modulator (an old games console
+  or VCR's channel 3 / 4 output, or a CCTV modulator) into a dummy load or a short wire near the HackRF: its picture,
+  in black and white; where low-power analog stations still broadcast, SCAN finds them.
 - **Feld Hell** (`dsp/ham/hell.ts`; FORK edits in the worker (the strip to SSTV's picture panel, PSK31's
   centre buttons) and main.ts (the DIGITAL tile, the panel without SSTV's or WEFAX's buttons, the caption);
   `test/hell.test.ts`): written from the mode's definition: one keyed tone, 245 pixels a second, 14 to a column. The

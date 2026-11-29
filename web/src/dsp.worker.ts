@@ -15,6 +15,8 @@ import { JamProcessor } from './dsp/jam.js';   // FORK: jamming detection
 import { GpsProcessor } from './dsp/gps/acq.js';   // FORK: GPS L1 monitor
 import { SurveyProcessor } from './dsp/survey.js';   // FORK: Site Survey
 import { FoxProcessor } from './dsp/foxhunt.js';   // FORK: Fox Hunt
+import { NrfProcessor } from './dsp/nrf24.js';   // FORK: nRF24
+import { AtvProcessor } from './dsp/atv.js';   // FORK: analog TV
 import { NavtexDecoder } from './dsp/navtex.js';   // FORK: NAVTEX
 import { CarrierMeter } from './dsp/ppm.js';
 import { fft, hann, loadIqAt, accumulatePower, powerDbFrom } from './fft.js';
@@ -86,6 +88,9 @@ import { IfkDecoder } from './dsp/ham/ifk.js';   // FORK: DominoEX / Thor
 import { HfPacketDecoder } from './dsp/ham/hfpacket.js';   // FORK: HF packet
 import { AleDecoder } from './dsp/ham/ale.js';   // FORK: 2G ALE
 import { SelcallDecoder } from './dsp/ham/selcall.js';   // FORK: HF DSC / selcall
+import { HorusDecoder } from './dsp/ham/horus.js';   // FORK: Horus Binary
+import { AfskDecoder, AFSK_PRESETS } from './dsp/ham/afsk.js';   // FORK: AFSK RX
+import { FuncubeDecoder } from './dsp/sat/funcube.js';   // FORK: FUNcube telemetry
 import { Js8Decoder, type Js8Decode } from './dsp/js8/decoder.js';
 import { loadJsc } from './dsp/js8/varicode.js';
 import { DmrDecoder } from './dsp/ham/dmr.js';
@@ -171,6 +176,8 @@ const jam = new JamProcessor(emit);   // FORK: jamming detection (dsp/jam.ts)
 const gps = new GpsProcessor(emit);   // FORK: GPS L1 monitor (dsp/gps/acq.ts)
 const survey = new SurveyProcessor(emit);   // FORK: Site Survey (dsp/survey.ts)
 const fox = new FoxProcessor(emit);   // FORK: Fox Hunt (dsp/foxhunt.ts)
+const nrf = new NrfProcessor(emit);   // FORK: nRF24 (dsp/nrf24.ts)
+const atv = new AtvProcessor(emit);   // FORK: analog TV (dsp/atv.ts)
 const tpms = new TpmsDecoder(emit);
 const acars = new AcarsDecoder(emit);
 const vdl2 = new Vdl2Decoder(emit);
@@ -297,6 +304,16 @@ hfpacket.onText = (t, meta) => { if (digiMode === 'packet') post({ type: 'digi',
 hfpacket.onFrame = bytes => post({ type: 'ax25', bytes });
 // FORK: 2G ALE and HF DSC / CCIR 493 selcall: their calls into DIGITAL's text
 const ale = new AleDecoder(), selcall = new SelcallDecoder();
+// FORK: Horus Binary (balloon telemetry): text into DIGITAL, each packet to the page (Ham Map)
+const horus = new HorusDecoder();
+horus.onText = (t, meta) => { if (digiMode === 'horus') post({ type: 'digi', from: 'HORUS', text: t, meta }); };
+horus.onPacket = h => post({ type: 'horus', h });
+// FORK: AFSK RX (any tone pair, async serial text)
+const afsk = new AfskDecoder();
+afsk.onText = (t, meta) => { if (digiMode === 'afsk') post({ type: 'digi', from: 'AFSK', text: t, meta }); };
+// FORK: FUNcube / AO-40 FEC satellite telemetry
+const funcube = new FuncubeDecoder();
+funcube.onText = (t, meta) => { if (digiMode === 'funcube') post({ type: 'digi', from: 'FUNCUBE', text: t, meta }); };
 for (const d of [ale, selcall]) d.onText = (t, meta) => { if (digiMode === d.name.toLowerCase()) post({ type: 'digi', from: d.name, text: t, meta }); };
 const hell = new HellDecoder();   // FORK: Feld Hell: its strip goes to the SSTV picture panel
 hell.onImage = img => post({ type: 'sstv', ...img }, [img.rows.buffer]);
@@ -386,8 +403,9 @@ function setDigital(mode: string, opts: Record<string, unknown>): void {
   if (typeof opts.q65Period === 'number') q65.setPeriod(opts.q65Period);   // FORK: Q65
   if (typeof opts.q65Sub === 'number') q65.sub = opts.q65Sub;
   if (typeof opts.ifkSpeed === 'number') for (const d of ifk) d.setSpeed(opts.ifkSpeed);   // FORK: DominoEX / Thor
+  if (typeof opts.afsk === 'string' && opts.afsk !== afsk.preset.id) { const p = AFSK_PRESETS.find(x => x.id === opts.afsk); if (p) afsk.setPreset(p); }   // FORK: AFSK RX
   if (typeof opts.rttyBaud === 'number') rtty.configure(opts.rttyMark as number ?? 2125, opts.rttyShift as number ?? 170, opts.rttyBaud, !!opts.rttyRev);
-  const wanted = mode === 'off' ? [] : mode === 'auto' ? digiAll : mode === 'ft8' ? [ft8] : mode === 'wspr' ? [wspr] : mode === 'fst4w' ? [fst4w] : mode === 'fst4' ? [fst4] : mode === 'jt65' ? [jt65] : mode === 'jt9' ? [jt9] : mode === 'q65' ? [q65] /* FORK: Q65 */ : mode === 'hell' ? [hell] : mode === 'olivia' ? [olivia] : mode === 'contestia' ? [contestia] : textMore.some(d => d.name.toLowerCase() === mode) ? textMore.filter(d => d.name.toLowerCase() === mode) : mode === 'wefax' ? [wefax] : mode === 'msk144' ? [msk144] : mode === 'packet' ? [hfpacket] : mode === 'ale' ? [ale] : mode === 'selcall' ? [selcall] /* FORK: WSPR, FST4W, WEFAX, MSK144, HF packet, ALE, selcall */ : mode === 'sstv' ? [sstv] : digiAll.filter(d => d.name.toLowerCase() === mode);
+  const wanted = mode === 'off' ? [] : mode === 'auto' ? digiAll : mode === 'ft8' ? [ft8] : mode === 'wspr' ? [wspr] : mode === 'fst4w' ? [fst4w] : mode === 'fst4' ? [fst4] : mode === 'jt65' ? [jt65] : mode === 'jt9' ? [jt9] : mode === 'q65' ? [q65] /* FORK: Q65 */ : mode === 'hell' ? [hell] : mode === 'olivia' ? [olivia] : mode === 'contestia' ? [contestia] : textMore.some(d => d.name.toLowerCase() === mode) ? textMore.filter(d => d.name.toLowerCase() === mode) : mode === 'wefax' ? [wefax] : mode === 'msk144' ? [msk144] : mode === 'packet' ? [hfpacket] : mode === 'ale' ? [ale] : mode === 'selcall' ? [selcall] : mode === 'horus' ? [horus] : mode === 'afsk' ? [afsk] : mode === 'funcube' ? [funcube] /* FORK: WSPR, FST4W, WEFAX, MSK144, HF packet, ALE, selcall, Horus, AFSK, FUNcube */ : mode === 'sstv' ? [sstv] : digiAll.filter(d => d.name.toLowerCase() === mode);
   for (const d of wanted) if (!ham.digital.includes(d)) d.reset();
   ham.digital = wanted;
 }
@@ -666,6 +684,8 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'beacon406': beacon406.centerHz = centreHz; return beacon406;   // FORK: 406 MHz beacons
     case 'homing': homing.centerHz = centreHz; return homing;   // FORK: 121.5 MHz homing
     case 'navtex': navtex.centerHz = centreHz; return navtex;   // FORK: NAVTEX
+    case 'atv': atv.tune(String(m.atvCh ?? ''), Number(m.atvOffset ?? -2e6)); return atv;   // FORK: analog TV
+    case 'nrf': nrf.rx.rateBps = Number(m.nrfRate ?? 2e6); nrf.rx.offsetHz = Number(m.nrfOffset ?? -1e6); nrf.rx.legacy = !!m.nrfLegacy; return nrf;   // FORK: nRF24
     case 'fox': fox.meter.offsetHz = Number(m.foxOffsetHz ?? -250_000); fox.meter.bwHz = Number(m.foxBw ?? 25_000); return fox;   // FORK: Fox Hunt
     case 'survey': survey.begin(Number(m.surveyHz) || centreHz); return survey;   // FORK: Site Survey (each span's pass goes out on the next)
     case 'gps': if (typeof m.gpsClockHz === 'number') gps.setClock(m.gpsClockHz); return gps;   // FORK: GPS L1 monitor
