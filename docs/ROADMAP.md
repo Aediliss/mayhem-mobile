@@ -1544,3 +1544,14 @@ for "or later" first.
   codec2 here was not possible), so the speech quality is unverified; 2020 / 2020B (LPCNet) are out of scope.
   Hardware: 14.236 MHz USB (the FreeDV calling frequency; 7.177, 3.625 too), or FreeDV GUI transmitting 700D / 700E into
   a sound loop through AUDIO IN; compare text, sync and speech with FreeDV GUI's own receive.
+- **UI: the grouped Home and a shorter bar** (`src/ui/launcher.ts`, `src/ui/launcher-view.ts`, `src/ui/glyphs-fork.ts`; FORK
+  edits in main.ts (renderLauncher, noteOpened, the bar's keys), glyphs.ts (the fallback) and a FORK block at the end of
+  styles.css; `test/launcher.test.ts`). Sixty-odd apps under upstream's four headings made one endless row on Home and
+  in the bar. Home is now one scrolling page: the waterfall, volume and bands, then a pinned search box (by name or by
+  what an app hears: "planes", "wifi", "weather"), RECENT, and every app in one of nine plain-language groups that fold
+  shut with a tap; EDIT hides apps (they wait under a folded HIDDEN group; search still finds them). The bar holds the
+  apps used lately, then the ones ticked in Settings, BAR; a bar never changed from upstream's every-app default starts
+  from eight everyday apps, once. The fork's 24 apps that fell back to a generic dot have glyphs of their own.
+  Verification: Chromium at iPhone 13 and 1400×900, no console errors; search, fold, EDIT / hide / DONE, RECENT and the
+  bar exercised; the test checks every app in main.ts's APPS sits in exactly one group and has a glyph. Next: the app
+  screens one at a time (long about text, crowded control columns), as the user picks them.

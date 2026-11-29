@@ -11,6 +11,8 @@ import type { P25Status } from './dsp/ham/p25.js';
 import { lookupCall, offlineInfo, latLonToGrid, gridToLatLon, distanceBearing, toAdif, fromAdif, bandOfHz, parseCall, type Qso, type CallInfo } from './callsign.js';
 import { SKINS, applySkin, currentSkin, loadSkin } from './theme.js';
 import { glyph } from './glyphs.js';
+import { loadLaunch, saveLaunch, noteRecent, barKeys, BAR_STARTER } from './ui/launcher.js';   // FORK: the grouped Home
+import { launcherHtml, mountLauncher } from './ui/launcher-view.js';   // FORK: the grouped Home
 import { Scope, WF_ICON, centredLabels, rangeLabels, rowToSpec, setWaterfallLut } from './scope.js';
 import { btleChannelFreq } from './dsp/btle.js';
 import { WIDE_CENTRE, WIDE_RATE } from './dsp/blewide.js';   // FORK: BLE long range
@@ -233,6 +235,10 @@ const APPS: AppDef[] = [
 /** Apps folded into another app's tile and bar key: VDL2 is the second band of Flight Messages. */
 const MERGED_INTO: Partial<Record<AppId, AppId>> = { vdl2: 'acars', hfdl: 'acars' };   // FORK: + hfdl
 const keyOf = (id: AppId | null) => id ? MERGED_INTO[id] ?? id : id;
+// FORK: Home's choices (apps hidden, groups folded, apps used lately); ui/launcher.ts
+const LAUNCH_KEY = 'mad.launch';
+const launchPrefs = (() => { try { return loadLaunch(localStorage.getItem(LAUNCH_KEY)); } catch { return loadLaunch(null); } })();
+function saveLaunchPrefs(): void { try { localStorage.setItem(LAUNCH_KEY, saveLaunch(launchPrefs)); } catch { /* storage blocked */ } }
 /** Whether the connected radio hides this app (an RTL-SDR hides TX and Troll; see app-visibility.ts). */
 const hiddenApp = (id: AppId | null | undefined) => appHidden(id, radio?.kind);
 const FLIGHT_MSGS_KEY = 'mm.flightmsgs.band';
@@ -2352,16 +2358,13 @@ function renderLauncher(view: HTMLElement): void {
     <section class="visual launch-visual">${readoutHtml()}<div id="launch-scope" class="launch-scope"></div><div id="launch-line" class="launch-line"></div>
     ${volCardHtml('home', 'home-vol')}
     <div class="launch-radio"><div class="caption">BANDS</div>${hsHtml(`<div class="row wrap bandrow">${bandChipsHtml()}</div>`, 'bandhs')}<div class="launch-gain"></div></div></section>
-    <section class="controls launch-side"><div class="grid launch-grid">${(['Receive', 'Analyze', 'Transmit', 'Tools'] as const).map(c => {
-      const apps = APPS.filter(a => a.cat === c && !MERGED_INTO[a.id]); if (!apps.length) return '';
-      // each group's name over its tiles: a grid two to a row on a phone, one sideways row when wide (as on iPad)
-      return `<div class="lgrp"><div class="gcat" style="color:${tint(c)}">${c.toUpperCase()}</div><div class="lgrp-in">` + apps.map(a => `<button class="tile" data-app="${a.id}" style="--tint:${tint(a.cat)}"><span class="wm">${glyph(a.id, tintHex(a.cat), 84)}</span><div class="tile-top"><span class="badge">${glyph(a.id, tintHex(a.cat), 26)}</span><span class="cat">${a.cat.toUpperCase()}</span></div><div class="tile-title${a.title.length > 12 ? ' long' : ''}">${a.title}</div><div class="tile-blurb" data-blurb="${a.blurb}">${a.blurb}</div></button>`).join('') + '</div></div>';
-    }).join('')}</div>
+    <section class="controls launch-side fl-side">${launcherHtml(APPS.filter(a => a.id !== 'settings' && !MERGED_INTO[a.id]).length) /* FORK: the grouped Home (ui/launcher-view.ts) replaces the four headings' tile rows */}
     <div class="foot"><span id="version">${versionText}</span> · <a id="release-link" href="${releaseUrl}">release</a> · ${'' /* FORK: fork source + upstream credit */}<a href="${FORK_REPO}">source</a> · GPL-3.0 · ${esc(FORK_NAME)}, from <a href="${UPSTREAM_REPO}">Mayhem Mobile</a> · a port of <a href="https://github.com/portapack-mayhem/mayhem-firmware">PortaPack Mayhem</a><br>made by <a href="https://rocketgod.dev">RocketGod</a> · The Pirates' Plunder · <a href="https://discord.gg/thepirates">discord.gg/thepirates</a></div></section>`;
   scope = attach(tunableScope('launch-scope', 70, 90));
   scope.setLabels(centredLabels(state.freq, state.rate));
   wireVolCard(view, 'home');
-  qa<HTMLButtonElement>('[data-app]', view).forEach(b => b.onclick = () => openPicked(b.dataset.app as AppId));
+  // FORK: the grouped Home: search, groups that fold, EDIT to hide apps (ui/launcher-view.ts)
+  mountLauncher(view.querySelector<HTMLElement>('.fl-side')!, { apps: APPS.filter(a => a.id !== 'settings' && !MERGED_INTO[a.id]), glyph, tint, tintHex, prefs: launchPrefs, save: saveLaunchPrefs, open: id => openPicked(id as AppId), after: () => refreshLauncherLimits() });
   // Restore the app strip to where it was, and keep track as it moves, so opening an app and coming back does not
   // jump it to the start (the strip scrolls sideways on a phone, down on a wide screen — remember both).
   const strip = view.querySelector<HTMLElement>('.launch-side');
@@ -2392,7 +2395,7 @@ function refreshLauncherLimits(): void {
     b.style.display = hiddenApp(id as AppId) ? 'none' : '';
   });
   // a group whose every tile is hidden (TRANSMIT on an RTL-SDR) goes too, name and all
-  qa<HTMLElement>('.lgrp').forEach(g => { g.style.display = qa<HTMLElement>('[data-app]', g).every(b => b.style.display === 'none') ? 'none' : ''; });
+  qa<HTMLElement>('.lgrp, .fl-g' /* FORK: + the grouped Home's groups */).forEach(g => { g.style.display = qa<HTMLElement>('[data-app]', g).every(b => b.style.display === 'none') ? 'none' : ''; });
   applyRadioApps();
 }
 /** What the bar was last built for: whether the transmit apps were hidden. */
@@ -13724,10 +13727,19 @@ const BAR_KEY = 'mm.bar';
 const barPrefs: BarState = (() => { try { return loadBar(localStorage.getItem(BAR_KEY), BAR_DEFAULT); } catch { return loadBar(null, BAR_DEFAULT); } })();
 function saveBarPrefs(): void { try { localStorage.setItem(BAR_KEY, saveBar(barPrefs, BAR_DEFAULT)); } catch { /* storage blocked */ } }
 /** The ticked apps in the user's order, less any this radio hides. */
-const barApps = (): AppId[] => (barList(barPrefs) as AppId[]).filter(id => !hiddenApp(id));
+// FORK: the bar holds the apps used lately, then the ones ticked in Settings, BAR. A bar never changed from upstream's
+// every-app default (sixty-odd keys) starts from a short everyday set instead (ui/launcher.ts BAR_STARTER), once.
+if (!(() => { try { return localStorage.getItem('mad.bar.starter'); } catch { return '1'; } })()) {
+  if (BAR_DEFAULT.every(id => barPrefs.checked.has(id))) { barPrefs.checked = new Set(BAR_STARTER.filter(id => BAR_DEFAULT.includes(id as AppId))); saveBarPrefs(); }
+  try { localStorage.setItem('mad.bar.starter', '1'); } catch { /* storage blocked */ }
+}
+const barPinned = (): AppId[] => (barList(barPrefs) as AppId[]).filter(id => !hiddenApp(id));
+let barShown = '';
+const barApps = (): AppId[] => { const k = barKeys(barPinned(), launchPrefs.recent).filter(id => BAR_DEFAULT.includes(id as AppId) && !hiddenApp(id as AppId)) as AppId[]; barShown = barKeys(barPinned(), launchPrefs.recent).join(); return k; };   // FORK: recent + pinned
 /** Remember the app opened, for "Opens on: LAST APP". Settings and Home are never the one remembered. */
 function noteOpened(app: AppId | null): void {
   const k = keyOf(app);
+  if (k && k !== 'settings' && BAR_DEFAULT.includes(k)) { noteRecent(launchPrefs, k); saveLaunchPrefs(); if (barKeys(barPinned(), launchPrefs.recent).join() !== barShown) buildBar(); }   // FORK: Home's RECENT and the bar's recent keys
   if (!k || k === 'settings' || !BAR_DEFAULT.includes(k) || barPrefs.last === k) return;
   barPrefs.last = k; saveBarPrefs();
 }

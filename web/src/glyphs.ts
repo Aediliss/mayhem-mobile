@@ -75,8 +75,10 @@ const PATHS: Record<string, { d: string; circles?: [number, number, number][]; d
   settings: { d: Array.from({ length: 8 }, (_, k) => { const a = k * 45 * Math.PI / 180; return `M${(50 + 28 * Math.cos(a)).toFixed(1)} ${(50 + 28 * Math.sin(a)).toFixed(1)} L${(50 + 40 * Math.cos(a)).toFixed(1)} ${(50 + 40 * Math.sin(a)).toFixed(1)}`; }).join(' '), circles: [[50, 50, 16], [50, 50, 28]] },
 };
 
+import { FORK_GLYPHS } from './ui/glyphs-fork.js';   // FORK: the fork's apps' glyphs
+
 export function glyph(id: string, color: string, size = 36): string {
-  const g = PATHS[id] ?? PATHS.capture;
+  const g = PATHS[id] ?? FORK_GLYPHS[id] /* FORK */ ?? PATHS.capture;
   const circles = (g.circles ?? []).map(([cx, cy, r]) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="7"/>`).join('');
   const dot = g.dot ? `<circle cx="${g.dot[0]}" cy="${g.dot[1]}" r="${g.dot[2] + 2}" fill="${color}"/>` : '';
   return `<svg class="glyph" width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true"><path d="${g.d}" fill="none" stroke="${color}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>${circles}${dot}</svg>`;
