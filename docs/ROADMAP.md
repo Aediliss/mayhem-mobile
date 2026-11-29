@@ -59,7 +59,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | ★ | Remote ID: BLE legacy (UUID 0xFFFA, message pack) · map with drone + operator | ASTM F3411, ASD-STAN prEN 4709-002; opendroneid-core-c | opendroneid-core-c Apache-2.0 ✔ |
 | [x] | | Remote ID over Bluetooth 5 long range: BLE app → LONG RANGE (HackRF, 20 MS/s: channel 37 + AUX packets on data channels 0–6, 1M and Coded) (see the BLE long range note) | ASTM F3411; Bluetooth Core 5.x | written from the specifications |
 | [ ] | | BLE long range: AUX packets on 2M, on data channels outside the span, AUX chains (AuxPtr in an AUX packet) | Bluetooth Core 5.x | — |
-| [ ] | | Remote ID over Wi-Fi beacon / NAN (2.4 GHz ch 6, 5.8 GHz) | ASTM F3411; IEEE 802.11 | needs an 802.11 receiver (Phase 9 Wi-Fi row) |
+| [x] | | Remote ID over Wi-Fi beacon / NAN — new Wi-Fi app: 802.11 OFDM (a / g, 6–54 Mbit/s) on one channel (1, 6, 11, 36, 44, 149, 157), access points and Remote ID drones (see the Wi-Fi note) | ASTM F3411; IEEE 802.11-2020 cl. 17; opendroneid-core-c wifi.c for the layout | written from the specification · opendroneid-core-c Apache-2.0 ✔ |
+| [ ] | | Wi-Fi: 802.11b DSSS / CCK (most 2.4 GHz beacons), HT / VHT frames, channel scan | IEEE 802.11-2020 cl. 15–16, 19 | — |
 | [x] | ★ | DJI DroneID (OcuSync 2.4 GHz OFDM): detect, demod, serial + drone/pilot/home GPS | proto17/dji_droneid; 3GPP TS 36.211 / 36.212 | dji_droneid MIT ✔ (file LICENSE) · turbofec GPL-3.0-or-later ✔ (one table row checked) · DroneSecurity not used |
 | [ ] | | DJI DroneID at 5.8 GHz, and the newer encrypted DroneID (detect only) | channel survey | needs recordings |
 | [x] | | FPV analog video detect at 5.8 GHz (raceband/A/B/E/F), NTSC/PAL frames if bandwidth allows | channel tables (public) | facts |
@@ -1105,6 +1106,24 @@ for "or later" first.
   EN73) at 1620 Hz / 2.8 s as WSJT-X shows. Not done: WSJT-X's a-priori and list decoding, averaging, the fast-fading
   metric (its 30A ionoscatter and 60B troposcatter samples do not decode here), T/R 300 s (too heavy in a browser).
   Hardware: 6 m Q65-30A around 50.275 MHz USB, or 2 m / 70 cm EME nets on 60A/B with a big antenna; compare with WSJT-X.
+- **Wi-Fi / Remote ID over Wi-Fi** (`dsp/wifi/`: `ofdm.ts` the 802.11 legacy OFDM receiver written from IEEE 802.11-2020
+  clause 17 — packet detection by the short training field's 16-sample autocorrelation (running sums, 0.23 s of CPU per
+  second of 20 MS/s), coarse offset from it, timing on the long training symbol, fine offset from its repeat, channel
+  from both LTF symbols, SIGNAL (rate, length, parity), DATA at any rate (Gray QAM max-log demapping, the two-step
+  interleaver, 2/3 and 3/4 puncturing, soft Viterbi 133/171, pilot phase tracking with the polarity sequence), the
+  scrambler seeded from SERVICE, FCS; `mac.ts` management frames: beacons / probe responses (SSID, DS channel,
+  security), the Remote ID vendor element (FA:0B:BC type 0x0D) and NAN service discovery frames (Wi-Fi Alliance
+  50:6F:9A type 0x13, Service Descriptor with the opendroneid service ID); `proc.ts` the app's table; main.ts the Wi-Fi
+  app (FORK block): channel chips, drone cards from `ridFields`, the access point list). Verified: `test/wifi.test.ts` —
+  punctured Viterbi round trips; a frame at each of the eight rates through noise (12–28 dB) and a 40 kHz offset with
+  a good FCS; noise gives nothing; from 20 MS/s int8: an access point (SSID, channel 6, WPA2/3), a Remote ID beacon
+  (UAS ID, position) and a Remote ID NAN frame (operator ID) at 15 dB; the processor's speed. Fixed on the way: running
+  correlation sums started before they held anything (noise passed the threshold), the recompute's conjugate, a
+  post-packet hold that hid the next packet. Chromium: the app opens, channel chips retune, no console errors. Not
+  done (row above): 802.11b DSSS / CCK — most 2.4 GHz access points send beacons at 1 Mbit/s DSSS, so on 1 / 6 / 11 only
+  OFDM senders show; HT / VHT; scanning. Not checked against a real capture. Hardware: HackRF, Wi-Fi app, CH 6 or 149
+  near a drone with Wi-Fi Remote ID (DJI and others, or an ESP32 running ArduRemoteID / opendroneid's transmitter):
+  its card fills in; any 5 GHz access point on the channel shows in the list.
 - **BLE long range / Remote ID over Bluetooth 5** (`dsp/blewide.ts`; FORK edits in btle's worker wiring and the BLE screen:
   LONG RANGE chip). The HackRF takes 2399–2419 MHz at 20 MS/s; channel 37 is cut out all the time (mix + a 10-sample CIC
   of order 2, its nulls on the neighbouring channel centres, every tenth sample: 2 MS/s) into the existing 1M + Coded

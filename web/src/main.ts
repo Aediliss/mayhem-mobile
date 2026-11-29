@@ -14,6 +14,7 @@ import { glyph } from './glyphs.js';
 import { Scope, WF_ICON, centredLabels, rangeLabels, rowToSpec, setWaterfallLut } from './scope.js';
 import { btleChannelFreq } from './dsp/btle.js';
 import { WIDE_CENTRE, WIDE_RATE } from './dsp/blewide.js';   // FORK: BLE long range
+import { wifiFreq, WIFI_RATE } from './dsp/wifi/proc.js';   // FORK: Wi-Fi
 import { BleTracker, KIND_LABEL, parseAdv, type BleDevice } from './ble.js';
 import { AcarsPlanes, labelMeaning, normReg, parseAcarsLine, type AcarsMsg } from './acars-planes.js';
 import { HFDL_BANDS, HFDL_FREQS, type HfdlPdu } from './dsp/hfdl/pdu.js';   // FORK: HFDL
@@ -150,7 +151,7 @@ type Mode = 'WFM' | 'NFM' | 'AM' | 'USB' | 'LSB' | 'NONE';
  * decoders (ADS-B, BTLE, …) keep their own 2 Msps — their timing is built around it and they make no audio.
  */
 const RX_RATE = 1_920_000;
-type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
+type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' | 'wifi' /* FORK: Wi-Fi */ /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -184,6 +185,7 @@ const APPS: AppDef[] = [
   { id: 'drm', title: 'DRM', blurb: 'Digital Radio Mondiale · what is on air', cat: 'Receive' },   // FORK: DRM
   { id: 'amhd', title: 'AM HD Radio', blurb: 'NRSC-5 AM · call sign, name, mode', cat: 'Receive' },   // FORK: AM HD
   { id: 'atsc3', title: 'ATSC 3.0', blurb: 'NextGen TV · bootstrap signalling', cat: 'Receive' },   // FORK: ATSC 3.0
+  { id: 'wifi', title: 'Wi-Fi', blurb: 'beacons · Remote ID drones', cat: 'Receive' },   // FORK: Wi-Fi (802.11 OFDM)
   { id: 'iridium', title: 'Iridium', blurb: 'Satellites · ring alerts · ACARS · 1.6 GHz', cat: 'Receive' },   // FORK: Iridium
   { id: 'navaid', title: 'Navaids', blurb: 'VOR radial · ILS · DME · idents', cat: 'Receive' },   // FORK: Navaids
   { id: 'adsl', title: 'Gliders', blurb: 'ADS-L traffic · 868 MHz (Europe)', cat: 'Receive' },   // FORK: ADS-L
@@ -1224,6 +1226,7 @@ function open(app: AppId | null): void {
     case 'drm': drmTune(); break;   // FORK: DRM
     case 'amhd': amhdTune(); break;   // FORK: AM HD
     case 'atsc3': atsc3Tune(); break;   // FORK: ATSC 3.0
+    case 'wifi': wifiTune(); break;   // FORK: Wi-Fi
     case 'gps': configure('NONE', GPS_L1_HZ, GPS_FS, 40, 40, true, 'gps'); break;   // FORK: GPS L1 monitor at 2.048 MS/s
     case 'navtex': configure('NONE', NAVTEX_CENTRE_HZ, 2e6, 40, 40, true, 'navtex'); break;   // FORK: NAVTEX, 490 and 518 kHz at once from 1 MHz
     case 'iridium': { const sp = IRIDIUM_SPANS[iriUi.span]; configure('NONE', sp.centreHz, sp.rateHz, 32, 32, true, 'iridium'); break; }   // FORK: Iridium
@@ -2262,6 +2265,7 @@ function render(app: AppId | null): void {
     case 'drm': renderDrm(view); break;   // FORK: DRM
     case 'amhd': renderAmhd(view); break;   // FORK: AM HD
     case 'atsc3': renderAtsc3(view); break;   // FORK: ATSC 3.0
+    case 'wifi': renderWifi(view); break;   // FORK: Wi-Fi
     case 'navtex': renderNavtex(view); break;   // FORK: NAVTEX
     case 'fpv': renderFpv(view); break;   // FORK: analog FPV video
     case 'vdl2': renderAcars(view, 'vdl2'); break;
@@ -5176,6 +5180,42 @@ function refreshAtsc3(): void {
   if (grid) grid.innerHTML = ATSC_CHANNELS.filter(c => c.ch <= 36).map(c => { const v = u.seen.get(c.ch); return `<button class="chip ${c.ch === u.ch ? 'on' : ''} ${v ? 'gold' : ''}" data-a3="${c.ch}">${c.ch}${v ? ' 3.0' : ''}</button>`; }).join('');
 }
 // FORK: end ATSC 3.0
+
+// FORK: ------------------------------------------------------------------------------------------- Wi-Fi (dsp/wifi/)
+type WifiApRow = { bssid: string; ssid: string; channel: number | null; security: string; mbps: number; snrDb: number; count: number; last: number; interval: number | null };
+type WifiDroneRow = { mac: string; via: string; count: number; last: number; snrDb: number; fields: { name: string; value: string }[] };
+const wifiUi = { ch: 6, aps: [] as WifiApRow[], drones: [] as WifiDroneRow[], frames: 0, packets: 0 };
+const WIFI_CHANNELS = [1, 6, 11, 36, 44, 149, 157];
+function wifiTune(): void { configure('NONE', wifiFreq(wifiUi.ch), WIFI_RATE, 32, 40, true, 'wifi'); }
+function onWifi(m: Record<string, unknown>): void {
+  const u = wifiUi; u.aps = m.aps as WifiApRow[]; u.drones = m.drones as WifiDroneRow[]; u.frames = m.frames as number; u.packets = m.packets as number;
+  if (state.app === 'wifi') refreshWifi();
+}
+function renderWifi(view: HTMLElement): void {
+  const u = wifiUi;
+  view.innerHTML = `
+    <section class="${visCls('wifi')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="controls">
+      <div class="row">${WIFI_CHANNELS.map(c => `<button class="chip${c === u.ch ? ' on' : ''}" data-wifich="${c}">CH ${c} · ${(wifiFreq(c) / 1e6).toFixed(0)}</button>`).join('')}</div>
+      <div id="wifi-now" class="caption"></div>
+      <div id="wifi-drones"></div>
+      <div id="wifi-aps" class="panel list"></div>
+      <div class="note about">802.11 OFDM (a / g, every rate 6–54 Mbit/s), receive only, one 20 MHz channel at 20 MS/s (a HackRF): beacons give each access point's name, channel and security; drones that broadcast Remote ID over Wi-Fi (ASTM F3411: a beacon's vendor element, or NAN on channel 6 / 149) get a card with their ID, position, operator. Channel 6 (2.437 GHz) and 149 (5.745 GHz) are the Remote ID channels. 802.11b (DSSS / CCK) and HT / VHT frames are not decoded. Written from IEEE 802.11-2020 clause 17; the Remote ID layout from opendroneid-core-c (Apache-2.0).</div>
+    </section>`;
+  scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
+  qa<HTMLButtonElement>('[data-wifich]', view).forEach(b => b.onclick = () => { u.ch = Number(b.dataset.wifich); u.aps = []; u.drones = []; wifiTune(); render('wifi'); });
+  refreshWifi();
+}
+function refreshWifi(): void {
+  if (state.app !== 'wifi') return;
+  const u = wifiUi, now = q('#wifi-now');
+  if (now) now.textContent = `CH ${u.ch} · ${(wifiFreq(u.ch) / 1e6).toFixed(0)} MHz · ${u.packets} packets · ${u.frames} frames decoded · ${u.aps.length} access points · ${u.drones.length} drones`;
+  const dr = q('#wifi-drones');
+  if (dr) dr.innerHTML = u.drones.map(d => `<div class="panel list"><div class="li"><b>Drone (Remote ID over Wi-Fi, ${esc(d.via)})</b> <small>${esc(d.mac)} · ${d.count}× · ${d.snrDb.toFixed(0)} dB</small></div>${d.fields.map(f => `<div class="li"><small>${esc(f.name)}</small> ${esc(f.value)}</div>`).join('')}</div>`).join('');
+  const ap = q('#wifi-aps');
+  if (ap) ap.innerHTML = u.aps.length ? [...u.aps].sort((a, b) => b.snrDb - a.snrDb).map(a => `<div class="li"><b>${esc(a.ssid || '(no name)')}</b> <small>${esc(a.bssid)} · ch ${a.channel ?? '?'} · ${esc(a.security)} · ${a.mbps} Mbit/s · ${a.snrDb.toFixed(0)} dB · ${a.count} beacons</small></div>`).join('') : '<div class="li"><small>no OFDM beacons yet (a 2.4 GHz access point may send its beacons as 802.11b, which this does not decode)</small></div>';
+}
+// FORK: end Wi-Fi
 
 // FORK: ------------------------------------------------------------------------------------------- NAVTEX (dsp/navtex.ts)
 const navtexUi = { msgs: [] as { m: NavtexMessage; ms: number; n: number }[] };
@@ -12351,6 +12391,7 @@ function ensureWorker(): Worker {
       case 'drmFac': case 'drmStatus': onDrm(m); break;   // FORK: DRM
       case 'amhd': amhdUi.s = m as unknown as typeof amhdUi.s; if (state.app === 'amhd') refreshAmhd(); break;   // FORK: AM HD
       case 'atsc3': case 'atsc3Tick': onAtsc3(m); break;   // FORK: ATSC 3.0
+      case 'wifi': onWifi(m); break;   // FORK: Wi-Fi
       case 'atvField': onAtvField(m as unknown as { ch: string; width: number; lines: number; pixels: Uint8ClampedArray }); break;
       case 'horus': { const h = m.h as HorusPacket; if (h.lat || h.lon) hamSpots.dv(`HORUS${h.id}`, h.lat, h.lon, { dial: state.ham.freq, ms: Date.now(), text: `Horus Binary v${h.version} · ${h.alt} m · ${h.sats} sats` }); break; }   // FORK: Horus Binary → Ham Map
       case 'surveyTick': if (state.app === 'survey') refreshSurvey(); break;
