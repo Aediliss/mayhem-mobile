@@ -67,6 +67,7 @@ import type { HorusPacket } from './dsp/ham/horus.js';   // FORK: Horus Binary
 import { AFSK_PRESETS } from './dsp/ham/afsk.js';   // FORK: AFSK RX presets
 import type { NrfFrame } from './dsp/nrf24.js';   // FORK: nRF24
 import { atvChannels } from './dsp/atv.js';   // FORK: analog TV
+import { dabChannels } from './dsp/dab/dab.js';   // FORK: DAB
 import { NAVTEX_CENTRE_HZ, type NavtexMessage } from './dsp/navtex.js';   // FORK: NAVTEX
 import { ADSL_CATEGORY, ADSL_EMERGENCY, ADSL_STATE, amtName, econList, type AdslPacket } from './dsp/adsl/frame.js';   // FORK: ADS-L (Gliders)
 import { dmeFor, navKind, pairedIls, type NavaidMsg } from './dsp/navaid.js';   // FORK: Navaids (pure helpers; the processor lives in the worker)
@@ -144,7 +145,7 @@ type Mode = 'WFM' | 'NFM' | 'AM' | 'USB' | 'LSB' | 'NONE';
  * decoders (ADS-B, BTLE, …) keep their own 2 Msps — their timing is built around it and they make no audio.
  */
 const RX_RATE = 1_920_000;
-type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx';   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
+type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -174,6 +175,7 @@ const APPS: AppDef[] = [
   { id: 'droneid', title: 'Drones', blurb: 'DJI DroneID · 2.4 GHz', cat: 'Receive' },   // FORK: DJI DroneID
   { id: 'nrf', title: 'NRF24', blurb: 'keyboards · mice · toys · 2.4 GHz', cat: 'Receive' },   // FORK: nRF24
   { id: 'atvx', title: 'Analog TV', blurb: 'broadcast picture · NTSC · PAL', cat: 'Receive' },   // FORK: analog TV
+  { id: 'dab', title: 'DAB Radio', blurb: 'DAB / DAB+ ensembles · Band III', cat: 'Receive' },   // FORK: DAB
   { id: 'iridium', title: 'Iridium', blurb: 'Satellites · ring alerts · ACARS · 1.6 GHz', cat: 'Receive' },   // FORK: Iridium
   { id: 'navaid', title: 'Navaids', blurb: 'VOR radial · ILS · DME · idents', cat: 'Receive' },   // FORK: Navaids
   { id: 'adsl', title: 'Gliders', blurb: 'ADS-L traffic · 868 MHz (Europe)', cat: 'Receive' },   // FORK: ADS-L
@@ -1210,6 +1212,7 @@ function open(app: AppId | null): void {
     case 'fox': foxTune(); break;   // FORK: Fox Hunt
     case 'nrf': nrfTune(); break;   // FORK: nRF24
     case 'atvx': atvTune(); break;   // FORK: analog TV
+    case 'dab': dabTune(); break;   // FORK: DAB
     case 'gps': configure('NONE', GPS_L1_HZ, GPS_FS, 40, 40, true, 'gps'); break;   // FORK: GPS L1 monitor at 2.048 MS/s
     case 'navtex': configure('NONE', NAVTEX_CENTRE_HZ, 2e6, 40, 40, true, 'navtex'); break;   // FORK: NAVTEX, 490 and 518 kHz at once from 1 MHz
     case 'iridium': { const sp = IRIDIUM_SPANS[iriUi.span]; configure('NONE', sp.centreHz, sp.rateHz, 32, 32, true, 'iridium'); break; }   // FORK: Iridium
@@ -1967,6 +1970,7 @@ const EMPTY: Record<string, [string, string, string[]]> = {
   droneid: ['droneid', 'No DJI drones heard yet', ['A DJI drone sends DroneID about every 600 ms while it is powered, on one of a few 2.4 GHz channels: AUTO steps through them', 'It needs a HackRF at 15.36 MS/s (each burst is 10 MHz wide); an RTL-SDR cannot reach 2.4 GHz or that rate', 'Newer DJI models encrypt DroneID: those show nothing here']],   // FORK: DJI DroneID
   iridium: ['iridium', 'No Iridium satellites heard yet', ['Ring alerts come several times a second from every Iridium satellite in view: an antenna that sees the sky (a patch or an active GPS-style antenna outside) hears them within a minute', 'The whole band (10 MS/s) needs a HackRF and a fast computer; an RTL-SDR covers the ring-alert span at 2 MS/s']],   // FORK: Iridium
   navtex: ['navtex', 'No NAVTEX message yet', ['Every NAVTEX station sends on a schedule, in its own ten-minute slots every four hours; 518 kHz is in English, 490 kHz national; at night they carry hundreds of kilometers', 'This is long wave: a long wire outside (10 m or more) does much better than a whip. 518 kHz is under the HackRF\'s rated 1 MHz floor: it still hears strong stations; an upconverter, or an RTL-SDR that samples HF directly, hears more']],   // FORK: NAVTEX
+  dab: ['dab', 'No DAB ensemble found', ['SCAN steps through Band III (5A-13F) and stops where an ensemble is heard; a channel turns gold with its name', 'DAB is broadcast in Europe, the UK, Australia and parts of Asia; there is none in North America', 'Any radio here reaches Band III at 2.048 MS/s; a VHF antenna (a quarter wave is about 35 cm) helps']],   // FORK: DAB
   atvx: ['atvx', 'No analog TV found', ['Most countries have switched analog TV off: SCAN looks for what is left (low-power stations, some countries, CCTV modulators, old consoles and VCRs on channel 3 / 4 or E36)', 'The picture is black and white: colour and sound are not decoded', 'A HackRF (20 MS/s) gives the full picture; a dongle (2.4 MS/s) only a blurred one, but enough to see a station is there'],],   // FORK: analog TV
   nrf: ['nrf', 'No nRF24 packets yet', ['Wireless keyboards and mice, toy drones and their remotes and many hobby sensors use Nordic nRF24 radios: 2400-2525 MHz in 1 MHz channels, at 2 Mbit/s, 1 Mbit/s or 250 kbit/s', 'SCAN steps through the channels and stays where packets turn up; set the rate the device uses (2M is the most common)', 'Packets are found without knowing the address: the CRC decides. A HackRF is needed (2.4 GHz)'],],   // FORK: nRF24
   fox: ['fox', 'Turn slowly', ['Set the fox\'s frequency, then turn a full circle slowly (about 30 s): each 10° keeps the strongest level heard while pointing there, and the bearing is where it peaks', 'A directional antenna (a Yagi, a tape-measure beam) gives a sharp peak; with the whip, hold the radio against your chest: your body shadows it, so it reads strongest facing the fox', 'Close in, the signal swamps everything: turn the gain down (LOW), or use an attenuator'],],   // FORK: Fox Hunt
@@ -2240,6 +2244,7 @@ function render(app: AppId | null): void {
     case 'fox': renderFox(view); break;   // FORK: Fox Hunt
     case 'nrf': renderNrf(view); break;   // FORK: nRF24
     case 'atvx': renderAtv(view); break;   // FORK: analog TV
+    case 'dab': renderDab(view); break;   // FORK: DAB
     case 'navtex': renderNavtex(view); break;   // FORK: NAVTEX
     case 'fpv': renderFpv(view); break;   // FORK: analog FPV video
     case 'vdl2': renderAcars(view, 'vdl2'); break;
@@ -5003,6 +5008,50 @@ function refreshAtv(): void {
   if (grid) grid.innerHTML = list.map(x => { const v = u.seen.get(x.name); return `<button class="chip ${x.name === u.ch ? 'on' : ''} ${v?.standard ? 'gold' : ''}" data-atv="${x.name}" title="${(x.hz / 1e6).toFixed(2)} MHz">${x.name}${v?.standard ? ` ${v.standard}` : ''}</button>`; }).join('');
 }
 // FORK: end analog TV
+
+// FORK: ------------------------------------------------------------------------------------------- DAB (dsp/dab/)
+const dabUi = { ch: '12B', scan: false, timer: 0, seen: new Map<string, string>(),
+  ens: null as null | { eid: number; label: string; services: { sid: number; label: string; kind: string; kbps: number; protection: string; subCh: number }[] },
+  sig: null as null | { cfoHz: number; snrDb: number; fibOk: number; fibs: number; frames: number } };
+function dabTune(): void {
+  const u = dabUi, list = dabChannels(), c = list.find(x => x.name === u.ch) ?? list[0]; u.ch = c.name; u.ens = null; u.sig = null;
+  configure('NONE', c.hz, 2_048_000, 32, 32, true, 'dab', { dabClear: true });
+  clearTimeout(u.timer);
+  if (u.scan) u.timer = window.setTimeout(() => { if (state.app !== 'dab' || !u.scan) return; if (u.seen.has(u.ch)) { u.scan = false; refreshDab(); return; } const i = list.findIndex(x => x.name === u.ch); u.ch = list[(i + 1) % list.length].name; dabTune(); refreshDab(); }, 1500);
+}
+function onDab(m: Record<string, unknown>): void {
+  const u = dabUi;
+  if (m.type === 'dabEnsemble') { u.ens = m as unknown as typeof u.ens; if (u.ens?.label) u.seen.set(u.ch, u.ens.label); }
+  else u.sig = m as unknown as typeof u.sig;
+  if (state.app === 'dab') refreshDab();
+}
+function renderDab(view: HTMLElement): void {
+  const u = dabUi;
+  view.innerHTML = `
+    <section class="${visCls('dab')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="controls">
+      <div class="ctlrow"><button id="dab-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button><span id="dab-now" class="caption"></span></div>
+      <div id="dab-ens" class="panel list"></div>
+      <div id="dab-grid" class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px"></div>
+      <div class="note about">DAB (Eureka-147), receive only, written from ETSI EN 300 401: transmission mode I at 2.048 MS/s (1536 carriers, π/4 D-QPSK). The null symbol and phase reference give timing and the carrier offset; the Fast Information Channel is depunctured, Viterbi decoded and descrambled; its FIBs (CRC-checked) name the ensemble, its services (DAB or DAB+, bit rate, protection) and its sub-channels. The audio itself (MP2, or HE-AAC in DAB+) is not decoded yet.</div>
+    </section>`;
+  scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
+  $('dab-scan').onclick = () => { u.scan = !u.scan; dabTune(); render('dab'); };
+  $('dab-grid').onclick = e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-dab]'); if (b) { u.ch = b.dataset.dab!; u.scan = false; dabTune(); render('dab'); } };
+  refreshDab();
+}
+function refreshDab(): void {
+  if (state.app !== 'dab') return;
+  const u = dabUi, c = dabChannels().find(x => x.name === u.ch), s = u.sig;
+  const now = q('#dab-now'); if (now) now.textContent = `${u.scan ? 'SCANNING · ' : ''}${u.ch} · ${c ? (c.hz / 1e6).toFixed(3) : '?'} MHz · ${s ? `${s.frames} frames · FIB ${s.fibOk}/${s.fibs} · offset ${s.cfoHz} Hz` : 'listening for frames'}`;
+  const ens = q('#dab-ens');
+  if (ens) ens.innerHTML = u.ens && (u.ens.label || u.ens.services.length)
+    ? `<div class="li"><b>${esc(u.ens.label || '(no label yet)')}</b> <small>EId ${u.ens.eid >= 0 ? u.ens.eid.toString(16).toUpperCase().padStart(4, '0') : '?'}</small></div>` + u.ens.services.map((x, i) => `<div class="li ${i % 2 ? 'alt' : ''}">${esc(x.label || '(label pending)')} <small>${x.kind}${x.kbps ? ` · ${x.kbps} kbit/s` : ''}${x.protection ? ` · ${x.protection}` : ''} · SId ${x.sid.toString(16).toUpperCase()}</small></div>`).join('')
+    : '<div class="li"><small>no ensemble decoded on this channel</small></div>';
+  const grid = q('#dab-grid');
+  if (grid) grid.innerHTML = dabChannels().map(x => { const v = u.seen.get(x.name); return `<button class="chip ${x.name === u.ch ? 'on' : ''} ${v ? 'gold' : ''}" data-dab="${x.name}" title="${(x.hz / 1e6).toFixed(3)} MHz${v ? ` · ${esc(v)}` : ''}">${x.name}${v ? ` ${esc(v)}` : ''}</button>`; }).join('');
+}
+// FORK: end DAB
 
 // FORK: ------------------------------------------------------------------------------------------- NAVTEX (dsp/navtex.ts)
 const navtexUi = { msgs: [] as { m: NavtexMessage; ms: number; n: number }[] };
@@ -12164,6 +12213,7 @@ function ensureWorker(): Worker {
       case 'fox': onFox(m.levelDb as number, m.snrDb as number); break;   // FORK: Fox Hunt
       case 'nrf': onNrf(m.f as NrfFrame); break;   // FORK: nRF24
       case 'atvLook': onAtvLook(m); break;   // FORK: analog TV
+      case 'dabEnsemble': case 'dabSignal': onDab(m); break;   // FORK: DAB
       case 'atvField': onAtvField(m as unknown as { ch: string; width: number; lines: number; pixels: Uint8ClampedArray }); break;
       case 'horus': { const h = m.h as HorusPacket; if (h.lat || h.lon) hamSpots.dv(`HORUS${h.id}`, h.lat, h.lon, { dial: state.ham.freq, ms: Date.now(), text: `Horus Binary v${h.version} · ${h.alt} m · ${h.sats} sats` }); break; }   // FORK: Horus Binary → Ham Map
       case 'surveyTick': if (state.app === 'survey') refreshSurvey(); break;
@@ -12982,7 +13032,7 @@ const CARD_TITLE: Partial<Record<AppId, [string, string]>> = {
 const APP_TECH: Partial<Record<AppId, string>> = {
   audio: 'WFM · NFM · AM · SSB · RDS', hd: 'NRSC-5 · IBOC · FM HYBRID', fleet: 'P25 · DMR · NXDN · TETRA · SMARTNET',
   pager: 'POCSAG · FLEX · REFLEX', lora: 'LORA · MESHTASTIC · MESHCORE · LORAWAN', adsb: 'ADS-B · MODE S · 1090 MHZ',
-  uat: 'UAT · FIS-B · 978 MHZ', navaid: 'VOR · ILS · DME' /* FORK */, adsl: 'ADS-L · 868.2 / 868.4 MHZ' /* FORK */, dsc: 'DSC · CH 70 · 156.525 MHZ' /* FORK */, beacons: '406.0–406.1 MHZ · 121.5 MHZ' /* FORK */, jam: '319.5 · 345 · 433.92 · 915 MHZ · GPS L1' /* FORK */, gps: 'GPS L1 C/A · 1575.42 MHZ' /* FORK */, survey: 'SPECTRUM BASELINE · 300 MHZ–6 GHZ' /* FORK */, fox: 'RDF · LEVEL VS BEARING' /* FORK */, nrf: 'NRF24L01+ · ENHANCED SHOCKBURST · 2.4 GHZ' /* FORK */, atvx: 'NTSC-M · PAL-B/G · AM-VSB VISION' /* FORK */, navtex: 'NAVTEX · 518 / 490 KHZ' /* FORK */, iridium: 'IRIDIUM · 1616–1626.5 MHZ' /* FORK */, acars: 'ACARS · VHF AIRBAND', vdl2: 'VDL MODE 2 · 136.975 MHZ', hfdl: 'HFDL · 3-22 MHZ' /* FORK */, trains: 'EOT · HOT · PTC 220 MHZ',
+  uat: 'UAT · FIS-B · 978 MHZ', navaid: 'VOR · ILS · DME' /* FORK */, dab: 'DAB · BAND III · 174–240 MHZ' /* FORK */, adsl: 'ADS-L · 868.2 / 868.4 MHZ' /* FORK */, dsc: 'DSC · CH 70 · 156.525 MHZ' /* FORK */, beacons: '406.0–406.1 MHZ · 121.5 MHZ' /* FORK */, jam: '319.5 · 345 · 433.92 · 915 MHZ · GPS L1' /* FORK */, gps: 'GPS L1 C/A · 1575.42 MHZ' /* FORK */, survey: 'SPECTRUM BASELINE · 300 MHZ–6 GHZ' /* FORK */, fox: 'RDF · LEVEL VS BEARING' /* FORK */, nrf: 'NRF24L01+ · ENHANCED SHOCKBURST · 2.4 GHZ' /* FORK */, atvx: 'NTSC-M · PAL-B/G · AM-VSB VISION' /* FORK */, navtex: 'NAVTEX · 518 / 490 KHZ' /* FORK */, iridium: 'IRIDIUM · 1616–1626.5 MHZ' /* FORK */, acars: 'ACARS · VHF AIRBAND', vdl2: 'VDL MODE 2 · 136.975 MHZ', hfdl: 'HFDL · 3-22 MHZ' /* FORK */, trains: 'EOT · HOT · PTC 220 MHZ',
   ais: 'AIS · 161.975 / 162.025 MHZ', satcom: 'INMARSAT · STD-C EGC · AERO · L-BAND', cell: 'LTE · SIB · WEA · ETWS', devices: 'OOK · FSK · TPMS · Z-WAVE · 315–915 MHZ',
   js8: 'JS8 · 8-FSK · HF USB', ham: 'SSB · CW · FM · FT8 · SSTV',
   hamplus: 'FM · DMR · D-STAR · FUSION · P25 · NXDN · M17', cb: 'CB · 26.965–27.405 MHZ · AM · FM · SSB', gmrs: 'GMRS · FRS · MURS · NFM · CTCSS · DCS', aprs: 'APRS · AX.25 · 144.390 MHZ',
