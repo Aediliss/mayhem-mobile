@@ -5,6 +5,8 @@
 import type { Emit, IqProcessor } from '../core.js';
 import { DabOfdm, FS } from './ofdm.js';
 import { ficDecode, newEnsemble, parseFib, type DabEnsemble } from './fic.js';
+import { CIF_BITS, SubChannelRx, SuperframeRx } from './msc.js';
+import { DabAudio } from './aac.js';
 
 export function ensembleView(e: DabEnsemble): { eid: number; label: string; services: { sid: number; label: string; kind: string; kbps: number; protection: string; subCh: number }[] } {
   const services = [...e.services.values()].map(s => {
@@ -20,9 +22,20 @@ export class DabProcessor implements IqProcessor {
   readonly ofdm = new DabOfdm();
   ens = newEnsemble();
   private fibs = 0; private good = 0; private key = ''; private frames = 0;
+  /** The service being played (SId), its sub-channel's receivers, and the AAC decoder. */
+  private want = -1; private sub: SubChannelRx | null = null; private sfr: SuperframeRx | null = null; private subKey = '';
+  readonly audio = new DabAudio(); private lastStat = 0;
+  /** Decoded audio, 48 kHz stereo. */
+  set onPcm(f: (l: Float32Array, r: Float32Array) => void) { this.audio.onPcm = f; }
   constructor(private readonly emit: Emit) {
+    this.audio.onError = msg => this.emit({ type: 'dabAudio', state: 'error', msg });
     this.ofdm.onFrame = f => {
       this.frames++;
+      if (this.sub && f.msc.length === 72) for (let c = 0; c < 4; c++) {
+        const cif = new Float32Array(CIF_BITS);
+        for (let i = 0; i < CIF_BITS; i++) { const j = c * CIF_BITS + i; cif[i] = f.msc[(j / 3072) | 0][j % 3072]; }
+        this.sub.pushCif(cif);
+      }
       for (let r = 0; r < 4; r++) {
         const bits = ficDecode(f.fic.subarray(r * 2304, (r + 1) * 2304));
         for (let j = 0; j < 3; j++) {
@@ -34,10 +47,29 @@ export class DabProcessor implements IqProcessor {
       const v = ensembleView(this.ens), key = JSON.stringify(v);
       if (key !== this.key) { this.key = key; this.emit({ type: 'dabEnsemble', ...v }); }
       this.emit({ type: 'dabSignal', cfoHz: Math.round(f.cfoHz), snrDb: f.snrDb, fibOk: this.good, fibs: this.fibs, frames: this.frames });
+      this.follow();
+      if (this.sfr && this.frames - this.lastStat >= 5) { this.lastStat = this.frames; this.emit({ type: 'dabAudio', state: 'playing', sid: this.want, ...this.sfr.stats }); }
     };
   }
+  /** Play service [sid] (-1: stop). */
+  play(sid: number): void { this.want = sid; this.subKey = ''; this.sub = null; this.sfr = null; this.audio.close(); this.ofdm.wantMsc = sid >= 0; this.follow(); }
+  /** (Re)build the sub-channel receivers when the wanted service's sub-channel is known or changes. */
+  private follow(): void {
+    if (this.want < 0) return;
+    const s = this.ens.services.get(this.want), c = s && (s.components.find(x => x.primary) ?? s.components[0]), sc = c && this.ens.subChannels.get(c.subCh);
+    if (!s || !c || !sc) return;
+    const key = `${sc.id}/${sc.start}/${sc.size}/${sc.protection}`; if (key === this.subKey) return;
+    this.subKey = key;
+    if (c.tmid !== 0 || c.ascty !== 63) { this.emit({ type: 'dabAudio', state: 'error', msg: c.ascty === 0 ? 'DAB (MP2) audio is not decoded yet: DAB+ services play' : 'not an audio service' }); this.sub = null; this.sfr = null; return; }
+    if (!sc.eep) { this.emit({ type: 'dabAudio', state: 'error', msg: 'unequal error protection: not a DAB+ sub-channel' }); return; }
+    this.sub = new SubChannelRx(sc.start, { set: sc.eep.set, level: sc.eep.level, sizeCu: sc.size });
+    this.sfr = new SuperframeRx(sc.kbps);
+    this.sub.onFrame = b => this.sfr!.push(b);
+    this.sfr.onAu = a => this.audio.push(a.au, a.params);
+    this.emit({ type: 'dabAudio', state: 'starting', sid: this.want, kbps: sc.kbps });
+  }
   /** A new channel: forget the ensemble. */
-  clear(): void { this.ens = newEnsemble(); this.key = ''; this.fibs = 0; this.good = 0; this.frames = 0; this.ofdm.reset(); }
+  clear(): void { this.ens = newEnsemble(); this.key = ''; this.fibs = 0; this.good = 0; this.frames = 0; this.ofdm.reset(); this.play(-1); }
   reset(rate: number): void { this.ofdm.reset(); void rate; }
   onIq(iq: Int8Array, rate: number): void { if (Math.abs(rate - FS) > 1000) return; this.ofdm.push(iq, iq.length >> 1); }
 }

@@ -159,7 +159,14 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
   - FIGs 0/0, 0/1 (UEP table 8, EEP A/B), 0/2, 1/0, 1/1 → ensemble label and EId; each service's label, DAB / DAB+, bit rate, protection.
 
   Verified: `test/dab.test.ts`. The PRBS's first 16 bits are table 12; the frequency map is table 25 (both ends); the FIC code round-trips with 1 in 23 bits flipped. FIBs parse and a bad CRC is refused. Four frames of a synthetic ensemble decode with every FIB good, through a 6.3 kHz offset, an arbitrary delay and 10 dB SNR in int8. Noise yields nothing. Chromium: the app opens with 41 channels, no console errors. Not yet checked against an off-air recording. Hardware: any radio at 2.048 MS/s in Europe / UK / Australia: SCAN, or tap a local multiplex (e.g. UK 12B, 11D). | ETSI EN 300 401 V2.1.1 | spec (facts, tables) ✔ |
-| [ ] | Broadcast: DAB / DAB+ audio (MSC: CIF sub-channels, time de-interleaving, EEP / UEP depuncturing; DAB+ superframes: RS(120,110), firecode, HE-AAC via WebCodecs; MP2 needs a decoder) | ETSI EN 300 401, TS 102 563 | spec |
+| [x] | Broadcast: DAB+ audio — tap a DAB+ service in DAB Radio.
+  - The OFDM receiver gives all 72 MSC symbols. The service's sub-channel is cut from each CIF and time de-interleaved over 16 CIFs (table 21).
+  - EEP-A / B depuncturing (tables 17-20), full Viterbi, PRBS.
+  - Five logical frames make a super frame, found by RS (120, 110) per virtual row and the Fire code. Each AU's CRC is checked.
+  - AUs go to WebCodecs (AudioSpecificConfig from the header: explicit SBR / PS, 960-sample frames), resampled to 48 kHz from 32, out as stereo.
+
+  Verified: `test/dabplus.test.ts`. Every EEP profile's punctured length equals its sub-channel size. Super frames come back through byte errors (RS) from any frame offset. A 72 kbit/s 3-A sub-channel round-trips through coding and interleaving with 1 in 41 soft bits flipped. Ten OFDM frames at ~11 dB SNR deliver every AU (none bad). The ASC bytes for HE-AAC 48 kHz stereo / HE-AAC v2 / AAC-LC 32 kHz are checked. Chromium's WebCodecs accepts the configs; actual 960-sample AAC decoding is not checked here (no encoder for it), and Safari / Firefox may lack it. Classic DAB (MP2, UEP) is listed but not played. Hardware: a DAB+ multiplex in Europe / UK / Australia; tap a DAB+ service. | ETSI EN 300 401 V2.1.1; ETSI TS 102 563 V2.1.1; ISO/IEC 14496-3 (ASC syntax) | spec ✔ |
+| [ ] | Broadcast: classic DAB (MP2) audio — needs an MPEG-1 Layer II decoder (WebCodecs has none; a port, e.g. from a permissive decoder, or written from ISO/IEC 11172-3) | ISO/IEC 11172-3 | check |
 | [ ] | Broadcast: DRM, AM HD Radio (FM HD is upstream; AM is missing), ATSC 3.0 bootstrap/L1 | ETSI ES 201 980; NRSC-5; ATSC A/321, A/322 | spec · check |
 | [ ] | Wireless: 5G NR SSB/MIB/SIB1, GSM BCCH, Wi-Fi b/g beacons, Zigbee/Thread, BT Classic LAP, Wi-Fi HaLow, Reticulum/RNode, DECT RFPI only | 3GPP; gr-ieee802-11; gr-ieee802-15-4; libbtbb; srsRAN | gr-ieee802-11 GPL-3.0 ✔ · gr-ieee802-15-4 GPL-3.0 ✔ · libbtbb GPL-2.0-or-later ✔ · srsRAN_4G AGPL-3.0 ✔ |
 

@@ -5012,9 +5012,10 @@ function refreshAtv(): void {
 // FORK: ------------------------------------------------------------------------------------------- DAB (dsp/dab/)
 const dabUi = { ch: '12B', scan: false, timer: 0, seen: new Map<string, string>(),
   ens: null as null | { eid: number; label: string; services: { sid: number; label: string; kind: string; kbps: number; protection: string; subCh: number }[] },
-  sig: null as null | { cfoHz: number; snrDb: number; fibOk: number; fibs: number; frames: number } };
+  sig: null as null | { cfoHz: number; snrDb: number; fibOk: number; fibs: number; frames: number },
+  playing: -1, audio: '' };
 function dabTune(): void {
-  const u = dabUi, list = dabChannels(), c = list.find(x => x.name === u.ch) ?? list[0]; u.ch = c.name; u.ens = null; u.sig = null;
+  const u = dabUi, list = dabChannels(), c = list.find(x => x.name === u.ch) ?? list[0]; u.ch = c.name; u.ens = null; u.sig = null; u.playing = -1; u.audio = '';
   configure('NONE', c.hz, 2_048_000, 32, 32, true, 'dab', { dabClear: true });
   clearTimeout(u.timer);
   if (u.scan) u.timer = window.setTimeout(() => { if (state.app !== 'dab' || !u.scan) return; if (u.seen.has(u.ch)) { u.scan = false; refreshDab(); return; } const i = list.findIndex(x => x.name === u.ch); u.ch = list[(i + 1) % list.length].name; dabTune(); refreshDab(); }, 1500);
@@ -5022,6 +5023,7 @@ function dabTune(): void {
 function onDab(m: Record<string, unknown>): void {
   const u = dabUi;
   if (m.type === 'dabEnsemble') { u.ens = m as unknown as typeof u.ens; if (u.ens?.label) u.seen.set(u.ch, u.ens.label); }
+  else if (m.type === 'dabAudio') u.audio = m.state === 'error' ? `⚠ ${String(m.msg)}` : m.state === 'starting' ? `starting · ${String(m.kbps)} kbit/s` : `playing · AU ${String(m.auOk)} good, ${String(m.auBad)} bad · RS fixed ${String(m.fixed)}`;
   else u.sig = m as unknown as typeof u.sig;
   if (state.app === 'dab') refreshDab();
 }
@@ -5033,10 +5035,11 @@ function renderDab(view: HTMLElement): void {
       <div class="ctlrow"><button id="dab-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button><span id="dab-now" class="caption"></span></div>
       <div id="dab-ens" class="panel list"></div>
       <div id="dab-grid" class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px"></div>
-      <div class="note about">DAB (Eureka-147), receive only, written from ETSI EN 300 401: transmission mode I at 2.048 MS/s (1536 carriers, π/4 D-QPSK). The null symbol and phase reference give timing and the carrier offset; the Fast Information Channel is depunctured, Viterbi decoded and descrambled; its FIBs (CRC-checked) name the ensemble, its services (DAB or DAB+, bit rate, protection) and its sub-channels. The audio itself (MP2, or HE-AAC in DAB+) is not decoded yet.</div>
+      <div class="note about">DAB (Eureka-147), receive only, written from ETSI EN 300 401: transmission mode I at 2.048 MS/s (1536 carriers, π/4 D-QPSK). The null symbol and phase reference give timing and the carrier offset; the Fast Information Channel is depunctured, Viterbi decoded and descrambled; its FIBs (CRC-checked) name the ensemble, its services (DAB or DAB+, bit rate, protection) and its sub-channels. Tap a DAB+ service to play it: its sub-channel is time de-interleaved, EEP decoded and descrambled, the audio super frames checked (Reed-Solomon, Fire code, each AU's CRC) and the HE-AAC handed to the browser's own decoder (WebCodecs). Classic DAB (MP2) services are listed but not played.</div>
     </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
   $('dab-scan').onclick = () => { u.scan = !u.scan; dabTune(); render('dab'); };
+  $('dab-ens').onclick = e => { const li = (e.target as HTMLElement).closest<HTMLElement>('[data-sid]'); if (!li) return; const sid = Number(li.dataset.sid); u.playing = u.playing === sid ? -1 : sid; u.audio = ''; void ensureAudio(); worker?.postMessage({ type: 'dabPlay', sid: u.playing }); refreshDab(); };
   $('dab-grid').onclick = e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-dab]'); if (b) { u.ch = b.dataset.dab!; u.scan = false; dabTune(); render('dab'); } };
   refreshDab();
 }
@@ -5046,7 +5049,7 @@ function refreshDab(): void {
   const now = q('#dab-now'); if (now) now.textContent = `${u.scan ? 'SCANNING · ' : ''}${u.ch} · ${c ? (c.hz / 1e6).toFixed(3) : '?'} MHz · ${s ? `${s.frames} frames · FIB ${s.fibOk}/${s.fibs} · offset ${s.cfoHz} Hz` : 'listening for frames'}`;
   const ens = q('#dab-ens');
   if (ens) ens.innerHTML = u.ens && (u.ens.label || u.ens.services.length)
-    ? `<div class="li"><b>${esc(u.ens.label || '(no label yet)')}</b> <small>EId ${u.ens.eid >= 0 ? u.ens.eid.toString(16).toUpperCase().padStart(4, '0') : '?'}</small></div>` + u.ens.services.map((x, i) => `<div class="li ${i % 2 ? 'alt' : ''}">${esc(x.label || '(label pending)')} <small>${x.kind}${x.kbps ? ` · ${x.kbps} kbit/s` : ''}${x.protection ? ` · ${x.protection}` : ''} · SId ${x.sid.toString(16).toUpperCase()}</small></div>`).join('')
+    ? `<div class="li"><b>${esc(u.ens.label || '(no label yet)')}</b> <small>EId ${u.ens.eid >= 0 ? u.ens.eid.toString(16).toUpperCase().padStart(4, '0') : '?'}</small></div>` + u.ens.services.map((x, i) => `<div class="li tap ${i % 2 ? 'alt' : ''}" data-sid="${x.sid}">${x.sid === u.playing ? '▶ ' : ''}${esc(x.label || '(label pending)')} <small>${x.kind}${x.kbps ? ` · ${x.kbps} kbit/s` : ''}${x.protection ? ` · ${x.protection}` : ''} · SId ${x.sid.toString(16).toUpperCase()}</small>${x.sid === u.playing && u.audio ? `<div><small>${esc(u.audio)}</small></div>` : ''}</div>`).join('')
     : '<div class="li"><small>no ensemble decoded on this channel</small></div>';
   const grid = q('#dab-grid');
   if (grid) grid.innerHTML = dabChannels().map(x => { const v = u.seen.get(x.name); return `<button class="chip ${x.name === u.ch ? 'on' : ''} ${v ? 'gold' : ''}" data-dab="${x.name}" title="${(x.hz / 1e6).toFixed(3)} MHz${v ? ` · ${esc(v)}` : ''}">${x.name}${v ? ` ${esc(v)}` : ''}</button>`; }).join('');
@@ -12213,7 +12216,7 @@ function ensureWorker(): Worker {
       case 'fox': onFox(m.levelDb as number, m.snrDb as number); break;   // FORK: Fox Hunt
       case 'nrf': onNrf(m.f as NrfFrame); break;   // FORK: nRF24
       case 'atvLook': onAtvLook(m); break;   // FORK: analog TV
-      case 'dabEnsemble': case 'dabSignal': onDab(m); break;   // FORK: DAB
+      case 'dabEnsemble': case 'dabSignal': case 'dabAudio': onDab(m); break;   // FORK: DAB
       case 'atvField': onAtvField(m as unknown as { ch: string; width: number; lines: number; pixels: Uint8ClampedArray }); break;
       case 'horus': { const h = m.h as HorusPacket; if (h.lat || h.lon) hamSpots.dv(`HORUS${h.id}`, h.lat, h.lon, { dial: state.ham.freq, ms: Date.now(), text: `Horus Binary v${h.version} · ${h.alt} m · ${h.sats} sats` }); break; }   // FORK: Horus Binary → Ham Map
       case 'surveyTick': if (state.app === 'survey') refreshSurvey(); break;

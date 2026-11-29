@@ -79,7 +79,7 @@ export function ficDecode(soft: ArrayLike<number>): Uint8Array {
 }
 
 // ---- FIGs -------------------------------------------------------------------------------------------------------------
-export interface DabSubCh { id: number; start: number; size: number; protection: string; kbps: number }
+export interface DabSubCh { id: number; start: number; size: number; protection: string; kbps: number; eep?: { set: 'A' | 'B'; level: number } }
 export interface DabService { sid: number; label: string; components: { subCh: number; ascty: number; tmid: number; primary: boolean }[] }
 export interface DabEnsemble { eid: number; label: string; cifCount: number; subChannels: Map<number, DabSubCh>; services: Map<number, DabService> }
 export function newEnsemble(): DabEnsemble { return { eid: -1, label: '', cifCount: -1, subChannels: new Map(), services: new Map() }; }
@@ -132,7 +132,7 @@ function fig0(d: Uint8Array, e: DabEnsemble): void {
         if (q + 4 > d.length) break;
         const opt = (d[q + 2] >> 4) & 7, lvl = (d[q + 2] >> 2) & 3, size = ((d[q + 2] & 3) << 8) | d[q + 3];
         const kbps = opt === 0 ? Math.round(size / EEP_A[lvl] * 8) : opt === 1 ? Math.round(size / EEP_B[lvl] * 32) : 0;
-        e.subChannels.set(id, { id, start, size, protection: `EEP ${lvl + 1}-${opt === 0 ? 'A' : opt === 1 ? 'B' : '?'}`, kbps });
+        e.subChannels.set(id, { id, start, size, protection: `EEP ${lvl + 1}-${opt === 0 ? 'A' : opt === 1 ? 'B' : '?'}`, kbps, ...(opt <= 1 ? { eep: { set: opt === 0 ? 'A' as const : 'B' as const, level: lvl + 1 } } : {}) });
         q += 4;
       }
     }

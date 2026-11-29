@@ -128,7 +128,7 @@ export class DabOfdm {
     s0 = s0 + tau - 16;   // and 16 samples into the guard, for margin
     if (s0 < 0 || s0 + NSYM * TS + TG > this.n) return;
     // symbols: each against the one before
-    const nOut = this.wantMsc ? NSYM - 1 : 4;
+    const nOut = this.wantMsc ? NSYM : 4;   // symbol indices 1..76 (the phase reference, 3 FIC, 72 MSC)
     let pr = new Float32Array(K + 1), pim = new Float32Array(K + 1), cr2 = new Float32Array(K + 1), ci2 = new Float32Array(K + 1);
     const fic = new Float32Array(3 * 2 * K), msc: Float32Array[] = [];
     let sig = 0, noise = 0;

@@ -182,6 +182,7 @@ const fox = new FoxProcessor(emit);   // FORK: Fox Hunt (dsp/foxhunt.ts)
 const nrf = new NrfProcessor(emit);   // FORK: nRF24 (dsp/nrf24.ts)
 const atv = new AtvProcessor(emit);   // FORK: analog TV (dsp/atv.ts)
 const dab = new DabProcessor(emit);   // FORK: DAB (dsp/dab/)
+dab.onPcm = (l, r) => { if (audioPort && processor === dab) audioPort.postMessage({ l, r }, [l.buffer, r.buffer]); };   // FORK: DAB+ audio
 const tpms = new TpmsDecoder(emit);
 const acars = new AcarsDecoder(emit);
 const vdl2 = new Vdl2Decoder(emit);
@@ -616,6 +617,7 @@ self.onmessage = (e: MessageEvent) => {
     case 'rds': rdsOn = !!m.on; if (!rdsOn) { rds.reset(); rdsN = 0; } break;
     case 'sca': scaHz = typeof m.hz === 'number' ? m.hz : 0; scaRate = 0; break;   // FORK: FM SCA
     case 'hd': hdOn = !!m.on; if (!hdOn) hd.reset(); break;
+    case 'dabPlay': dab.play(typeof m.sid === 'number' ? m.sid : -1); break;   // FORK: DAB+ audio
     // HD Radio AUTO is looking across the band at a wide rate: its decoder rests until the look is over
     case 'hdLook': hdApp.paused = demodHold = !!m.on; break;
     case 'hdProgram': hdApp.audio.select(Number(m.n) & 7); break;
