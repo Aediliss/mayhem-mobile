@@ -130,7 +130,8 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | | ARDOP monitor: every frame named; 1-carrier 4FSK frames decoded (ACK/NAK, control, ID, ConReq, Ping, ConAck, PingAck, 4FSK data) — Ham Radio → DIGITAL → ARDOP (see the ARDOP note) | ardopcf (pflarue/ardop) | MIT ✔ (LICENSE: Rick Muething, John Wiseman, Peter LaRue); RS from Simon Rockliff's rrs.c (free with attribution, lib/rockliff/rrs.txt) |
 | [ ] | | ARDOP PSK / QAM data frames (4PSK / 8PSK / 16QAM, 1–8 carriers) and the 600 baud 4FSK frames | ardopcf | MIT ✔ |
 | [x] | | WEFAX (HF radiofacsimile) in Ham Radio → DIGITAL | the published broadcast parameters (NOAA's radiofacsimile schedules; WMO practice); Mayhem's `wefax_rx` not used | written from the parameters, nothing ported |
-| [ ] | | digital SSTV (HamDRM / EasyPal) — not started: own item (see the note under Q65) | QSSTV | GPL-3.0 ✔ (LICENSE; asks for a "based on QSSTV" statement) but its DRM receiver uses Numerical Recipes routines (`nrutil.h`, `ludcmp` / `lubksb` in drmrx/demodulator.cpp): not free, rewrite those from the maths |
+| [x] | | digital SSTV (HamDRM: EasyPal / QSSTV) — Ham Radio → DIGITAL → HAMDRM: modes A / B / E, both bandwidths, 4 / 16 / 64-QAM, both interleavers, MOT files; JPEG / PNG shown, others saved (see the HamDRM note) | QSSTV transmitter (Dream) | GPL-2.0-or-later ✔ (drmtx/common file headers; QSSTV asks for a "based on QSSTV" statement: in credits). Its receiver (RXAMADRM, unstated GPL version, Numerical Recipes) is not used: the receiver is written here |
+| [ ] | | HamDRM follow-ups: QSSTV's RS-coded files (.rs1–.rs4), BSR (bad segment) lists, JPEG 2000 display | QSSTV | GPL-3.0 ✔ |
 | [x] | | 2G ALE (MIL-STD-188-141A) in Ham Radio → DIGITAL | NTIA/ITS "HF ALE Simulator" (fec.c, golay.c, ALEmodem.c, test output) | US Government work, public domain ✔ (written from it, nothing copied but the Golay generator, a fact of the standard) |
 | [x] | | HF DSC and CCIR 493-4 selcall (CODAN / Barrett 4- and 6-digit) in Ham Radio → DIGITAL | ITU-R M.493 (HF: 100 Bd, 1615 / 1785 Hz); dsc.ts | spec only |
 
@@ -1131,6 +1132,24 @@ for "or later" first.
   path gives the lines. Offsets beyond about ±22 Hz start to drop frames. Not done: PSK / QAM data, 600 baud,
   reassembling ARQ data across frames. Hardware: Winlink ARDOP RMS frequencies (e.g. 7.10x / 10.14x / 14.10x MHz USB
   dial) or two ardopcf instances through a sound loop; compare with ardopcf's own log.
+- **Digital SSTV / HamDRM** (`dsp/hamdrm/`: `tables.ts` the modes, carriers, pilots, FAC positions and the super frame's
+  cell map (QSSTV's TableCarrier.h / TableCarMap.h / CellMappingTable.cpp); `coding.ts` the multilevel coder: punctured
+  K=7 code with tail patterns, bit interleavers, energy dispersal, QAM maps, the 48-bit FAC (callsign 3 characters a
+  frame), MSC level sizes (MLC.cpp, ChannelCode.cpp, ConvEncoder.cpp...), with a soft Viterbi and multistage
+  demapping written here; `rx.ts` the receiver, written here: complex band filter, the DC carrier (350 Hz) to 0, 12 kHz;
+  guard correlation for mode / timing / fraction; frame sync from symbol 0's time references (best symbol over a frame,
+  clear margin, confirmed a frame later: mode E has only eight); pilots interpolated along time then across carriers;
+  a running oscillator for the offset; FAC; super frame MSC stream; symbol deinterleaver; `mot.ts` packets (one per
+  MSC frame, CRC-16), data groups, MOT header / body segments by transport ID, ContentName; `decoder.ts` the DIGITAL
+  wrapper; `src/hamdrm-ui.ts` the panel: status, segments, pictures and download links).
+  Verified: `test/hamdrm.test.ts` — FAC / MLC / Viterbi round trips (4 / 16 / 64-QAM, both protections); mode A 16-QAM at
+  20 dB, B SO1 64-QAM at 22 dB, E 4-QAM at 12 dB, A SO1 16-QAM long interleave at 18 dB: callsign and every MSC frame
+  bit-exact (but the last, which has no pilots after it); a 1.8 kB JPEG through MOT, packets and the whole chain at
+  20 dB, byte-exact; the 48 kHz DIGITAL path gives the status line and the file; noise gives no frame. Chromium: the
+  tile and panel open with no console errors. Not done (own row): QSSTV's RS-coded files, BSR, JPEG 2000 display (the
+  .jp2 is offered as a download). Not checked against a real EasyPal / QSSTV transmission. Hardware: 14.233 MHz USB
+  (the digital SSTV frequency; 7.173, 3.735 too), or QSSTV transmitting HamDRM into a sound loop; compare the callsign
+  and the picture with QSSTV's own receive.
 - **FreeDV and HamDRM (not started, recorded here):** FreeDV 1600 needs the FDMDV modem (16 DQPSK carriers + pilot,
   codec2's fdmdv.c) and the Codec 2 1300 mode (codec2.ts has 3200 and 1600; 1300 reuses 1600's scalar LSP tables);
   700D / 700E need codec2's OFDM modem, its LDPC code and the 700C codec (newamp1 with its VQ tables). Each is a port of
