@@ -149,6 +149,7 @@ export const APP_NEEDS: Record<string, AppNeeds> = {
   survey: { freqHz: 433_920_000 },
   fox: { freqHz: 146_565_000 },
   nrf: { freqHz: 2_477_000_000 },
+  drm: { freqHz: 7_450_000, rateHz: 2_400_000 },   // FORK: DRM (HF / MW: a HackRF from 1 MHz; an RTL-SDR with direct sampling)
   dab: { freqHz: 225_648_000, rateHz: 2_048_000 },   // FORK: DAB (Band III at 2.048 MS/s: any radio)
   atvx: { freqHz: 175_250_000 },   // FORK: analog TV (VHF/UHF: any radio; a HackRF for the full picture)   // FORK: nRF24 (2400-2525 MHz: a HackRF)   // FORK: Fox Hunt (any frequency the radio tunes)   // FORK: Site Survey (its presets are 315-928 MHz: any radio here)
   gps: { freqHz: 1_575_420_000, rateHz: 2_048_000 },   // FORK: GPS L1 monitor (an RTL-SDR or a HackRF)   // FORK: jamming detection (319.5-915 MHz and GPS L1: any radio here reaches them)
