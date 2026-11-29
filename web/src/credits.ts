@@ -49,6 +49,8 @@ export const CREDITS: [boolean, string][] = [
   [false, "PDW — FLEX and POCSAG on one channel"],
   [false, "OpenStreetMap contributors — map tiles · Leaflet (Vladimir Agafonkin) · osmdroid"],
   [false, "Codec 2 voice for M17 · Codec 2 by David Rowe · LGPL-2.1 · github.com/drowe67/codec2"],
+  [false, "FreeDV 1600 (FDMDV modem, Codec 2 1300, varicode) · codec2 by David Rowe · LGPL-2.1 · github.com/drowe67/codec2"],   // FORK
+  [false, "ARDOP frame layout, CRC, Packed6 · ardopcf by Rick Muething, John Wiseman, Peter LaRue · MIT · Reed-Solomon after Simon Rockliff"],   // FORK
   [false, "JS8Call by Jordan Sherer, KN4CRD · the JS8 dictionary, command and group tables · GPL-3.0"],
   [false, "mbelib (mbelib Author) · the AMBE+2, IMBE and D-STAR AMBE vocoders · ISC"],
   [false, "DSD (DSD Author) · the bit order of D-STAR voice frames · ISC"],
@@ -93,6 +95,11 @@ export const CREDITS: [boolean, string][] = [
   [false, "Horus Binary after horusdemodlib (LGPL-2.1: layer 2 by David Rowe: Golay (23,12), the interleaver and scrambler, CRC-16; packet layouts; Project Horus: Mark Jessop and contributors); test recordings: horusdemodlib's samples"],
   [false, "AFSK RX in the spirit of PortaPack Mayhem's AFSK RX app (GPL: Furrtek and Mayhem contributors); tone pairs from the Bell 202 / Bell 103 and ITU-T V.23 modem standards"],
   [false, "FUNcube / AO-40 FEC after gr-satellites (GPL-3.0-or-later, Daniel Estevez: the AO-40 FEC deframer, FUNcube telemetry layouts; the AO-40 FEC design by Phil Karn KA9Q); test frame: gr-satellites' AO-73 test vector"],
+  [false, "WWV / WWVH time code from NIST Special Publication 432, Appendix B (US Government work)"],
+  [false, "DAB / DAB+ from ETSI EN 300 401 and ETSI TS 102 563 (published specifications); MPEG Audio Layer II decoding ported from kjmp2 by Martin J. Fiedler (zlib licence)"],
+  [false, "DRM from ETSI ES 201 980 (published specification)"],
+  [false, "AM HD Radio from NRSC SY_IDD_1012s; its receiver structure after nrsc5 (GPL-3.0-or-later: Andrew Wesie, Clayton Smith and contributors)"],
+  [false, "ATSC 3.0 bootstrap from ATSC A/321 (System Discovery and Signaling)"],
   [false, "nRF24 receiver written from Nordic's nRF24L01+ Product Specification; promiscuous sniffing after Travis Goodspeed's published method (no code used)"],
   [false, "QPSK31 after fldigi (GPL-3.0: the K=5 code's polynomials and the phase mapping); PSK63 / PSK125 as PSK31 faster"],
   [false, "MSK144 after WSJT-X (GPL-3.0: frame and sync word, LDPC(128,90) tables, CRC-13, the short-ping decoder); MSK144 by Steven Franke K9AN and Joe Taylor K1JT; test recordings: WSJT-X's samples"],

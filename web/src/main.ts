@@ -67,6 +67,10 @@ import type { HorusPacket } from './dsp/ham/horus.js';   // FORK: Horus Binary
 import { AFSK_PRESETS } from './dsp/ham/afsk.js';   // FORK: AFSK RX presets
 import type { NrfFrame } from './dsp/nrf24.js';   // FORK: nRF24
 import { atvChannels } from './dsp/atv.js';   // FORK: analog TV
+import { dabChannels } from './dsp/dab/dab.js';   // FORK: DAB
+import { AMHD_RATE } from './dsp/hd/amproc.js';   // FORK: AM HD
+import { ATSC3_RATE } from './dsp/atsc3/proc.js';   // FORK: ATSC 3.0
+import { centerOf as atscCenterOf } from './dsp/atsc/channels.js';   // FORK: ATSC 3.0 (ATSC_CHANNELS is imported by upstream below)
 import { NAVTEX_CENTRE_HZ, type NavtexMessage } from './dsp/navtex.js';   // FORK: NAVTEX
 import { ADSL_CATEGORY, ADSL_EMERGENCY, ADSL_STATE, amtName, econList, type AdslPacket } from './dsp/adsl/frame.js';   // FORK: ADS-L (Gliders)
 import { dmeFor, navKind, pairedIls, type NavaidMsg } from './dsp/navaid.js';   // FORK: Navaids (pure helpers; the processor lives in the worker)
@@ -144,7 +148,7 @@ type Mode = 'WFM' | 'NFM' | 'AM' | 'USB' | 'LSB' | 'NONE';
  * decoders (ADS-B, BTLE, …) keep their own 2 Msps — their timing is built around it and they make no audio.
  */
 const RX_RATE = 1_920_000;
-type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx';   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
+type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -174,6 +178,10 @@ const APPS: AppDef[] = [
   { id: 'droneid', title: 'Drones', blurb: 'DJI DroneID · 2.4 GHz', cat: 'Receive' },   // FORK: DJI DroneID
   { id: 'nrf', title: 'NRF24', blurb: 'keyboards · mice · toys · 2.4 GHz', cat: 'Receive' },   // FORK: nRF24
   { id: 'atvx', title: 'Analog TV', blurb: 'broadcast picture · NTSC · PAL', cat: 'Receive' },   // FORK: analog TV
+  { id: 'dab', title: 'DAB Radio', blurb: 'DAB / DAB+ ensembles · Band III', cat: 'Receive' },   // FORK: DAB
+  { id: 'drm', title: 'DRM', blurb: 'Digital Radio Mondiale · what is on air', cat: 'Receive' },   // FORK: DRM
+  { id: 'amhd', title: 'AM HD Radio', blurb: 'NRSC-5 AM · call sign, name, mode', cat: 'Receive' },   // FORK: AM HD
+  { id: 'atsc3', title: 'ATSC 3.0', blurb: 'NextGen TV · bootstrap signalling', cat: 'Receive' },   // FORK: ATSC 3.0
   { id: 'iridium', title: 'Iridium', blurb: 'Satellites · ring alerts · ACARS · 1.6 GHz', cat: 'Receive' },   // FORK: Iridium
   { id: 'navaid', title: 'Navaids', blurb: 'VOR radial · ILS · DME · idents', cat: 'Receive' },   // FORK: Navaids
   { id: 'adsl', title: 'Gliders', blurb: 'ADS-L traffic · 868 MHz (Europe)', cat: 'Receive' },   // FORK: ADS-L
@@ -234,7 +242,7 @@ const state = {
   viewLo: 0,                                   // the plain receiver's span center (radio LO); state.freq is the channel
   ham: { freq: 146_520_000, mode: 'NFM' as HamMode, lo: 300, hi: 6000, pitch: 600, agc: 'slow' as AgcMode, nr: false, anf: false, squelch: 6, volume: 1, shift: 0, rev: false, back: 0,
     db: -120, floor: -120, open: true, tone: 0, toneDb: 0, dcs: 0, dcsInv: false, gain: 1, audioPeak: 0,
-    digi: { mode: 'off' as 'off' | 'auto' | 'cw' | 'rtty' | 'psk31' | 'ft8' | 'ft4' | 'wspr' | 'fst4w' | 'fst4' | 'jt65' | 'jt9' | 'wefax' | 'msk144' | 'psk63' | 'psk125' | 'qpsk31' | 'hell' | 'olivia' | 'contestia' | 'mfsk16' | 'mfsk32' | 'dominoex' | 'thor' | 'packet' | 'ale' | 'selcall' | 'q65' | 'horus' | 'afsk' | 'funcube' /* FORK */ | 'dmr' | 'p25' | 'sstv', dmrSlot: 0, dmr: null as DmrStatus | null, p25: null as P25Status | null, text: '', winner: '', conf: [] as [string, number][], wpm: 0, pskHz: 1000, rttyBaud: 45.45, rttyShift: 170, rttyRev: false, ft8: [] as { utc: string; snr: number; dt: number; hz: number; text: string }[], wefaxLpm: 120 /* FORK: WEFAX */, fst4Period: 60, fst4wPeriod: 120, fst4Rx: 1500 /* FORK: FST4 / FST4W */, jt65Sub: 1 /* FORK: JT65 A / B / C */, olivia: '8/250' /* FORK: Olivia / Contestia tones/bandwidth */, ifkSpeed: 11 /* FORK: DominoEX / Thor speed */, q65Period: 60, q65Sub: 0 /* FORK: Q65 T/R and submode */, afsk: 'bell202' /* FORK: AFSK RX preset */ },
+    digi: { mode: 'off' as 'off' | 'auto' | 'cw' | 'rtty' | 'psk31' | 'ft8' | 'ft4' | 'wspr' | 'fst4w' | 'fst4' | 'jt65' | 'jt9' | 'wefax' | 'msk144' | 'psk63' | 'psk125' | 'qpsk31' | 'hell' | 'olivia' | 'contestia' | 'mfsk16' | 'mfsk32' | 'dominoex' | 'thor' | 'packet' | 'ale' | 'selcall' | 'q65' | 'horus' | 'afsk' | 'funcube' | 'wwv' | 'freedv' | 'ardop' /* FORK */ | 'dmr' | 'p25' | 'sstv', dmrSlot: 0, dmr: null as DmrStatus | null, p25: null as P25Status | null, text: '', winner: '', conf: [] as [string, number][], wpm: 0, pskHz: 1000, rttyBaud: 45.45, rttyShift: 170, rttyRev: false, ft8: [] as { utc: string; snr: number; dt: number; hz: number; text: string }[], wefaxLpm: 120 /* FORK: WEFAX */, fst4Period: 60, fst4wPeriod: 120, fst4Rx: 1500 /* FORK: FST4 / FST4W */, jt65Sub: 1 /* FORK: JT65 A / B / C */, olivia: '8/250' /* FORK: Olivia / Contestia tones/bandwidth */, ifkSpeed: 11 /* FORK: DominoEX / Thor speed */, q65Period: 60, q65Sub: 0 /* FORK: Q65 T/R and submode */, afsk: 'bell202' /* FORK: AFSK RX preset */ },
     sat: { sel: 25544, svc: 0, view: 'track' as 'track' | 'orbcomm' | 'packet', tles: new Map<number, Tle>(), track: false, dopplerOn: true, passes: [] as Pass[], status: '', packets: [] as string[] },
     img: { mode: '', width: 0, height: 0, line: 0, done: false, apt: 0, lrpt: { planes: {} as Record<number, Uint8Array>, lines: 0, stats: '' } },
     log: { entries: loadLog(), draft: { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '' }, info: null as CallInfo | null, editing: '' },
@@ -637,6 +645,7 @@ function setMode(m: Mode): void {
   refreshChannel();
   if (m !== 'WFM') { lastRds = null; lastHd = null; }
   drawRds(); drawHd();
+  sendSca();   // FORK: FM SCA follows WFM
 }
 function setRate(r: number): void {
   // An RTL-SDR tops out at 3.2 Msps and has a hole between 300 and 900 kHz. Clamping to the nearest rate it
@@ -1209,6 +1218,10 @@ function open(app: AppId | null): void {
     case 'fox': foxTune(); break;   // FORK: Fox Hunt
     case 'nrf': nrfTune(); break;   // FORK: nRF24
     case 'atvx': atvTune(); break;   // FORK: analog TV
+    case 'dab': dabTune(); break;   // FORK: DAB
+    case 'drm': drmTune(); break;   // FORK: DRM
+    case 'amhd': amhdTune(); break;   // FORK: AM HD
+    case 'atsc3': atsc3Tune(); break;   // FORK: ATSC 3.0
     case 'gps': configure('NONE', GPS_L1_HZ, GPS_FS, 40, 40, true, 'gps'); break;   // FORK: GPS L1 monitor at 2.048 MS/s
     case 'navtex': configure('NONE', NAVTEX_CENTRE_HZ, 2e6, 40, 40, true, 'navtex'); break;   // FORK: NAVTEX, 490 and 518 kHz at once from 1 MHz
     case 'iridium': { const sp = IRIDIUM_SPANS[iriUi.span]; configure('NONE', sp.centreHz, sp.rateHz, 32, 32, true, 'iridium'); break; }   // FORK: Iridium
@@ -1966,6 +1979,10 @@ const EMPTY: Record<string, [string, string, string[]]> = {
   droneid: ['droneid', 'No DJI drones heard yet', ['A DJI drone sends DroneID about every 600 ms while it is powered, on one of a few 2.4 GHz channels: AUTO steps through them', 'It needs a HackRF at 15.36 MS/s (each burst is 10 MHz wide); an RTL-SDR cannot reach 2.4 GHz or that rate', 'Newer DJI models encrypt DroneID: those show nothing here']],   // FORK: DJI DroneID
   iridium: ['iridium', 'No Iridium satellites heard yet', ['Ring alerts come several times a second from every Iridium satellite in view: an antenna that sees the sky (a patch or an active GPS-style antenna outside) hears them within a minute', 'The whole band (10 MS/s) needs a HackRF and a fast computer; an RTL-SDR covers the ring-alert span at 2 MS/s']],   // FORK: Iridium
   navtex: ['navtex', 'No NAVTEX message yet', ['Every NAVTEX station sends on a schedule, in its own ten-minute slots every four hours; 518 kHz is in English, 490 kHz national; at night they carry hundreds of kilometers', 'This is long wave: a long wire outside (10 m or more) does much better than a whip. 518 kHz is under the HackRF\'s rated 1 MHz floor: it still hears strong stations; an upconverter, or an RTL-SDR that samples HF directly, hears more']],   // FORK: NAVTEX
+  atsc3: ['atsc3', 'No ATSC 3.0 bootstrap yet', ['ATSC 3.0 (NextGen TV) frames each start with a 2 ms bootstrap: SCAN steps through channels 2-36 and marks those where one is heard', 'The app reads the bootstrap: version, frame spacing, system bandwidth, sample rate, the preamble code and the emergency-alert wake-up bits; the programmes themselves are not decoded', 'It needs 6.144 MS/s: a HackRF (an RTL-SDR tops out near 3 MS/s)']],   // FORK: ATSC 3.0
+  amhd: ['amhd', 'No AM HD Radio signal yet', ['Enter an AM station that broadcasts HD Radio (about 200 in the US; lists on hdradio.com): the app finds its OFDM blocks, the service mode and the station information', 'A HackRF reaches 1000 kHz and up; most of the AM band (530-1000 kHz) needs an RTL-SDR with direct sampling or an upconverter', 'Best at night or close in: the digital sidebands are 30 dB under the carrier']],   // FORK: AM HD
+  drm: ['drm', 'No DRM signal yet', ['Enter a DRM broadcast\'s frequency (shortwave schedules list them, e.g. on drmrx.org or the broadcaster\'s site): the app finds the robustness mode, frame and Fast Access Channel', 'Modes A (medium wave) and B (shortwave) are read; C, D and E (DRM+) are not yet', 'A HackRF reaches 1 MHz and up, so medium wave below 1 MHz is out; an RTL-SDR needs direct sampling or an upconverter for HF']],   // FORK: DRM
+  dab: ['dab', 'No DAB ensemble found', ['SCAN steps through Band III (5A-13F) and stops where an ensemble is heard; a channel turns gold with its name', 'DAB is broadcast in Europe, the UK, Australia and parts of Asia; there is none in North America', 'Any radio here reaches Band III at 2.048 MS/s; a VHF antenna (a quarter wave is about 35 cm) helps']],   // FORK: DAB
   atvx: ['atvx', 'No analog TV found', ['Most countries have switched analog TV off: SCAN looks for what is left (low-power stations, some countries, CCTV modulators, old consoles and VCRs on channel 3 / 4 or E36)', 'The picture is black and white: colour and sound are not decoded', 'A HackRF (20 MS/s) gives the full picture; a dongle (2.4 MS/s) only a blurred one, but enough to see a station is there'],],   // FORK: analog TV
   nrf: ['nrf', 'No nRF24 packets yet', ['Wireless keyboards and mice, toy drones and their remotes and many hobby sensors use Nordic nRF24 radios: 2400-2525 MHz in 1 MHz channels, at 2 Mbit/s, 1 Mbit/s or 250 kbit/s', 'SCAN steps through the channels and stays where packets turn up; set the rate the device uses (2M is the most common)', 'Packets are found without knowing the address: the CRC decides. A HackRF is needed (2.4 GHz)'],],   // FORK: nRF24
   fox: ['fox', 'Turn slowly', ['Set the fox\'s frequency, then turn a full circle slowly (about 30 s): each 10° keeps the strongest level heard while pointing there, and the bearing is where it peaks', 'A directional antenna (a Yagi, a tape-measure beam) gives a sharp peak; with the whip, hold the radio against your chest: your body shadows it, so it reads strongest facing the fox', 'Close in, the signal swamps everything: turn the gain down (LOW), or use an attenuator'],],   // FORK: Fox Hunt
@@ -2239,6 +2256,10 @@ function render(app: AppId | null): void {
     case 'fox': renderFox(view); break;   // FORK: Fox Hunt
     case 'nrf': renderNrf(view); break;   // FORK: nRF24
     case 'atvx': renderAtv(view); break;   // FORK: analog TV
+    case 'dab': renderDab(view); break;   // FORK: DAB
+    case 'drm': renderDrm(view); break;   // FORK: DRM
+    case 'amhd': renderAmhd(view); break;   // FORK: AM HD
+    case 'atsc3': renderAtsc3(view); break;   // FORK: ATSC 3.0
     case 'navtex': renderNavtex(view); break;   // FORK: NAVTEX
     case 'fpv': renderFpv(view); break;   // FORK: analog FPV video
     case 'vdl2': renderAcars(view, 'vdl2'); break;
@@ -2987,7 +3008,7 @@ function renderHam(view: HTMLElement): void {
       </section>`;
     scope = attach(tunableScope('scope', 200));
     qa<HTMLButtonElement>('[data-hamtab]', view).forEach(b => b.onclick = () => { h.tab = b.dataset.hamtab as typeof h.tab; open('ham'); });
-    qa<HTMLButtonElement>('[data-digi]', view).forEach(b => b.onclick = () => { g.mode = b.dataset.digi as typeof g.mode; if ((g.mode === 'ft8' || g.mode === 'ft4' || g.mode === 'wspr' || g.mode === 'fst4w' || g.mode === 'fst4' || g.mode === 'jt65' || g.mode === 'jt9' || g.mode === 'q65' || g.mode === 'wefax' || g.mode === 'msk144' /* FORK */) && h.mode !== 'USB') hamSetMode('USB'); if (g.mode === 'cw' && h.mode !== 'CW') hamSetMode('CW'); if ((g.mode === 'dmr' || g.mode === 'p25') && h.mode !== 'NFM') hamSetMode('NFM'); if ((g.mode === 'psk31' || g.mode === 'psk63' || g.mode === 'psk125' || g.mode === 'qpsk31' || g.mode === 'hell' || g.mode === 'olivia' || g.mode === 'contestia' || g.mode === 'mfsk16' || g.mode === 'mfsk32' || g.mode === 'dominoex' || g.mode === 'thor' || g.mode === 'packet' || g.mode === 'ale' || g.mode === 'selcall' || g.mode === 'horus' || g.mode === 'afsk' || g.mode === 'funcube' /* FORK */ || g.mode === 'rtty') && h.mode !== 'USB' && h.mode !== 'LSB') hamSetMode('USB'); digiSend(); });
+    qa<HTMLButtonElement>('[data-digi]', view).forEach(b => b.onclick = () => { g.mode = b.dataset.digi as typeof g.mode; if ((g.mode === 'ft8' || g.mode === 'ft4' || g.mode === 'wspr' || g.mode === 'fst4w' || g.mode === 'fst4' || g.mode === 'jt65' || g.mode === 'jt9' || g.mode === 'q65' || g.mode === 'wefax' || g.mode === 'msk144' /* FORK */) && h.mode !== 'USB') hamSetMode('USB'); if (g.mode === 'cw' && h.mode !== 'CW') hamSetMode('CW'); if ((g.mode === 'dmr' || g.mode === 'p25') && h.mode !== 'NFM') hamSetMode('NFM'); if (g.mode === 'wwv' && h.mode !== 'AM') hamSetMode('AM') /* FORK: WWV time code */; if ((g.mode === 'psk31' || g.mode === 'psk63' || g.mode === 'psk125' || g.mode === 'qpsk31' || g.mode === 'hell' || g.mode === 'olivia' || g.mode === 'contestia' || g.mode === 'mfsk16' || g.mode === 'mfsk32' || g.mode === 'dominoex' || g.mode === 'thor' || g.mode === 'packet' || g.mode === 'ale' || g.mode === 'selcall' || g.mode === 'horus' || g.mode === 'afsk' || g.mode === 'funcube' || g.mode === 'freedv' || g.mode === 'ardop' /* FORK */ || g.mode === 'rtty') && h.mode !== 'USB' && h.mode !== 'LSB') hamSetMode('USB'); digiSend(); });
     qa<HTMLButtonElement>('[data-dmrslot]', view).forEach(b => b.onclick = () => { g.dmrSlot = Number(b.dataset.dmrslot); digiSend(); });
     bindWefax(view);   // FORK: WEFAX
     qa<HTMLButtonElement>('[data-sstvf]', view).forEach(b => b.onclick = () => { g.mode = 'sstv'; const md = b.dataset.sstvm as HamMode; if (h.mode !== md) hamSetMode(md); hamTune(Number(b.dataset.sstvf)); digiSend(); });
@@ -3082,15 +3103,15 @@ function satSel(): { def: typeof SATS[number]; svc: SatService; sgp: Sgp4 | null
 function satApplyService(): void {
   const h = state.ham, cur = satSel(); if (!cur) return;
   const k = cur.svc.kind;
-  const mode: HamMode = k === 'linear' ? 'USB' : k === 'cw' ? 'CW' : 'NFM';
+  const mode: HamMode = k === 'linear' || cur.svc.digi /* FORK: FUNcube */ ? 'USB' : k === 'cw' ? 'CW' : 'NFM';
   if (h.mode !== mode) hamSetMode(mode);
   if (k === 'apt' || k === 'lrpt') { h.hi = 20_000; hamSend(); }
   worker?.postMessage({ type: 'satService', kind: k });
-  if (k === 'sstv') { h.digi.mode = 'sstv'; digiSend(); } else if (h.digi.mode === 'sstv') { h.digi.mode = 'off'; digiSend(); }
+  if (k === 'sstv') { h.digi.mode = 'sstv'; digiSend(); } else if (cur.svc.digi) { h.digi.mode = cur.svc.digi; digiSend(); } else if (h.digi.mode === 'sstv' || h.digi.mode === 'funcube' /* FORK: FUNcube */) { h.digi.mode = 'off'; digiSend(); }
   h.sat.packets = []; imgReset();
   hamTune(cur.svc.down);
-  const p = q('#sat-panel'); if (p) { (p as HTMLElement).hidden = !(k === 'packet' || k === 'sstv' || k === 'apt' || k === 'lrpt'); }
-  const pk = q('#sat-packets'); if (pk) { (pk as HTMLElement).hidden = k !== 'packet'; }
+  const p = q('#sat-panel'); if (p) { (p as HTMLElement).hidden = !(k === 'packet' || k === 'sstv' || k === 'apt' || k === 'lrpt' || !!cur.svc.digi /* FORK */); }
+  const pk = q('#sat-packets'); if (pk) { (pk as HTMLElement).hidden = k !== 'packet' && !cur.svc.digi /* FORK: FUNcube frames list here too */; }
   const im = q('#sat-image'); if (im) { (im as HTMLElement).hidden = !(k === 'sstv' || k === 'apt' || k === 'lrpt'); }
   // an RTL-SDR cannot key the uplink: it says so where the PTT would be
   const rxOnly = radio?.kind === 'rtlsdr';
@@ -3257,7 +3278,7 @@ function saveStation(): void { try { localStorage.setItem('mayhem.station', JSON
 function logModeNow(): string {
   const h = state.ham, d = h.digi.mode, ssb = h.mode === 'USB' || h.mode === 'LSB' || h.mode === 'CW';
   // a digital mode only counts when the receiver is set up for it: audio modems need sideband / CW, DMR needs NFM
-  if (ssb && (d === 'cw' || d === 'rtty' || d === 'psk31' || d === 'ft8' || d === 'ft4' || d === 'wspr' || d === 'fst4w' || d === 'fst4' || d === 'jt65' || d === 'jt9' || d === 'q65' || d === 'wefax' || d === 'msk144' || d === 'psk63' || d === 'psk125' || d === 'qpsk31' || d === 'hell' || d === 'olivia' || d === 'contestia' || d === 'mfsk16' || d === 'mfsk32' || d === 'dominoex' || d === 'thor' || d === 'packet' || d === 'ale' || d === 'selcall' || d === 'horus' || d === 'afsk' || d === 'funcube' /* FORK */ || d === 'sstv')) return d.toUpperCase();
+  if (ssb && (d === 'cw' || d === 'rtty' || d === 'psk31' || d === 'ft8' || d === 'ft4' || d === 'wspr' || d === 'fst4w' || d === 'fst4' || d === 'jt65' || d === 'jt9' || d === 'q65' || d === 'wefax' || d === 'msk144' || d === 'psk63' || d === 'psk125' || d === 'qpsk31' || d === 'hell' || d === 'olivia' || d === 'contestia' || d === 'mfsk16' || d === 'mfsk32' || d === 'dominoex' || d === 'thor' || d === 'packet' || d === 'ale' || d === 'selcall' || d === 'horus' || d === 'afsk' || d === 'funcube' || d === 'freedv' || d === 'ardop' /* FORK */ || d === 'sstv')) return d.toUpperCase();
   if (h.mode === 'NFM' && (d === 'dmr' || (d === 'auto' && h.digi.winner === 'DMR'))) return 'DMR';
   if (ssb && d === 'auto' && h.digi.winner && h.digi.winner !== 'ANALOG VOICE') return h.digi.winner.toUpperCase();
   return h.mode === 'NFM' ? 'FM' : h.mode;
@@ -3494,7 +3515,7 @@ function bindFtDials(root: HTMLElement): void {
 }
 /** FORK: Olivia / Contestia tones/bandwidth presets (the common ones on the air) */
 const OLIVIA_PRESETS = ['8/250', '16/500', '32/1000', '4/125', '8/500', '16/1000', '4/250'];
-const DIGI_TILES: [string, string][] = [['auto', 'picks one'], ['cw', 'morse'], ['rtty', 'teletype'], ['psk31', 'keyboard chat'], ['psk63', 'chat, faster'], ['psk125', 'chat, fastest'], ['qpsk31', 'chat with FEC'], ['hell', 'Feld Hell, text as a picture'], ['olivia', 'MFSK, deep FEC'], ['contestia', 'Olivia, faster'], ['mfsk16', 'MFSK, robust chat'], ['mfsk32', 'MFSK, faster'], ['dominoex', 'IFK+, drift-proof'], ['thor', 'DominoEX with FEC'], ['packet', 'HF AX.25, 300 Bd, 1600/1800 Hz'], ['ale', '2G ALE calls, soundings'], ['selcall', 'HF DSC, CCIR 493 selcall'], ['q65', 'EME, scatter, weak'], ['horus', 'balloon telemetry, 4FSK'], ['afsk', 'Bell 202 / 103, V.23 text'], ['funcube', 'AO-73, EO-88 sat telemetry, 145.935 USB'] /* FORK */, ['ft8', '15 s slots'], ['ft4', '7.5 s slots'], ['wspr', '2 min beacons'], ['fst4w', 'beacons, deeper'], ['fst4', 'LF / MF QSOs'], ['jt65', '60 s, A / B / C'], ['jt9', '60 s, narrow'], ['wefax', 'weather charts'], ['msk144', 'meteor scatter'] /* FORK */, ['sstv', 'pictures'],
+const DIGI_TILES: [string, string][] = [['auto', 'picks one'], ['cw', 'morse'], ['rtty', 'teletype'], ['psk31', 'keyboard chat'], ['psk63', 'chat, faster'], ['psk125', 'chat, fastest'], ['qpsk31', 'chat with FEC'], ['hell', 'Feld Hell, text as a picture'], ['olivia', 'MFSK, deep FEC'], ['contestia', 'Olivia, faster'], ['mfsk16', 'MFSK, robust chat'], ['mfsk32', 'MFSK, faster'], ['dominoex', 'IFK+, drift-proof'], ['thor', 'DominoEX with FEC'], ['packet', 'HF AX.25, 300 Bd, 1600/1800 Hz'], ['ale', '2G ALE calls, soundings'], ['selcall', 'HF DSC, CCIR 493 selcall'], ['q65', 'EME, scatter, weak'], ['horus', 'balloon telemetry, 4FSK'], ['afsk', 'Bell 202 / 103, V.23 text'], ['funcube', 'AO-73, EO-88 sat telemetry, 145.935 USB'], ['wwv', 'WWV / WWVH time code, 5 / 10 / 15 MHz AM'], ['freedv', 'FreeDV 1600 digital voice + text, USB'], ['ardop', 'ARDOP frames: calls, ACKs, 4FSK data, USB'] /* FORK */, ['ft8', '15 s slots'], ['ft4', '7.5 s slots'], ['wspr', '2 min beacons'], ['fst4w', 'beacons, deeper'], ['fst4', 'LF / MF QSOs'], ['jt65', '60 s, A / B / C'], ['jt9', '60 s, narrow'], ['wefax', 'weather charts'], ['msk144', 'meteor scatter'] /* FORK */, ['sstv', 'pictures'],
   ['dmr', 'digital voice'], ['p25', 'digital voice'], ['off', 'audio only']];
 function renderPtt(view: HTMLElement, tabs: string): void {
   const h = state.ham, rin = repeaterInput(h.freq);
@@ -3628,8 +3649,11 @@ function renderAudio(view: HTMLElement): void {
       <div style="margin-top:6px">${hsHtml(bandTilesHtml())}</div>
       ${volCardHtml('audio')}
       <div class="ctlrow"><span class="rl">SQL</span>${segHtml([0, 6, 12, 20].map(d => `<button data-sql="${d}">${d ? `${d} dB` : 'OFF'}</button>`))}<button id="scan" class="tog">SCAN</button></div>
+      <div class="ctlrow" title="FM subcarriers: background music and reading services some stations carry at 67 or 92 kHz (WFM only)"><span class="rl">SCA</span>${segHtml([0, 67_000, 92_000].map(hz => `<button data-sca="${hz}">${hz ? `${hz / 1000} kHz` : 'OFF'}</button>`))}<span id="sca-state" class="hint"></span></div>${'' /* FORK: FM SCA */}
     </section>`;
   scope = attach(tunableScope('scope', 200));
+  qa<HTMLButtonElement>('[data-sca]', view).forEach(b => b.onclick = () => { scaHz = Number(b.dataset.sca); sendSca(); });   // FORK: FM SCA
+  sendSca();
   // The RDS ticker overlays the waterfall itself (the scope box is position:relative), so the scope stays a direct
   // child of .visual and keeps the flex-fill height every other app's waterfall gets — no wrapper to break it.
   qa<HTMLButtonElement>('[data-sql]', view).forEach(b => b.onclick = () => setSquelch(Number(b.dataset.sql)));
@@ -3696,6 +3720,14 @@ function drawNfmId(): void {
 
 // ---- RDS: station name / RadioText ticker over the audio waterfall, decoded from the WFM composite in the worker.
 let rdsWanted = true;
+// FORK: FM SCA subcarrier (Hz, 0 = off) and what the worker last said about it
+let scaHz = 0;
+function sendSca(): void {
+  worker?.postMessage({ type: 'sca', hz: state.mode === 'WFM' ? scaHz : 0 });
+  qa('[data-sca]').forEach(b => b.classList.toggle('on', Number(b.dataset.sca) === scaHz));
+  const el = q('#sca-state'); if (el) el.textContent = scaHz && state.mode !== 'WFM' ? 'WFM only' : '';
+}
+function drawSca(hz: number, snrDb: number): void { const el = q('#sca-state'); if (el && hz === scaHz) el.textContent = snrDb > 6 ? `subcarrier +${snrDb.toFixed(0)} dB` : 'no subcarrier here'; }
 let lastRds: { ps: string; rt: string; ptyName: string; pi: number | null; tp?: boolean; synced: boolean } | null = null;
 function sendRds(): void { worker?.postMessage({ type: 'rds', on: rdsWanted }); }
 /** The running marquee (when the line is too long to sit still) and the last content shown, so an unchanged
@@ -4991,6 +5023,156 @@ function refreshAtv(): void {
   if (grid) grid.innerHTML = list.map(x => { const v = u.seen.get(x.name); return `<button class="chip ${x.name === u.ch ? 'on' : ''} ${v?.standard ? 'gold' : ''}" data-atv="${x.name}" title="${(x.hz / 1e6).toFixed(2)} MHz">${x.name}${v?.standard ? ` ${v.standard}` : ''}</button>`; }).join('');
 }
 // FORK: end analog TV
+
+// FORK: ------------------------------------------------------------------------------------------- DAB (dsp/dab/)
+const dabUi = { ch: '12B', scan: false, timer: 0, seen: new Map<string, string>(),
+  ens: null as null | { eid: number; label: string; services: { sid: number; label: string; kind: string; kbps: number; protection: string; subCh: number }[] },
+  sig: null as null | { cfoHz: number; snrDb: number; fibOk: number; fibs: number; frames: number },
+  playing: -1, audio: '' };
+function dabTune(): void {
+  const u = dabUi, list = dabChannels(), c = list.find(x => x.name === u.ch) ?? list[0]; u.ch = c.name; u.ens = null; u.sig = null; u.playing = -1; u.audio = '';
+  configure('NONE', c.hz, 2_048_000, 32, 32, true, 'dab', { dabClear: true });
+  clearTimeout(u.timer);
+  if (u.scan) u.timer = window.setTimeout(() => { if (state.app !== 'dab' || !u.scan) return; if (u.seen.has(u.ch)) { u.scan = false; refreshDab(); return; } const i = list.findIndex(x => x.name === u.ch); u.ch = list[(i + 1) % list.length].name; dabTune(); refreshDab(); }, 1500);
+}
+function onDab(m: Record<string, unknown>): void {
+  const u = dabUi;
+  if (m.type === 'dabEnsemble') { u.ens = m as unknown as typeof u.ens; if (u.ens?.label) u.seen.set(u.ch, u.ens.label); }
+  else if (m.type === 'dabAudio') u.audio = m.state === 'error' ? `⚠ ${String(m.msg)}` : m.state === 'starting' ? `starting · ${String(m.kbps)} kbit/s` : `playing · AU ${String(m.auOk)} good, ${String(m.auBad)} bad · RS fixed ${String(m.fixed)}`;
+  else u.sig = m as unknown as typeof u.sig;
+  if (state.app === 'dab') refreshDab();
+}
+function renderDab(view: HTMLElement): void {
+  const u = dabUi;
+  view.innerHTML = `
+    <section class="${visCls('dab')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="controls">
+      <div class="ctlrow"><button id="dab-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button><span id="dab-now" class="caption"></span></div>
+      <div id="dab-ens" class="panel list"></div>
+      <div id="dab-grid" class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px"></div>
+      <div class="note about">DAB (Eureka-147), receive only, written from ETSI EN 300 401: transmission mode I at 2.048 MS/s (1536 carriers, π/4 D-QPSK). The null symbol and phase reference give timing and the carrier offset; the Fast Information Channel is depunctured, Viterbi decoded and descrambled; its FIBs (CRC-checked) name the ensemble, its services (DAB or DAB+, bit rate, protection) and its sub-channels. Tap a DAB+ service to play it: its sub-channel is time de-interleaved, EEP decoded and descrambled, the audio super frames checked (Reed-Solomon, Fire code, each AU's CRC) and the HE-AAC handed to the browser's own decoder (WebCodecs). Classic DAB services play too: UEP or EEP decoded, their MPEG Layer II frames decoded here (a port of kjmp2).</div>
+    </section>`;
+  scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
+  $('dab-scan').onclick = () => { u.scan = !u.scan; dabTune(); render('dab'); };
+  $('dab-ens').onclick = e => { const li = (e.target as HTMLElement).closest<HTMLElement>('[data-sid]'); if (!li) return; const sid = Number(li.dataset.sid); u.playing = u.playing === sid ? -1 : sid; u.audio = ''; void ensureAudio(); worker?.postMessage({ type: 'dabPlay', sid: u.playing }); refreshDab(); };
+  $('dab-grid').onclick = e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-dab]'); if (b) { u.ch = b.dataset.dab!; u.scan = false; dabTune(); render('dab'); } };
+  refreshDab();
+}
+function refreshDab(): void {
+  if (state.app !== 'dab') return;
+  const u = dabUi, c = dabChannels().find(x => x.name === u.ch), s = u.sig;
+  const now = q('#dab-now'); if (now) now.textContent = `${u.scan ? 'SCANNING · ' : ''}${u.ch} · ${c ? (c.hz / 1e6).toFixed(3) : '?'} MHz · ${s ? `${s.frames} frames · FIB ${s.fibOk}/${s.fibs} · offset ${s.cfoHz} Hz` : 'listening for frames'}`;
+  const ens = q('#dab-ens');
+  if (ens) ens.innerHTML = u.ens && (u.ens.label || u.ens.services.length)
+    ? `<div class="li"><b>${esc(u.ens.label || '(no label yet)')}</b> <small>EId ${u.ens.eid >= 0 ? u.ens.eid.toString(16).toUpperCase().padStart(4, '0') : '?'}</small></div>` + u.ens.services.map((x, i) => `<div class="li tap ${i % 2 ? 'alt' : ''}" data-sid="${x.sid}">${x.sid === u.playing ? '▶ ' : ''}${esc(x.label || '(label pending)')} <small>${x.kind}${x.kbps ? ` · ${x.kbps} kbit/s` : ''}${x.protection ? ` · ${x.protection}` : ''} · SId ${x.sid.toString(16).toUpperCase()}</small>${x.sid === u.playing && u.audio ? `<div><small>${esc(u.audio)}</small></div>` : ''}</div>`).join('')
+    : '<div class="li"><small>no ensemble decoded on this channel</small></div>';
+  const grid = q('#dab-grid');
+  if (grid) grid.innerHTML = dabChannels().map(x => { const v = u.seen.get(x.name); return `<button class="chip ${x.name === u.ch ? 'on' : ''} ${v ? 'gold' : ''}" data-dab="${x.name}" title="${(x.hz / 1e6).toFixed(3)} MHz${v ? ` · ${esc(v)}` : ''}">${x.name}${v ? ` ${esc(v)}` : ''}</button>`; }).join('');
+}
+// FORK: end DAB
+
+// FORK: ------------------------------------------------------------------------------------------- DRM (dsp/drm/)
+const drmUi = { khz: 7_550, status: null as null | { mode: string | null; cfoHz: number; frames: number; facOk: number; facBad: number; services: DrmFacView[] } };
+type DrmFacView = { serviceId: string; language: string; programme: string; audio: boolean; bandwidthKhz: number; msc: string; sdc: string; interleaver: string; services: string; audioCa: boolean };
+function drmTune(): void {
+  const off = 100_000; drmUi.status = null;
+  configure('NONE', drmUi.khz * 1000 - off, 2_400_000, 32, 32, true, 'drm', { drmOffset: off });
+}
+function onDrm(m: Record<string, unknown>): void { if (m.type === 'drmStatus') drmUi.status = m as unknown as typeof drmUi.status; if (state.app === 'drm') refreshDrm(); }
+function renderDrm(view: HTMLElement): void {
+  view.innerHTML = `
+    <section class="${visCls('drm')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="controls">
+      <div class="ctlrow"><span class="rl">kHz</span><input id="drm-khz" type="number" min="1000" max="30000" step="1" value="${drmUi.khz}" style="width:8em"><button id="drm-go" class="act">TUNE</button></div>
+      <div id="drm-now" class="caption"></div>
+      <div id="drm-list" class="panel list"></div>
+      <div class="note about">DRM (Digital Radio Mondiale), receive only, written from ETSI ES 201 980: the guard interval's correlation gives the robustness mode (A or B), symbol timing and the fraction of a carrier; the time references find each frame's first symbol and the whole-carrier offset; the gain references give the channel; the 65 FAC cells (4-QAM) are de-interleaved, Viterbi decoded (rate 3/5), descrambled and CRC checked. Shown: bandwidth, interleaving, MSC and SDC modulation, and each service's ID, language and programme type. The SDC (labels) and the audio (xHE-AAC / AAC) are not decoded yet.</div>
+    </section>`;
+  scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
+  const go = () => { const v = Number(q<HTMLInputElement>('#drm-khz')?.value); if (v >= 1000 && v <= 30000) { drmUi.khz = Math.round(v); drmTune(); refreshDrm(); } };
+  $('drm-go').onclick = go; q<HTMLInputElement>('#drm-khz')!.onkeydown = e => { if (e.key === 'Enter') go(); };
+  refreshDrm();
+}
+function refreshDrm(): void {
+  if (state.app !== 'drm') return;
+  const s = drmUi.status, now = q('#drm-now');
+  if (now) now.textContent = `${drmUi.khz} kHz · ${s?.mode ? `mode ${s.mode} · ${s.frames} frames · FAC ${s.facOk} good, ${s.facBad} bad · offset ${s.cfoHz} Hz` : 'looking for a DRM signal'}`;
+  const list = q('#drm-list'); if (!list) return;
+  const sv = s?.services ?? [];
+  list.innerHTML = sv.length ? `<div class="li"><small>${sv[0].bandwidthKhz} kHz · MSC ${sv[0].msc} · SDC ${sv[0].sdc} · interleaver ${sv[0].interleaver} · ${esc(sv[0].services)}</small></div>` + sv.map((f, i) => `<div class="li ${i % 2 ? 'alt' : ''}"><b>${f.serviceId}</b> <small>${f.audio ? 'audio' : 'data'} · ${esc(f.language)} · ${esc(f.programme)}${f.audioCa ? ' · conditional access' : ''}</small></div>`).join('') : '<div class="li"><small>no FAC decoded yet</small></div>';
+}
+// FORK: end DRM
+
+// FORK: ------------------------------------------------------------------------------------------- AM HD Radio (dsp/hd/am.ts)
+const amhdUi = { khz: 1_010, s: null as null | { locked: boolean; mode: string; blocks: number; pidsOk: number; pidsBad: number; cfoHz: number; aab: string; power: string; callsign: string; longName: string; slogan: string; message: string; country: string; facility: number; lat: number | null; lon: number | null } };
+function amhdTune(): void { const off = 100_000; amhdUi.s = null; configure('NONE', amhdUi.khz * 1000 - off, AMHD_RATE, 32, 32, true, 'amhd', { amhdOffset: off }); }
+function renderAmhd(view: HTMLElement): void {
+  view.innerHTML = `
+    <section class="${visCls('amhd')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="controls">
+      <div class="ctlrow"><span class="rl">kHz</span><input id="amhd-khz" type="number" min="530" max="1710" step="10" value="${amhdUi.khz}" style="width:7em"><button id="amhd-go" class="act">TUNE</button></div>
+      <div id="amhd-now" class="caption"></div>
+      <div id="amhd-info" class="panel list"></div>
+      <div class="note about">AM HD Radio (NRSC-5 hybrid), receive only, written from SY_IDD_1012s with nrsc5's receiver as the guide: the carrier found and mixed out for timing from the shaped cyclic prefix, then kept as the phase reference; the lower sideband folded onto the upper; the reference subcarriers' system control word (sync, parity, block count, service mode MA1 / MA3, bandwidth and power flags); the PIDS subcarriers (16-QAM, training rows), de-interleaved, Viterbi decoded (K = 9) and descrambled into the Station Information Service. The audio (P1 / P3) is not decoded yet.</div>
+    </section>`;
+  scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
+  const go = () => { const v = Number(q<HTMLInputElement>('#amhd-khz')?.value); if (v >= 530 && v <= 1710) { amhdUi.khz = Math.round(v); amhdTune(); refreshAmhd(); } };
+  $('amhd-go').onclick = go; q<HTMLInputElement>('#amhd-khz')!.onkeydown = e => { if (e.key === 'Enter') go(); };
+  refreshAmhd();
+}
+function refreshAmhd(): void {
+  if (state.app !== 'amhd') return;
+  const s = amhdUi.s, now = q('#amhd-now');
+  if (now) now.textContent = `${amhdUi.khz} kHz · ${s?.locked ? `${s.mode} · ${s.blocks} blocks · PIDS ${s.pidsOk} good, ${s.pidsBad} bad · offset ${s.cfoHz} Hz` : 'looking for HD Radio blocks'}`;
+  const info = q('#amhd-info'); if (!info) return;
+  const row = (k: string, v: string) => v ? `<div class="li"><small>${k}</small> ${esc(v)}</div>` : '';
+  info.innerHTML = s && (s.callsign || s.longName) ? row('call sign', s.callsign) + row('name', s.longName) + row('slogan', s.slogan) + row('message', s.message) + row('facility', s.facility ? `${s.country} ${s.facility}` : '') + row('signal', `${s.aab} · ${s.power} power`) : '<div class="li"><small>no station information yet</small></div>';
+}
+// FORK: end AM HD
+
+// FORK: ------------------------------------------------------------------------------------------- ATSC 3.0 bootstrap (dsp/atsc3/)
+type Atsc3Boot = { major: number; minor: number; symbols: number; eaWakeUp: number; minTimeToNextMs: number; systemBandwidth: string; sampleRateMHz: number; preambleStructure: number; cfoHz: number; quality: number };
+const atsc3Ui = { ch: 27, scan: false, timer: 0, seen: new Map<number, { count: number; b: Atsc3Boot }>(), heard: 0 };
+function atsc3Tune(): void {
+  const u = atsc3Ui; u.heard = 0;
+  configure('NONE', atscCenterOf(u.ch), ATSC3_RATE, 32, 32, true, 'atsc3', { atsc3Ch: u.ch });
+  clearTimeout(u.timer);
+  if (u.scan) u.timer = window.setTimeout(() => { if (state.app !== 'atsc3' || !u.scan) return; const list = ATSC_CHANNELS.map(c => c.ch).filter(c => c <= 36); const i = list.indexOf(u.ch); u.ch = list[(i + 1) % list.length]; atsc3Tune(); refreshAtsc3(); }, 2500);
+}
+function onAtsc3(m: Record<string, unknown>): void {
+  const u = atsc3Ui;
+  if (m.type === 'atsc3') { const ch = m.ch as number; u.seen.set(ch, { count: m.count as number, b: m.b as Atsc3Boot }); if (ch === u.ch) u.heard = m.count as number; }
+  if (state.app === 'atsc3') refreshAtsc3();
+}
+function renderAtsc3(view: HTMLElement): void {
+  const u = atsc3Ui;
+  view.innerHTML = `
+    <section class="${visCls('atsc3')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="controls">
+      <div class="ctlrow"><button id="atsc3-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button><span id="atsc3-now" class="caption"></span></div>
+      <div id="atsc3-info" class="panel list"></div>
+      <div id="atsc3-grid" class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px"></div>
+      <div class="note about">ATSC 3.0 (NextGen TV), receive only, written from ATSC A/321 (System Discovery and Signaling): the bootstrap that starts every physical-layer frame, at 6.144 MS/s. Symbol 0 (CAB) is found by its repeated part and identified by correlation with each version's Zadoff-Chu × PN sequence (major 0 / 1, minor 0-7), which also gives its timing and frequency; symbols 1-3 (BCA) each carry 8 bits as a Gray-coded cyclic shift; the last one is phase inverted. Shown: version, emergency-alert wake-up bits, minimum time to the next frame, system bandwidth, post-bootstrap sample rate and the preamble structure code. The frames' contents (L1 signalling, LDPC, services) are not decoded.</div>
+    </section>`;
+  scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
+  $('atsc3-scan').onclick = () => { u.scan = !u.scan; atsc3Tune(); render('atsc3'); };
+  $('atsc3-grid').onclick = e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a3]'); if (b) { u.ch = Number(b.dataset.a3); u.scan = false; atsc3Tune(); render('atsc3'); } };
+  refreshAtsc3();
+}
+function refreshAtsc3(): void {
+  if (state.app !== 'atsc3') return;
+  const u = atsc3Ui, s = u.seen.get(u.ch), now = q('#atsc3-now');
+  if (now) now.textContent = `${u.scan ? 'SCANNING · ' : ''}CH ${u.ch} · ${(atscCenterOf(u.ch) / 1e6).toFixed(1)} MHz · ${u.heard ? `${u.heard} bootstraps` : 'listening'}`;
+  const info = q('#atsc3-info');
+  if (info) info.innerHTML = s ? [
+    ['version', `${s.b.major}.${s.b.minor} · ${s.b.symbols} symbols`], ['next frame', `≥ ${s.b.minTimeToNextMs} ms`], ['bandwidth', s.b.systemBandwidth],
+    ['sample rate', `${s.b.sampleRateMHz} MHz`], ['preamble', `0x${s.b.preambleStructure.toString(16).padStart(2, '0').toUpperCase()}`],
+    ['emergency wake-up', s.b.eaWakeUp ? `bits ${s.b.eaWakeUp.toString(2).padStart(2, '0')} (an alert is signalled)` : 'none'], ['offset', `${s.b.cfoHz} Hz · quality ${s.b.quality}`],
+  ].map(([k, v]) => `<div class="li"><small>${k}</small> ${esc(v)}</div>`).join('') : '<div class="li"><small>no bootstrap on this channel yet</small></div>';
+  const grid = q('#atsc3-grid');
+  if (grid) grid.innerHTML = ATSC_CHANNELS.filter(c => c.ch <= 36).map(c => { const v = u.seen.get(c.ch); return `<button class="chip ${c.ch === u.ch ? 'on' : ''} ${v ? 'gold' : ''}" data-a3="${c.ch}">${c.ch}${v ? ' 3.0' : ''}</button>`; }).join('');
+}
+// FORK: end ATSC 3.0
 
 // FORK: ------------------------------------------------------------------------------------------- NAVTEX (dsp/navtex.ts)
 const navtexUi = { msgs: [] as { m: NavtexMessage; ms: number; n: number }[] };
@@ -12152,6 +12334,10 @@ function ensureWorker(): Worker {
       case 'fox': onFox(m.levelDb as number, m.snrDb as number); break;   // FORK: Fox Hunt
       case 'nrf': onNrf(m.f as NrfFrame); break;   // FORK: nRF24
       case 'atvLook': onAtvLook(m); break;   // FORK: analog TV
+      case 'dabEnsemble': case 'dabSignal': case 'dabAudio': onDab(m); break;   // FORK: DAB
+      case 'drmFac': case 'drmStatus': onDrm(m); break;   // FORK: DRM
+      case 'amhd': amhdUi.s = m as unknown as typeof amhdUi.s; if (state.app === 'amhd') refreshAmhd(); break;   // FORK: AM HD
+      case 'atsc3': case 'atsc3Tick': onAtsc3(m); break;   // FORK: ATSC 3.0
       case 'atvField': onAtvField(m as unknown as { ch: string; width: number; lines: number; pixels: Uint8ClampedArray }); break;
       case 'horus': { const h = m.h as HorusPacket; if (h.lat || h.lon) hamSpots.dv(`HORUS${h.id}`, h.lat, h.lon, { dial: state.ham.freq, ms: Date.now(), text: `Horus Binary v${h.version} · ${h.alt} m · ${h.sats} sats` }); break; }   // FORK: Horus Binary → Ham Map
       case 'surveyTick': if (state.app === 'survey') refreshSurvey(); break;
@@ -12165,6 +12351,7 @@ function ensureWorker(): Worker {
       case 'fpvLook': onFpvLook(m as unknown as FpvSeen & { ch: string }); break;   // FORK: analog FPV video
       case 'fpvField': onFpvField(m as unknown as { ch: string; width: number; lines: number; pixels: Uint8ClampedArray; standard: string }); break;   // FORK
       case 'rds': lastRds = m as typeof lastRds; drawRds(); break;
+      case 'sca': drawSca(m.hz as number, m.snrDb as number); break;   // FORK: FM SCA
       case 'hd': lastHd = m as typeof lastHd; console.log('[hd]', JSON.stringify(m)); drawHd(); break;
       case 'same': onSameAlert(m); break;
       case 'nfmId': onNfmId(m as unknown as NfmId); break;
@@ -12274,7 +12461,8 @@ function ensureWorker(): Worker {
       case 'signals': if (scope && state.app === 'lora') scope.setSignals(loraScopeLabels());
         else if (scope && state.app !== 'lookingglass' && state.app !== 'search') { const c = spanCenter(); lastSignals = m.list as SeenSignal[]; (window as unknown as { mmSignals: SeenSignal[] }).mmSignals = lastSignals; launchAutoPick(); audioAutoPick(); if (state.app === 'prowl') refreshProwlTiles(); scope.setSignals((m.list as { hz: number; db: number; cls: string; conf: number; val: number }[]).map(s => ({ frac: 0.5 + (s.hz - c) / state.rate, val: s.val, text: `${(s.hz / 1e6).toFixed(3)}${s.cls ? ` ${s.cls}${s.conf < 0.6 ? '?' : ''}` : ''} ${Math.round(s.db)}dB` }))); } break;
       case 'monitor': onMonitor(m); break;
-      case 'digi': { const g = state.ham.digi; g.text += m.text as string; if (g.text.length > 4000) g.text = g.text.slice(-3000); const el = q('#digi-text'); if (el) { el.textContent = g.text; el.scrollTop = el.scrollHeight; } break; }
+      case 'digi': { if (m.from === 'FUNCUBE' && state.app === 'ham') { const s = state.ham.sat; s.packets.unshift(`${new Date().toTimeString().slice(0, 8)} ${esc((m.text as string).trim())}`); if (s.packets.length > 100) s.packets.length = 100; const pk = q('#sat-packet-list'); if (pk) pk.innerHTML = s.packets.map((p, i) => `<div class="li ${i % 2 ? 'alt' : ''}">${p}</div>`).join(''); }   // FORK: FUNcube frames in the satellite view
+        const g = state.ham.digi; g.text += m.text as string; if (g.text.length > 4000) g.text = g.text.slice(-3000); const el = q('#digi-text'); if (el) { el.textContent = g.text; el.scrollTop = el.scrollHeight; } break; }
       case 'digiStatus': {
         const g = state.ham.digi;
         g.winner = m.winner as string; g.conf = m.conf as [string, number][]; g.wpm = m.wpm as number;
@@ -12968,7 +13156,7 @@ const CARD_TITLE: Partial<Record<AppId, [string, string]>> = {
 const APP_TECH: Partial<Record<AppId, string>> = {
   audio: 'WFM · NFM · AM · SSB · RDS', hd: 'NRSC-5 · IBOC · FM HYBRID', fleet: 'P25 · DMR · NXDN · TETRA · SMARTNET',
   pager: 'POCSAG · FLEX · REFLEX', lora: 'LORA · MESHTASTIC · MESHCORE · LORAWAN', adsb: 'ADS-B · MODE S · 1090 MHZ',
-  uat: 'UAT · FIS-B · 978 MHZ', navaid: 'VOR · ILS · DME' /* FORK */, adsl: 'ADS-L · 868.2 / 868.4 MHZ' /* FORK */, dsc: 'DSC · CH 70 · 156.525 MHZ' /* FORK */, beacons: '406.0–406.1 MHZ · 121.5 MHZ' /* FORK */, jam: '319.5 · 345 · 433.92 · 915 MHZ · GPS L1' /* FORK */, gps: 'GPS L1 C/A · 1575.42 MHZ' /* FORK */, survey: 'SPECTRUM BASELINE · 300 MHZ–6 GHZ' /* FORK */, fox: 'RDF · LEVEL VS BEARING' /* FORK */, nrf: 'NRF24L01+ · ENHANCED SHOCKBURST · 2.4 GHZ' /* FORK */, atvx: 'NTSC-M · PAL-B/G · AM-VSB VISION' /* FORK */, navtex: 'NAVTEX · 518 / 490 KHZ' /* FORK */, iridium: 'IRIDIUM · 1616–1626.5 MHZ' /* FORK */, acars: 'ACARS · VHF AIRBAND', vdl2: 'VDL MODE 2 · 136.975 MHZ', hfdl: 'HFDL · 3-22 MHZ' /* FORK */, trains: 'EOT · HOT · PTC 220 MHZ',
+  uat: 'UAT · FIS-B · 978 MHZ', navaid: 'VOR · ILS · DME' /* FORK */, dab: 'DAB · BAND III · 174–240 MHZ' /* FORK */, drm: 'DRM · MODES A / B · HF / MW' /* FORK */, amhd: 'AM HD · NRSC-5 · 530–1700 KHZ' /* FORK */, atsc3: 'ATSC 3.0 · BOOTSTRAP · CH 2–36' /* FORK */, adsl: 'ADS-L · 868.2 / 868.4 MHZ' /* FORK */, dsc: 'DSC · CH 70 · 156.525 MHZ' /* FORK */, beacons: '406.0–406.1 MHZ · 121.5 MHZ' /* FORK */, jam: '319.5 · 345 · 433.92 · 915 MHZ · GPS L1' /* FORK */, gps: 'GPS L1 C/A · 1575.42 MHZ' /* FORK */, survey: 'SPECTRUM BASELINE · 300 MHZ–6 GHZ' /* FORK */, fox: 'RDF · LEVEL VS BEARING' /* FORK */, nrf: 'NRF24L01+ · ENHANCED SHOCKBURST · 2.4 GHZ' /* FORK */, atvx: 'NTSC-M · PAL-B/G · AM-VSB VISION' /* FORK */, navtex: 'NAVTEX · 518 / 490 KHZ' /* FORK */, iridium: 'IRIDIUM · 1616–1626.5 MHZ' /* FORK */, acars: 'ACARS · VHF AIRBAND', vdl2: 'VDL MODE 2 · 136.975 MHZ', hfdl: 'HFDL · 3-22 MHZ' /* FORK */, trains: 'EOT · HOT · PTC 220 MHZ',
   ais: 'AIS · 161.975 / 162.025 MHZ', satcom: 'INMARSAT · STD-C EGC · AERO · L-BAND', cell: 'LTE · SIB · WEA · ETWS', devices: 'OOK · FSK · TPMS · Z-WAVE · 315–915 MHZ',
   js8: 'JS8 · 8-FSK · HF USB', ham: 'SSB · CW · FM · FT8 · SSTV',
   hamplus: 'FM · DMR · D-STAR · FUSION · P25 · NXDN · M17', cb: 'CB · 26.965–27.405 MHZ · AM · FM · SSB', gmrs: 'GMRS · FRS · MURS · NFM · CTCSS · DCS', aprs: 'APRS · AX.25 · 144.390 MHZ',

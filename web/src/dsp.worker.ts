@@ -17,6 +17,10 @@ import { SurveyProcessor } from './dsp/survey.js';   // FORK: Site Survey
 import { FoxProcessor } from './dsp/foxhunt.js';   // FORK: Fox Hunt
 import { NrfProcessor } from './dsp/nrf24.js';   // FORK: nRF24
 import { AtvProcessor } from './dsp/atv.js';   // FORK: analog TV
+import { DabProcessor } from './dsp/dab/dab.js';   // FORK: DAB
+import { DrmProcessor } from './dsp/drm/proc.js';   // FORK: DRM
+import { AmHdProcessor } from './dsp/hd/amproc.js';   // FORK: AM HD
+import { Atsc3Processor } from './dsp/atsc3/proc.js';   // FORK: ATSC 3.0
 import { NavtexDecoder } from './dsp/navtex.js';   // FORK: NAVTEX
 import { CarrierMeter } from './dsp/ppm.js';
 import { fft, hann, loadIqAt, accumulatePower, powerDbFrom } from './fft.js';
@@ -65,6 +69,7 @@ import { OrbcommDecoder } from './dsp/orbcomm.js';
 import { SatcomProcessor, type SatcomMode } from './dsp/lband/satcom.js';
 import { G3ruhDecoder } from './dsp/g3ruh.js';
 import { RdsDecoder } from './dsp/rds.js';
+import { ScaDemod } from './dsp/sca.js';   // FORK: FM SCA
 import { HdDetector } from './dsp/hdradio.js';
 import { HdProcessor } from './dsp/hd/hd.js';
 import { SameDecoder } from './dsp/same.js';
@@ -91,6 +96,9 @@ import { SelcallDecoder } from './dsp/ham/selcall.js';   // FORK: HF DSC / selca
 import { HorusDecoder } from './dsp/ham/horus.js';   // FORK: Horus Binary
 import { AfskDecoder, AFSK_PRESETS } from './dsp/ham/afsk.js';   // FORK: AFSK RX
 import { FuncubeDecoder } from './dsp/sat/funcube.js';   // FORK: FUNcube telemetry
+import { WwvDecoder } from './dsp/ham/wwv.js';   // FORK: WWV / WWVH time code
+import { FreeDvDecoder } from './dsp/freedv/freedv1600.js';   // FORK: FreeDV 1600
+import { ArdopDecoder } from './dsp/ardop/decoder.js';   // FORK: ARDOP monitor
 import { Js8Decoder, type Js8Decode } from './dsp/js8/decoder.js';
 import { loadJsc } from './dsp/js8/varicode.js';
 import { DmrDecoder } from './dsp/ham/dmr.js';
@@ -178,6 +186,11 @@ const survey = new SurveyProcessor(emit);   // FORK: Site Survey (dsp/survey.ts)
 const fox = new FoxProcessor(emit);   // FORK: Fox Hunt (dsp/foxhunt.ts)
 const nrf = new NrfProcessor(emit);   // FORK: nRF24 (dsp/nrf24.ts)
 const atv = new AtvProcessor(emit);   // FORK: analog TV (dsp/atv.ts)
+const dab = new DabProcessor(emit);   // FORK: DAB (dsp/dab/)
+const drm = new DrmProcessor(emit);   // FORK: DRM (dsp/drm/)
+const amhd = new AmHdProcessor(emit);   // FORK: AM HD (dsp/hd/am.ts)
+const atsc3 = new Atsc3Processor(emit);   // FORK: ATSC 3.0 (dsp/atsc3/)
+dab.onPcm = (l, r) => { if (audioPort && processor === dab) audioPort.postMessage({ l, r }, [l.buffer, r.buffer]); };   // FORK: DAB+ audio
 const tpms = new TpmsDecoder(emit);
 const acars = new AcarsDecoder(emit);
 const vdl2 = new Vdl2Decoder(emit);
@@ -219,6 +232,8 @@ const analyzer = new AnalyzerProcessor(emit);
 // broadcast station is tuned, so the audio app can show a station-name / RadioText ticker without a mode of its own.
 const rds = new RdsDecoder(st => post({ type: 'rds', ps: st.ps, rt: st.rt, pty: st.pty, ptyName: st.ptyName, pi: st.pi, tp: st.tp, ta: st.ta, af: st.af, synced: st.synced }));
 let rdsOn = false; const rdsBuf = new Float32Array(8192); let rdsN = 0;
+// FORK: FM SCA: the subcarrier (Hz, 0 = off) replaces the main audio while it is on
+let scaHz = 0, scaRate = 0, scaLast = 0; const sca = new ScaDemod();
 // HD Radio: the digital sidebands beside a broadcast-FM station, detected from the raw IQ (they are outside the
 // audio path's channel filter). Off unless the audio app asks; it costs a sideband's worth of filtering.
 const hd = new HdDetector(r => post({ type: 'hd', ...r }));
@@ -314,6 +329,16 @@ afsk.onText = (t, meta) => { if (digiMode === 'afsk') post({ type: 'digi', from:
 // FORK: FUNcube / AO-40 FEC satellite telemetry
 const funcube = new FuncubeDecoder();
 funcube.onText = (t, meta) => { if (digiMode === 'funcube') post({ type: 'digi', from: 'FUNCUBE', text: t, meta }); };
+// FORK: WWV / WWVH time code (AM audio)
+const wwv = new WwvDecoder();
+wwv.onText = (t, meta) => { if (digiMode === 'wwv') post({ type: 'digi', from: 'WWV', text: t, meta }); };
+// FORK: FreeDV 1600 (FDMDV + Codec 2 1300): its speech replaces the receiver's audio while the modem holds sync, text into DIGITAL
+const freedv = new FreeDvDecoder();
+freedv.onText = (t, meta) => { if (digiMode === 'freedv') post({ type: 'digi', from: 'FREEDV', text: t, meta }); };
+freedv.onAudio = pcm => { if (digiMode !== 'freedv') return; const v = ham.params.volume; for (let i = 0; i < pcm.length; i++) pcm[i] *= v; toAudio(pcm); };
+// FORK: ARDOP monitor: a line per frame into DIGITAL
+const ardop = new ArdopDecoder();
+ardop.onText = (t, meta) => { if (digiMode === 'ardop') post({ type: 'digi', from: 'ARDOP', text: t, meta }); };
 for (const d of [ale, selcall]) d.onText = (t, meta) => { if (digiMode === d.name.toLowerCase()) post({ type: 'digi', from: d.name, text: t, meta }); };
 const hell = new HellDecoder();   // FORK: Feld Hell: its strip goes to the SSTV picture panel
 hell.onImage = img => post({ type: 'sstv', ...img }, [img.rows.buffer]);
@@ -381,7 +406,7 @@ function setSatService(kind: string): void {
   if (kind === 'g3ruh') g3ruh.reset();
   if (kind === 'geoscan') geoscan.reset();
   if (kind === 'lrpt') { lrpt.reset(); ham.iqTaps = [lrpt]; } else ham.iqTaps = [];
-  ham.analogMute = digiMode === 'dmr' || kind === 'lrpt';
+  ham.analogMute = digiMode === 'dmr' || digiMode === 'freedv' /* FORK */ || kind === 'lrpt';
   applyTaps();
 }
 function setDigital(mode: string, opts: Record<string, unknown>): void {
@@ -391,7 +416,7 @@ function setDigital(mode: string, opts: Record<string, unknown>): void {
   digiMode = mode; autoSettled = false; autoCarrierSince = 0; applyTaps();
   if (typeof opts.dmrSlot === 'number') dmr.slotSel = opts.dmrSlot;
   digiMode = mode;
-  ham.analogMute = mode === 'dmr' || mode === 'p25' || satKind === 'lrpt';
+  ham.analogMute = mode === 'dmr' || mode === 'p25' || mode === 'freedv' /* FORK: FreeDV plays its own speech */ || satKind === 'lrpt';
   if (typeof opts.pitch === 'number') cw.setPitch(opts.pitch);
   if (typeof opts.pskHz === 'number') { psk.setCenter(opts.pskHz); for (const d of textMore) d.setCenter(opts.pskHz); hell.setCenter(opts.pskHz); olivia.setCenter(opts.pskHz); contestia.setCenter(opts.pskHz); }
   if (typeof opts.olivia === 'string') { const [t, b] = opts.olivia.split('/').map(Number); if (t && b) { if (t !== olivia.config.tones || b !== olivia.config.bandwidth) olivia.setConfig({ tones: t, bandwidth: b, contestia: false }); if (t !== contestia.config.tones || b !== contestia.config.bandwidth) contestia.setConfig({ tones: t, bandwidth: b, contestia: true }); } }   // FORK: Olivia   // FORK: + PSK63 / 125, QPSK31
@@ -405,7 +430,7 @@ function setDigital(mode: string, opts: Record<string, unknown>): void {
   if (typeof opts.ifkSpeed === 'number') for (const d of ifk) d.setSpeed(opts.ifkSpeed);   // FORK: DominoEX / Thor
   if (typeof opts.afsk === 'string' && opts.afsk !== afsk.preset.id) { const p = AFSK_PRESETS.find(x => x.id === opts.afsk); if (p) afsk.setPreset(p); }   // FORK: AFSK RX
   if (typeof opts.rttyBaud === 'number') rtty.configure(opts.rttyMark as number ?? 2125, opts.rttyShift as number ?? 170, opts.rttyBaud, !!opts.rttyRev);
-  const wanted = mode === 'off' ? [] : mode === 'auto' ? digiAll : mode === 'ft8' ? [ft8] : mode === 'wspr' ? [wspr] : mode === 'fst4w' ? [fst4w] : mode === 'fst4' ? [fst4] : mode === 'jt65' ? [jt65] : mode === 'jt9' ? [jt9] : mode === 'q65' ? [q65] /* FORK: Q65 */ : mode === 'hell' ? [hell] : mode === 'olivia' ? [olivia] : mode === 'contestia' ? [contestia] : textMore.some(d => d.name.toLowerCase() === mode) ? textMore.filter(d => d.name.toLowerCase() === mode) : mode === 'wefax' ? [wefax] : mode === 'msk144' ? [msk144] : mode === 'packet' ? [hfpacket] : mode === 'ale' ? [ale] : mode === 'selcall' ? [selcall] : mode === 'horus' ? [horus] : mode === 'afsk' ? [afsk] : mode === 'funcube' ? [funcube] /* FORK: WSPR, FST4W, WEFAX, MSK144, HF packet, ALE, selcall, Horus, AFSK, FUNcube */ : mode === 'sstv' ? [sstv] : digiAll.filter(d => d.name.toLowerCase() === mode);
+  const wanted = mode === 'off' ? [] : mode === 'auto' ? digiAll : mode === 'ft8' ? [ft8] : mode === 'wspr' ? [wspr] : mode === 'fst4w' ? [fst4w] : mode === 'fst4' ? [fst4] : mode === 'jt65' ? [jt65] : mode === 'jt9' ? [jt9] : mode === 'q65' ? [q65] /* FORK: Q65 */ : mode === 'hell' ? [hell] : mode === 'olivia' ? [olivia] : mode === 'contestia' ? [contestia] : textMore.some(d => d.name.toLowerCase() === mode) ? textMore.filter(d => d.name.toLowerCase() === mode) : mode === 'wefax' ? [wefax] : mode === 'msk144' ? [msk144] : mode === 'packet' ? [hfpacket] : mode === 'ale' ? [ale] : mode === 'selcall' ? [selcall] : mode === 'horus' ? [horus] : mode === 'afsk' ? [afsk] : mode === 'funcube' ? [funcube] : mode === 'wwv' ? [wwv] : mode === 'freedv' ? [freedv] : mode === 'ardop' ? [ardop] /* FORK: WSPR, FST4W, WEFAX, MSK144, HF packet, ALE, selcall, Horus, AFSK, FUNcube, WWV */ : mode === 'sstv' ? [sstv] : digiAll.filter(d => d.name.toLowerCase() === mode);
   for (const d of wanted) if (!ham.digital.includes(d)) d.reset();
   ham.digital = wanted;
 }
@@ -605,7 +630,9 @@ self.onmessage = (e: MessageEvent) => {
     // the channels local to the LoRa area in use (local.ts, on the main thread): the scanner places its channels again
     case 'loraPlan': setLocalChannels(m.channels as LocalChannel[]); lora.scanner.replan(); break;
     case 'rds': rdsOn = !!m.on; if (!rdsOn) { rds.reset(); rdsN = 0; } break;
+    case 'sca': scaHz = typeof m.hz === 'number' ? m.hz : 0; scaRate = 0; break;   // FORK: FM SCA
     case 'hd': hdOn = !!m.on; if (!hdOn) hd.reset(); break;
+    case 'dabPlay': dab.play(typeof m.sid === 'number' ? m.sid : -1); break;   // FORK: DAB+ audio
     // HD Radio AUTO is looking across the band at a wide rate: its decoder rests until the look is over
     case 'hdLook': hdApp.paused = demodHold = !!m.on; break;
     case 'hdProgram': hdApp.audio.select(Number(m.n) & 7); break;
@@ -685,6 +712,10 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'homing': homing.centerHz = centreHz; return homing;   // FORK: 121.5 MHz homing
     case 'navtex': navtex.centerHz = centreHz; return navtex;   // FORK: NAVTEX
     case 'atv': atv.tune(String(m.atvCh ?? ''), Number(m.atvOffset ?? -2e6)); return atv;   // FORK: analog TV
+    case 'dab': if (m.dabClear) dab.clear(); return dab;   // FORK: DAB
+    case 'drm': drm.tune(Number(m.drmOffset ?? 100_000)); return drm;   // FORK: DRM
+    case 'amhd': amhd.tune(Number(m.amhdOffset ?? 100_000)); return amhd;   // FORK: AM HD
+    case 'atsc3': atsc3.tune(Number(m.atsc3Ch ?? 0)); return atsc3;   // FORK: ATSC 3.0
     case 'nrf': nrf.rx.rateBps = Number(m.nrfRate ?? 2e6); nrf.rx.offsetHz = Number(m.nrfOffset ?? -1e6); nrf.rx.legacy = !!m.nrfLegacy; return nrf;   // FORK: nRF24
     case 'fox': fox.meter.offsetHz = Number(m.foxOffsetHz ?? -250_000); fox.meter.bwHz = Number(m.foxBw ?? 25_000); return fox;   // FORK: Fox Hunt
     case 'survey': survey.begin(Number(m.surveyHz) || centreHz); return survey;   // FORK: Site Survey (each span's pass goes out on the next)
@@ -903,6 +934,7 @@ function process(iq: Int8Array): void {
         }
         if (wantFm) { fmBuf[fmN++] = s; if (fmN >= fmBuf.length) { p!.onFm!(fmBuf, fmN, interRate); fmN = 0; } }
         if (rdsOn && mode === 'WFM') { rdsBuf[rdsN++] = s; if (rdsN >= rdsBuf.length) { rds.push(rdsBuf, rdsN, interRate); rdsN = 0; } }
+        if (scaHz && mode === 'WFM') { if (scaRate !== interRate || sca.hz !== scaHz) { sca.setup(interRate, scaHz); scaRate = interRate; } sca.push(s); }   // FORK: FM SCA
         if (sameOn && mode === 'NFM') { if (sameRate !== interRate) { same.reset(interRate); sameRate = interRate; } sameBuf[sameN++] = s; if (sameN >= sameBuf.length) { same.onFm(sameBuf, sameN, interRate); sameN = 0; } }
         if (idsOn && mode === 'NFM') { idsBuf[idsN++] = s; if (idsN >= idsBuf.length) { idsAt(interRate).push(idsBuf, idsN); idsN = 0; } }
         if (fmTap) {
@@ -921,7 +953,7 @@ function process(iq: Int8Array): void {
         if (decPhase >= audioStep) {
           decPhase -= audioStep;
           let v = decAcc / decCnt; decAcc = 0; decCnt = 0;
-          if (mode === 'WFM') { deemph += 0.28 * (v - deemph); v = deemph * 9000; }
+          if (mode === 'WFM') { deemph += 0.28 * (v - deemph); v = scaHz ? sca.audio * 12000 /* FORK: FM SCA */ : deemph * 9000; }
           else if (mode === 'NFM') v *= 16000;
           else if (mode === 'AM') v *= 60;
           else v *= 150;
@@ -937,6 +969,7 @@ function process(iq: Int8Array): void {
     if (ars && rsN > 0) audioRsFlush(ars);
     if (wantFm && fmN > 0) { p!.onFm!(fmBuf, fmN, interRate); fmN = 0; }
     if (audioLen > 0) flushAudio();
+    if (scaHz && mode === 'WFM' && now - scaLast > 500) { scaLast = now; post({ type: 'sca', hz: scaHz, snrDb: Math.round(sca.snrDb * 10) / 10 }); }   // FORK: FM SCA
     if (voiceOn && now - voiceLast > 250) { voiceLast = now; post({ type: 'voice', ...voice.read() }); }
     if (chN > 0) {
       const db = 10 * Math.log10(chPow / chN + 1e-9); chPow = 0; chN = 0;

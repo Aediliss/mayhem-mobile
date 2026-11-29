@@ -1,6 +1,7 @@
 /** BLE advertising receiver (Mayhem proc_btlerx; port of core/apps/BtleDecoder.kt). */
 import type { Emit, IqProcessor } from './core.js';
 import { extLine, parseExtHeader } from './ble-ext.js';   // FORK: BLE 5 extended advertising
+import { BleCodedRx, codedReport } from './blecoded.js';   // FORK: LE Coded PHY beside 1M
 
 const ACCESS_ADDRESS = 0x8E89BED6;
 const PDU_TYPES = ['ADV_IND', 'ADV_DIRECT_IND', 'ADV_NONCONN_IND', 'SCAN_REQ', 'SCAN_RSP', 'CONNECT_REQ', 'ADV_SCAN_IND', 'ADV_EXT_IND'];   // FORK: + ADV_EXT_IND
@@ -20,9 +21,12 @@ export class BtleDecoder implements IqProcessor {
   private lfsr = 0; private crcA = 0; private crcB = 0;
   private pktMaxMag = 0; private bufMaxMag = 0;
 
-  constructor(private readonly emit: Emit) {}
+  /** FORK: the LE Coded PHY receiver, fed the same samples. */
+  readonly coded = new BleCodedRx();
+  constructor(private readonly emit: Emit) { this.coded.onPdu = (p, s, db) => codedReport(this.emit, this.channel)(p, s, db); }   // FORK
 
   reset(rate: number): void {
+    this.coded.reset(rate);   // FORK: LE Coded
     this.sps = Math.max(1, Math.floor(rate / 1_000_000));
     this.dRing = new Float32Array(this.sps); this.dIdx = 0; this.dSum = 0;
     this.regs = new Uint32Array(this.sps);
@@ -30,6 +34,7 @@ export class BtleDecoder implements IqProcessor {
   }
 
   onIq(iq: Int8Array): void {
+    this.coded.channel = this.channel; this.coded.push(iq);   // FORK: LE Coded
     const nSamp = iq.length >> 1;
     let sI = 0, sQ = 0; this.bufMaxMag = 0;
     for (let i = 0; i < nSamp; i++) {
