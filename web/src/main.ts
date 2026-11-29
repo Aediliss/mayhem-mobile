@@ -3082,15 +3082,15 @@ function satSel(): { def: typeof SATS[number]; svc: SatService; sgp: Sgp4 | null
 function satApplyService(): void {
   const h = state.ham, cur = satSel(); if (!cur) return;
   const k = cur.svc.kind;
-  const mode: HamMode = k === 'linear' ? 'USB' : k === 'cw' ? 'CW' : 'NFM';
+  const mode: HamMode = k === 'linear' || cur.svc.digi /* FORK: FUNcube */ ? 'USB' : k === 'cw' ? 'CW' : 'NFM';
   if (h.mode !== mode) hamSetMode(mode);
   if (k === 'apt' || k === 'lrpt') { h.hi = 20_000; hamSend(); }
   worker?.postMessage({ type: 'satService', kind: k });
-  if (k === 'sstv') { h.digi.mode = 'sstv'; digiSend(); } else if (h.digi.mode === 'sstv') { h.digi.mode = 'off'; digiSend(); }
+  if (k === 'sstv') { h.digi.mode = 'sstv'; digiSend(); } else if (cur.svc.digi) { h.digi.mode = cur.svc.digi; digiSend(); } else if (h.digi.mode === 'sstv' || h.digi.mode === 'funcube' /* FORK: FUNcube */) { h.digi.mode = 'off'; digiSend(); }
   h.sat.packets = []; imgReset();
   hamTune(cur.svc.down);
-  const p = q('#sat-panel'); if (p) { (p as HTMLElement).hidden = !(k === 'packet' || k === 'sstv' || k === 'apt' || k === 'lrpt'); }
-  const pk = q('#sat-packets'); if (pk) { (pk as HTMLElement).hidden = k !== 'packet'; }
+  const p = q('#sat-panel'); if (p) { (p as HTMLElement).hidden = !(k === 'packet' || k === 'sstv' || k === 'apt' || k === 'lrpt' || !!cur.svc.digi /* FORK */); }
+  const pk = q('#sat-packets'); if (pk) { (pk as HTMLElement).hidden = k !== 'packet' && !cur.svc.digi /* FORK: FUNcube frames list here too */; }
   const im = q('#sat-image'); if (im) { (im as HTMLElement).hidden = !(k === 'sstv' || k === 'apt' || k === 'lrpt'); }
   // an RTL-SDR cannot key the uplink: it says so where the PTT would be
   const rxOnly = radio?.kind === 'rtlsdr';
@@ -12274,7 +12274,8 @@ function ensureWorker(): Worker {
       case 'signals': if (scope && state.app === 'lora') scope.setSignals(loraScopeLabels());
         else if (scope && state.app !== 'lookingglass' && state.app !== 'search') { const c = spanCenter(); lastSignals = m.list as SeenSignal[]; (window as unknown as { mmSignals: SeenSignal[] }).mmSignals = lastSignals; launchAutoPick(); audioAutoPick(); if (state.app === 'prowl') refreshProwlTiles(); scope.setSignals((m.list as { hz: number; db: number; cls: string; conf: number; val: number }[]).map(s => ({ frac: 0.5 + (s.hz - c) / state.rate, val: s.val, text: `${(s.hz / 1e6).toFixed(3)}${s.cls ? ` ${s.cls}${s.conf < 0.6 ? '?' : ''}` : ''} ${Math.round(s.db)}dB` }))); } break;
       case 'monitor': onMonitor(m); break;
-      case 'digi': { const g = state.ham.digi; g.text += m.text as string; if (g.text.length > 4000) g.text = g.text.slice(-3000); const el = q('#digi-text'); if (el) { el.textContent = g.text; el.scrollTop = el.scrollHeight; } break; }
+      case 'digi': { if (m.from === 'FUNCUBE' && state.app === 'ham') { const s = state.ham.sat; s.packets.unshift(`${new Date().toTimeString().slice(0, 8)} ${esc((m.text as string).trim())}`); if (s.packets.length > 100) s.packets.length = 100; const pk = q('#sat-packet-list'); if (pk) pk.innerHTML = s.packets.map((p, i) => `<div class="li ${i % 2 ? 'alt' : ''}">${p}</div>`).join(''); }   // FORK: FUNcube frames in the satellite view
+        const g = state.ham.digi; g.text += m.text as string; if (g.text.length > 4000) g.text = g.text.slice(-3000); const el = q('#digi-text'); if (el) { el.textContent = g.text; el.scrollTop = el.scrollHeight; } break; }
       case 'digiStatus': {
         const g = state.ham.digi;
         g.winner = m.winner as string; g.conf = m.conf as [string, number][]; g.wpm = m.wpm as number;

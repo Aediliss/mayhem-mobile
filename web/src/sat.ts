@@ -11,6 +11,8 @@ export interface SatService {
   note?: string;
   /** What to actually do on this service, in plain words. */
   how?: string;
+  /** FORK: a Ham Radio DIGITAL mode that decodes this service (USB). */
+  digi?: 'funcube';
 }
 export interface SatDef {
   name: string; norad: number;
@@ -83,13 +85,17 @@ export const SATS: SatDef[] = [
     services: [
       { name: 'Linear transponder', kind: 'linear', down: 145_960_000, up: 435_140_000, note: '145.950–145.970 · night passes only',
         how: 'It runs the transponder in eclipse and telemetry in sunlight, so check the beacon to see which mode it is in. ' + QUIET },
-      { name: 'Telemetry beacon', kind: 'cw', down: 145_935_000, note: '1200 bd differential BPSK · tuned but not decoded here',
-        how: 'Always on, and much stronger than the transponder in daylight. It is data rather than Morse, so it sounds like a warble; hearing it at all proves the pass. The app does not decode it yet.' },
+      // FORK: decoded by the FUNCUBE DIGITAL mode
+      { name: 'Telemetry beacon', kind: 'cw', digi: 'funcube', down: 145_935_000, note: '1200 bd differential BPSK, AO-40 FEC · decoded (FUNCUBE)',
+        how: 'Always on, and much stronger than the transponder in daylight. It sounds like a warble. The FUNCUBE decoder reads each 5-second frame: sequence number, battery, solar current, temperatures, eclipse, and the fitter messages sent to schools.' },
     ] },
   { name: 'JO-97', norad: 43803,
     what: 'JY1SAT, a Jordanian cubesat named after the callsign of the late King Hussein. Carries a linear transponder and sends slow-scan images of its own.',
     services: [{ name: 'Linear transponder', kind: 'linear', down: 145_865_000, up: 435_110_000, note: '145.855–145.875',
-      how: 'Single sideband through a narrow passband. Listen across the whole slice; there is often only one contact in progress.' }] },
+      how: 'Single sideband through a narrow passband. Listen across the whole slice; there is often only one contact in progress.' },
+      // FORK: JY1Sat's FUNcube-style telemetry
+      { name: 'Telemetry beacon', kind: 'cw', digi: 'funcube', down: 145_840_000, note: '1200 bd differential BPSK, AO-40 FEC · decoded (FUNCUBE)',
+        how: 'A FUNcube-style beacon. The FUNCUBE decoder shows each frame with its sequence number; the real-time fields of this satellite are not laid out here, only the header.' }] },
   { name: 'XW-3', norad: 50466,
     what: 'CAS-9, a Chinese amateur satellite in a high sun-synchronous orbit, so passes are long and predictable and come at about the same time each day.',
     services: [
