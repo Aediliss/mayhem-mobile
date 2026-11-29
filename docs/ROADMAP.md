@@ -60,7 +60,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | | Remote ID over Bluetooth 5 long range: BLE app → LONG RANGE (HackRF, 20 MS/s: channel 37 + AUX packets on data channels 0–6, 1M and Coded) (see the BLE long range note) | ASTM F3411; Bluetooth Core 5.x | written from the specifications |
 | [ ] | | BLE long range: AUX packets on 2M, on data channels outside the span, AUX chains (AuxPtr in an AUX packet) | Bluetooth Core 5.x | — |
 | [x] | | Remote ID over Wi-Fi beacon / NAN — new Wi-Fi app: 802.11 OFDM (a / g, 6–54 Mbit/s) on one channel (1, 6, 11, 36, 44, 149, 157), access points and Remote ID drones (see the Wi-Fi note) | ASTM F3411; IEEE 802.11-2020 cl. 17; opendroneid-core-c wifi.c for the layout | written from the specification · opendroneid-core-c Apache-2.0 ✔ |
-| [ ] | | Wi-Fi: 802.11b DSSS / CCK (most 2.4 GHz beacons), HT / VHT frames, channel scan | IEEE 802.11-2020 cl. 15–16, 19 | — |
+| [ ] | | Wi-Fi: CCK (5.5 / 11 Mbit/s), HT / VHT frames, channel scan | IEEE 802.11-2020 cl. 16, 19 | — |
 | [x] | ★ | DJI DroneID (OcuSync 2.4 GHz OFDM): detect, demod, serial + drone/pilot/home GPS | proto17/dji_droneid; 3GPP TS 36.211 / 36.212 | dji_droneid MIT ✔ (file LICENSE) · turbofec GPL-3.0-or-later ✔ (one table row checked) · DroneSecurity not used |
 | [ ] | | DJI DroneID at 5.8 GHz, and the newer encrypted DroneID (detect only) | channel survey | needs recordings |
 | [x] | | FPV analog video detect at 5.8 GHz (raceband/A/B/E/F), NTSC/PAL frames if bandwidth allows | channel tables (public) | facts |
@@ -201,7 +201,12 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 
   Verified: `test/atsc3.test.ts`. Every 8-bit value round-trips through the cyclic shift coding, tolerating ±3 samples of error. Bootstraps of versions 0.0 and 1.0, built from the standard's formulas, are found among noise-like signal through 1.2 kHz offset at 3 dB SNR and their fields read exactly. Noise gives none. Chromium: the app opens, tunes, no console errors. The L1 basic / detail (A/322: LDPC, BCH) and everything after are not decoded. Hardware: a US NextGen TV station (most metro areas), HackRF at 6.144 MS/s. | ATSC A/321:2026-06 (supplied by the owner) | spec ✔ |
 | [ ] | Broadcast: ATSC 3.0 L1 basic / detail (A/322: preamble OFDM, LDPC + BCH, the L1 fields: what PLPs carry what) | ATSC A/322 | spec |
-| [ ] | Wireless: 5G NR SSB/MIB/SIB1, GSM BCCH, Wi-Fi b/g beacons, Zigbee/Thread, BT Classic LAP, Wi-Fi HaLow, Reticulum/RNode, DECT RFPI only | 3GPP; gr-ieee802-11; gr-ieee802-15-4; libbtbb; srsRAN | gr-ieee802-11 GPL-3.0 ✔ · gr-ieee802-15-4 GPL-3.0 ✔ · libbtbb GPL-2.0-or-later ✔ · srsRAN_4G AGPL-3.0 ✔ |
+| [x] | Wireless · Wi-Fi b/g beacons: 802.11b DSSS 1 / 2 Mbit/s (long and short preamble) beside the 802.11a/g OFDM receiver in the Wi-Fi app (see the Wi-Fi note) | IEEE 802.11-2020 cl. 15–17 | written from the specification |
+| [x] | Wireless · Zigbee / Thread: new Zigbee / Thread app, IEEE 802.15.4 O-QPSK on channels 11–26 (see the Zigbee note) | IEEE 802.15.4-2020 cl. 7, 12 | written from the specification |
+| [x] | Wireless · BT Classic LAP: new BT Classic app, the LAP of each piconet heard on one channel (see the BT Classic note) | Bluetooth Core Vol 2 Part B 6.3.3; libbtbb sync word generator | libbtbb GPL-2.0-or-later ✔ (file headers) |
+| [x] | Wireless · Reticulum / RNode: in the LoRa app, verified announces (aspect, LXMF name) and packets to announced destinations (see the Reticulum note) | Reticulum manual (packet format, announces) | written from the manual (Reticulum is MIT) |
+| [x] | Wireless · DECT RFPI only: new DECT app, base stations by their RFPI (Europe 0–9, US DECT 6.0 23–27), the B-field never read (see the DECT note) | ETSI EN 300 175-2 / -3; gr-dect2 for the R-CRC detail | gr-dect2 GPL-3.0 ✔ (file headers) |
+| [ ] | Wireless: 5G NR SSB/MIB/SIB1, GSM BCCH, Wi-Fi HaLow | 3GPP; gr-ieee802-11; gr-ieee802-15-4; libbtbb; srsRAN | gr-ieee802-11 GPL-3.0 ✔ · gr-ieee802-15-4 GPL-3.0 ✔ · libbtbb GPL-2.0-or-later ✔ · srsRAN_4G AGPL-3.0 ✔ |
 
 ## Notes on upstream code already in the tree
 
@@ -563,7 +568,8 @@ for "or later" first.
   spreads them, which the "larger of two samples" read allows for); garbling from overlapping replies is not resolved.
   Hardware: Flights at 1090 MHz, 2 Msps, within reach of an SSR radar (most airports): MODE A/C should appear in the
   header; general-aviation squawks such as 1200 / 7000 / 2000 with no Mode-S aircraft should be listed on their own.
-- **Phase 2 · BLE: AUTO, extended advertising, PHY** (`src/dsp/ble-ext.ts`, `test/ble-ext.test.ts`): written from
+- **Phase 2 · BLE: AUTO, extended advertising, PHY** (AUTO was dropped at the upstream merge of 2026-11-29: upstream's HOP
+  does the same, with per-channel tags and a SHOW filter; LONG RANGE stops HOP) (`src/dsp/ble-ext.ts`, `test/ble-ext.test.ts`): written from
   Bluetooth Core 5.x Vol 6 (no code used). AUTO steps the receiver through channels 37 → 38 → 39, 1.5 s each, until a
   channel is picked or the app is left. The receiver reads BLE 5's full 8-bit length and accepts ADV_EXT_IND (type 7,
   1-255 bytes; legacy PDUs stay 6-37), its buffer grown to 260 bytes. The Common Extended Advertising header is read:
@@ -1106,6 +1112,48 @@ for "or later" first.
   EN73) at 1620 Hz / 2.8 s as WSJT-X shows. Not done: WSJT-X's a-priori and list decoding, averaging, the fast-fading
   metric (its 30A ionoscatter and 60B troposcatter samples do not decode here), T/R 300 s (too heavy in a browser).
   Hardware: 6 m Q65-30A around 50.275 MHz USB, or 2 m / 70 cm EME nets on 60A/B with a big antenna; compare with WSJT-X.
+- **DECT RFPI** (`dsp/dect.ts`, a main.ts FORK block, registry lines). GFSK at 1.152 Mbit/s, 2.304 MS/s, a
+  discriminator, both sample phases sliced; the fixed part's S-field (AAAA E98A, or inverted: the spectrum is), the
+  64-bit A-field, its R-CRC (x^16+x^10+x^8+x^7+x^3+1, last bit inverted, as gr-dect2 does); tail type Nt (TA 3) gives the
+  40-bit RFPI, Qt bursts are counted. Identity only, as the fork rules ask: no call is followed, the B-field is never
+  read. The app: Europe / US carriers, SCAN (1.5 s a carrier, staying while a base is heard there), the base station
+  list. Verified: `test/dect.test.ts` — three bases' identity bursts (one twice, with a Qt burst between) through noise
+  and 50 kHz; an inverted one; a bad R-CRC and noise give nothing. Chromium: the app opens, region and channel chips
+  work. Hardware: HackRF near a DECT cordless phone base (Europe 1880–1900 MHz, US 1920–1930 MHz): its RFPI shows within
+  a second on the base's carrier.
+- **Reticulum / RNode** (`dsp/lora/reticulum.ts`; FORK lines in upstream's `dsp/lora/hub.ts`: tried after Meshtastic,
+  MeshCore and LoRaWAN find nothing). The RNode header byte, then the Reticulum header (flags, hops, one or two
+  hashes, context). Only what checks is Reticulum: an announce whose destination hash is SHA-256(name hash +
+  SHA-256(public key)[0..16])[0..16] (its aspect named when it is one of the usual — lxmf.delivery, lxmf.propagation,
+  nomadnetwork.node, rnstransport.*, rnsh, meshchat, lxst — and its LXMF display name from the msgpack app data), and
+  later packets to a destination already announced (type, destination type, hops, size; encrypted, not opened). Each
+  destination gets a node card. Split packets are not joined; IFAC interfaces are skipped. Verified:
+  `test/reticulum.test.ts` — an LXMF announce built as Reticulum builds it verifies and names itself; a data packet to
+  it is read only once it is known; a tampered announce and 2000 random frames are not taken. Hardware: an RNode on the
+  LoRa app's channel (RNodes have no fixed plan: set the frequency, SF and bandwidth the RNode uses as a custom
+  channel), with Sideband / NomadNet announcing: the node appears with its name.
+- **BT Classic LAP** (`dsp/btbr.ts`, a main.ts FORK block, registry lines). The sync word of a LAP is libbtbb's
+  DEFAULT_CODEWORD XOR its sw_matrix rows (btbb_gen_syncword); the search is written here: at every bit, a Barker-tail
+  filter, then the LAP the 64 bits carry (bits 34–57) is regenerated and compared (≤ 2 bits differ). GFSK at 1 Mbit/s,
+  2 MS/s, a discriminator with a slow offset tracker, both sample phases sliced. One channel at a time (any: BR hops over
+  all 79), no following, no UAP / clock. Verified: `test/btbr.test.ts` — the generator gives libbtbb's default access
+  code for LAP 0 and puts each LAP in its own bits 34–57; packets from three LAPs (one the GIAC) through noise and
+  40 kHz give the three in order; 200 000 random GFSK bits and noise give none. Chromium: the app opens, the channel
+  field retunes. Hardware: HackRF on any channel near a phone streaming to a Bluetooth headset or speaker: its LAP
+  (the phone's or the headset's address, low 24 bits) turns up within seconds.
+- **Zigbee / Thread** (`dsp/zigbee.ts`, main.ts FORK block, worker / radio.ts registry lines). IEEE 802.15.4 O-QPSK at
+  2 Mchip/s read as MSK: a discriminator, summed per chip (a running sum), correlated against each symbol's sign
+  pattern — made by running the standard's modulator once, so it matches by construction (the first chip, which
+  depends on the symbol before, is left out); a window with silent chips does not count (an energy-normalised
+  correlation scored 1.0 on a burst's edge). Preamble symbol 0, SFD 7 / A, PHR, PSDU, FCS (CRC-16 ITU-T); the MAC
+  header (type, sequence, PAN, short / long addresses, security flag), Zigbee beacon payloads (stack profile, protocol
+  version, extended PAN, joining permitted) and Thread beacons (network name, extended PAN). The app: channel chips,
+  SCAN (2 s a channel, staying 6 s after a frame), one card per PAN with its devices and frame types, the log. Payloads
+  are not opened (AES-CCM). 0.53 s of CPU per second of 4 MS/s. Verified: `test/zigbee.test.ts` — the chip table's
+  structure; MAC and beacon parsing; a Zigbee beacon, a Thread beacon and a data frame through the modulator at 6 dB
+  and 60 kHz; a frame with one wrong symbol fails its FCS (a few dozen flipped chips do not: the spreading corrects
+  them); noise gives nothing. Chromium: the app opens, chips retune. Hardware: HackRF near a Zigbee hub (Hue bridge,
+  SmartThings) or a Thread border router (HomePod mini, Nest Hub): SCAN finds its channel, beacons name the network.
 - **Wi-Fi / Remote ID over Wi-Fi** (`dsp/wifi/`: `ofdm.ts` the 802.11 legacy OFDM receiver written from IEEE 802.11-2020
   clause 17 — packet detection by the short training field's 16-sample autocorrelation (running sums, 0.23 s of CPU per
   second of 20 MS/s), coarse offset from it, timing on the long training symbol, fine offset from its repeat, channel
@@ -1120,8 +1168,11 @@ for "or later" first.
   (UAS ID, position) and a Remote ID NAN frame (operator ID) at 15 dB; the processor's speed. Fixed on the way: running
   correlation sums started before they held anything (noise passed the threshold), the recompute's conjugate, a
   post-packet hold that hid the next packet. Chromium: the app opens, channel chips retune, no console errors. Not
-  done (row above): 802.11b DSSS / CCK — most 2.4 GHz access points send beacons at 1 Mbit/s DSSS, so on 1 / 6 / 11 only
-  OFDM senders show; HT / VHT; scanning. Not checked against a real capture. Hardware: HackRF, Wi-Fi app, CH 6 or 149
+  done (row above): CCK; HT / VHT; scanning. 802.11b (`dsss.ts`, added with the wireless bundle): a 1 µs symbol is exactly
+  20 samples, so the Barker filter (sampled at 20 MS/s) runs once per symbol after a power trigger and a 20-phase search,
+  early / late tracking, DBPSK / DQPSK, the self-synchronising descrambler, long and short preambles, header CRC-16,
+  FCS; both receivers together 0.26 s of CPU per second. Tests: a beacon at 1 Mbit/s long, 2 long, 2 short at 6 dB and
+  50 kHz; noise and an OFDM frame give nothing. Not checked against a real capture. Hardware: HackRF, Wi-Fi app, CH 6 or 149
   near a drone with Wi-Fi Remote ID (DJI and others, or an ESP32 running ArduRemoteID / opendroneid's transmitter):
   its card fills in; any 5 GHz access point on the channel shows in the list.
 - **BLE long range / Remote ID over Bluetooth 5** (`dsp/blewide.ts`; FORK edits in btle's worker wiring and the BLE screen:

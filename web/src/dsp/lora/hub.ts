@@ -11,6 +11,7 @@ import type { Emit, IqProcessor } from '../core.js';
 import * as MC from './meshcore.js';
 import * as LW from './lorawan.js';
 import * as MT from './meshtastic.js';
+import * as RN from './reticulum.js';   // FORK: Reticulum over RNode
 import { fixed, hex2, hex8, hexBytes } from './meshtastic.js';
 import { roundAway, type LoraFrame } from './phy.js';
 import { BANDS, NARROW_SHIFT, NARROW_TILES, homeBand, type LoraBand } from './plan.js';
@@ -89,6 +90,8 @@ const signed = (v: number, d: number): string => (v >= 0 ? '+' : '') + fixed(v, 
 const ifEmpty = (s: string, f: () => string): string => (s.length === 0 ? f() : s);
 
 export class LoraHub implements IqProcessor {
+  /** FORK: Reticulum destinations announced (hex hashes): packets to them are read as Reticulum too. */
+  private readonly rnsKnown = new Set<string>();
   readonly scanner = new LoraScanner();
   /** Every frame heard, for tests and tools. */
   onHeard: ((h: LoraHeard, e: LoraEvent) => void) | null = null;
@@ -197,6 +200,7 @@ export class LoraHub implements IqProcessor {
     const mc = good && !mtOk ? MC.parse(f.payload) : null;
     const mcOk = mc !== null && (nib === 1 || mc.channel !== null || (mc.type === 4 && mc.name !== null));
     const lw = good && !mtOk && !mcOk && nib === 3 ? LW.parse(f.payload) : null;
+    const rn = good && !mtOk && !mcOk && !lw ? RN.parse(f.payload, this.rnsKnown) : null;   // FORK: Reticulum (only what checks)
 
     if (mtOk && mt) {
       const pk = `${mt.from}/${mt.id}`;
@@ -272,6 +276,15 @@ export class LoraHub implements IqProcessor {
       node = n => {
         n.kind = lw.uplink ? 'END DEVICE' : 'FROM GATEWAY';
         for (const [k, v] of lw.fields) if (k !== 'MIC') put(n, k, v);
+      };
+    } else if (rn) {   // FORK: Reticulum over RNode
+      proto = 'Reticulum'; kind = rn.type;
+      fields = rn.fields.map(([a, b]) => F(a, b));
+      key = 'RNS/' + rn.dest; from = rn.announce?.name ?? rn.dest.slice(0, 8);
+      if (rn.announce) this.rnsKnown.add(rn.dest);
+      node = n => {
+        if (rn.announce) { n.kind = (rn.announce.aspect ?? 'RETICULUM DESTINATION').toUpperCase(); if (rn.announce.name) { n.name = rn.announce.name; n.label = Array.from(rn.announce.name).slice(0, 10).join(''); } put(n, 'IDENTITY', rn.announce.identity); }
+        put(n, 'HOPS', String(rn.hops));
       };
     } else {
       kind = good ? 'RAW FRAME' : 'CRC FAILED';

@@ -22,6 +22,9 @@ import { DrmProcessor } from './dsp/drm/proc.js';   // FORK: DRM
 import { AmHdProcessor } from './dsp/hd/amproc.js';   // FORK: AM HD
 import { Atsc3Processor } from './dsp/atsc3/proc.js';   // FORK: ATSC 3.0
 import { WifiProcessor } from './dsp/wifi/proc.js';   // FORK: Wi-Fi
+import { ZigbeeProcessor } from './dsp/zigbee.js';   // FORK: Zigbee / Thread
+import { BrProcessor } from './dsp/btbr.js';   // FORK: Bluetooth Classic
+import { DectProcessor } from './dsp/dect.js';   // FORK: DECT
 import { NavtexDecoder } from './dsp/navtex.js';   // FORK: NAVTEX
 import { CarrierMeter } from './dsp/ppm.js';
 import { fft, hann, loadIqAt, accumulatePower, powerDbFrom } from './fft.js';
@@ -136,7 +139,7 @@ const adsb = new AdsbDecoder(emit);
 const ais = new AisDecoder(emit);
 const aprs = new AprsDecoder(emit);
 const pocsag = new PocsagDecoder(emit);
-/** Pager SINGLE: the tuned channel into FLEX (with ReFLEX) and POCSAG. */
+/** Pager SINGLE: the tuned channel into FLEX and POCSAG. */
 const pager = new PagerSingle(emit);
 /** The pager app's MULTI: up to four channels across the span at once, the heard one through the speaker. */
 const hunter = new PagerHunter(emit);
@@ -195,6 +198,9 @@ const drm = new DrmProcessor(emit);   // FORK: DRM (dsp/drm/)
 const amhd = new AmHdProcessor(emit);   // FORK: AM HD (dsp/hd/am.ts)
 const atsc3 = new Atsc3Processor(emit);   // FORK: ATSC 3.0 (dsp/atsc3/)
 const wifi = new WifiProcessor(emit);   // FORK: Wi-Fi (dsp/wifi/)
+const zigbee = new ZigbeeProcessor(emit);   // FORK: Zigbee / Thread (dsp/zigbee.ts)
+const btbr = new BrProcessor(emit);   // FORK: Bluetooth Classic (dsp/btbr.ts)
+const dect = new DectProcessor(emit);   // FORK: DECT (dsp/dect.ts)
 dab.onPcm = (l, r) => { if (audioPort && processor === dab) audioPort.postMessage({ l, r }, [l.buffer, r.buffer]); };   // FORK: DAB+ audio
 const tpms = new TpmsDecoder(emit);
 const acars = new AcarsDecoder(emit);
@@ -728,6 +734,9 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'amhd': amhd.tune(Number(m.amhdOffset ?? 100_000)); return amhd;   // FORK: AM HD
     case 'atsc3': atsc3.tune(Number(m.atsc3Ch ?? 0)); return atsc3;   // FORK: ATSC 3.0
     case 'wifi': return wifi;   // FORK: Wi-Fi
+    case 'zigbee': zigbee.channel = Number(m.zbCh ?? 15); return zigbee;   // FORK: Zigbee / Thread
+    case 'btbr': btbr.channel = Number(m.brCh ?? 39); return btbr;   // FORK: Bluetooth Classic
+    case 'dect': dect.channel = Number(m.dectCh ?? 0); return dect;   // FORK: DECT
     case 'nrf': nrf.rx.rateBps = Number(m.nrfRate ?? 2e6); nrf.rx.offsetHz = Number(m.nrfOffset ?? -1e6); nrf.rx.legacy = !!m.nrfLegacy; return nrf;   // FORK: nRF24
     case 'fox': fox.meter.offsetHz = Number(m.foxOffsetHz ?? -250_000); fox.meter.bwHz = Number(m.foxBw ?? 25_000); return fox;   // FORK: Fox Hunt
     case 'survey': survey.begin(Number(m.surveyHz) || centreHz); return survey;   // FORK: Site Survey (each span's pass goes out on the next)
