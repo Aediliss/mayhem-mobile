@@ -1312,9 +1312,13 @@ function open(app: AppId | null): void {
 }
 /** The second line of a map's empty overlay: what will show up, and where the map is centered. */
 const mapEmptySub = (what: string) => `${what}. ${state.home ? 'Centered on you.' : mapStart(null).standIn ? 'No location yet: allow it to center the map on you.' : 'Centered where you were last.'}`;
-function requestGeo(): void {
+/** When the last position came in: every app opening within GEO_FRESH_MS uses it instead of reading the location again. */
+let geoAt = 0;
+const GEO_FRESH_MS = 600_000;
+function requestGeo(force = false): void {
   if (!('geolocation' in navigator)) return;
-  navigator.geolocation.getCurrentPosition(p => { state.home = { lat: p.coords.latitude, lon: p.coords.longitude }; saveLastPos(state.home); geo?.setHome(state.home); geo?.recenter(state.home.lat, state.home.lon); if (state.app === 'ais') refreshAis(); else if (state.app === 'aprs') refreshAprs(); else if (state.app === 'adsb') refreshAdsb(); else if (state.app === 'acars' || state.app === 'vdl2' || state.app === 'hfdl') refreshAcars(true); else if (state.app === 'lora') { loraSendPlan(); tune(state.rate >= 10_000_000 ? LoraLocal.wideStart(state.rate) : LoraLocal.narrowStart()); render('lora'); } else if (state.app === 'cell') cellRegionFromFix(); worker?.postMessage({ type: 'geo', lat: p.coords.latitude, lon: p.coords.longitude }); log(`GPS reference ${p.coords.latitude.toFixed(3)},${p.coords.longitude.toFixed(3)} for single-frame CPR`); }, () => log('no GPS fix — ADS-B positions need even+odd frame pairs'), { maximumAge: 600_000, timeout: 8000 });   // FORK: + hfdl
+  if (!force && state.home && Date.now() - geoAt < GEO_FRESH_MS) return;
+  navigator.geolocation.getCurrentPosition(p => { geoAt = Date.now(); state.home = { lat: p.coords.latitude, lon: p.coords.longitude }; saveLastPos(state.home); geo?.setHome(state.home); geo?.recenter(state.home.lat, state.home.lon); if (state.app === 'ais') refreshAis(); else if (state.app === 'aprs') refreshAprs(); else if (state.app === 'adsb') refreshAdsb(); else if (state.app === 'acars' || state.app === 'vdl2' || state.app === 'hfdl') refreshAcars(true); else if (state.app === 'lora') { loraSendPlan(); tune(state.rate >= 10_000_000 ? LoraLocal.wideStart(state.rate) : LoraLocal.narrowStart()); render('lora'); } else if (state.app === 'cell') cellRegionFromFix(); worker?.postMessage({ type: 'geo', lat: p.coords.latitude, lon: p.coords.longitude }); log(`GPS reference ${p.coords.latitude.toFixed(3)},${p.coords.longitude.toFixed(3)} for single-frame CPR`); }, () => log('no GPS fix — ADS-B positions need even+odd frame pairs'), { maximumAge: 600_000, timeout: 8000 });   // FORK: + hfdl
 }
 
 
@@ -3492,10 +3496,11 @@ function renderLog(view: HTMLElement, tabs: string): void {
 
 // ---- PTT (FM voice from the microphone) ----------------------------------------------------------------------------
 let micNode: AudioWorkletNode | null = null; let micRing: Float32Array | null = null; let micR = 0; let micW = 0;
+let micStream: MediaStream | null = null;
 async function ensureMic(): Promise<boolean> {
   if (micNode) return true;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+    const stream = micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
     await ensureAudio();
     const ctx = audioCtx!;
     await ctx.audioWorklet.addModule('./mic-worklet.js');
@@ -3506,6 +3511,11 @@ async function ensureMic(): Promise<boolean> {
     src.connect(micNode);
     return true;
   } catch (e) { log(`mic: ${(e as Error).message}`); return false; }
+}
+/** The microphone is open only while talking: held open, Windows and the browser show it in use all the time. */
+function releaseMic(): void {
+  micStream?.getTracks().forEach(t => t.stop()); micStream = null;
+  micNode?.disconnect(); micNode = null; micRing = null; micR = micW = 0;
 }
 const micReader = { read: () => { if (!micRing || micR === micW) return 0; const v = micRing[micR]; micR = (micR + 1) % micRing.length; return v; } };
 let pttButton: HTMLElement | null = null;
@@ -3520,7 +3530,7 @@ function pttStart(freqHz?: number, toneHz?: number, button?: HTMLElement): void 
     if (tx.fmVoice(f, h.ptt.dev, tone, micReader)) { h.ptt.on = true; pttButton = button ?? q('#ptt'); if (pttButton) { pttButton.classList.add('on'); pttButton.textContent = `TX ${(f / 1e6).toFixed(4)}${tone ? ` · ${tone.toFixed(1)} Hz` : ''}`; } }
   });
 }
-function pttStop(): void { const h = state.ham; if (!h.ptt.on) return; tx.stop(); h.ptt.on = false; const b = pttButton; if (b) { b.classList.remove('on'); b.textContent = b.id === 'sat-ptt' ? 'PUSH TO TALK · UPLINK' : 'PUSH TO TALK'; } }
+function pttStop(): void { const h = state.ham; releaseMic(); if (!h.ptt.on) return; tx.stop(); h.ptt.on = false; const b = pttButton; if (b) { b.classList.remove('on'); b.textContent = b.id === 'sat-ptt' ? 'PUSH TO TALK · UPLINK' : 'PUSH TO TALK'; } }
 /** The digital decoders as tiles, with what each one is for. */
 /** FORK: FT4's and WSPR's dial frequencies (USB), and the FT8/FT4/WSPR dial buttons */
 const FT4_DIALS: [string, number][] = [['80m', 3_575_000], ['40m', 7_047_500], ['30m', 10_140_000], ['20m', 14_080_000], ['17m', 18_104_000], ['15m', 21_140_000], ['12m', 24_919_000], ['10m', 28_180_000], ['6m', 50_318_000]];
@@ -5433,7 +5443,7 @@ function renderHalow(view: HTMLElement): void {
   view.innerHTML = `
     <section class="${visCls('halow')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="panel controls">
-      <div class="row">${segHtml(Object.entries(HALOW_REGIONS).map(([k, g]) => `<button data-hlr="${k}" class="${k === u.region ? 'on' : ''}">${g.name}</button>`))}</div>
+      <div class="row">${segHtml(Object.entries(HALOW_REGIONS).map(([k, g]) => `<button data-hlr="${k}" class="${k === u.region ? 'on' : ''}" title="${g.name} MHz">${k}</button>`))}</div>
       <div class="row wrap">${wins.map((f, i) => `<button class="chip${i === u.win ? ' on' : ''}" data-hlw="${i}">${halowWinLabel(u.region, f)}</button>`).join('')}<button id="hl-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button></div>
       <div id="hl-stats" class="caption"></div>
       <div id="hl-cards" class="panel list"></div>
@@ -5791,13 +5801,15 @@ function renderBle(view: HTMLElement): void {
   // where you are, so a tracker still heard after you have moved is flagged too; only when location is already allowed
   if (bleUi.watch < 0 && 'geolocation' in navigator && navigator.permissions) {
     void navigator.permissions.query({ name: 'geolocation' as PermissionName }).then(p => {
-      if (p.state === 'granted' && bleUi.watch < 0) bleUi.watch = navigator.geolocation.watchPosition(x => { bleUi.pos = { lat: x.coords.latitude, lon: x.coords.longitude }; }, () => undefined, { maximumAge: 30_000 });
+      // a reading every 2 minutes (a cached one when it is that fresh), not a watch that keeps the location on
+      const read = () => navigator.geolocation.getCurrentPosition(x => { bleUi.pos = { lat: x.coords.latitude, lon: x.coords.longitude }; }, () => undefined, { maximumAge: 120_000 });
+      if (p.state === 'granted' && bleUi.watch < 0) { read(); bleUi.watch = window.setInterval(read, 120_000); }
     }).catch(() => undefined);
   }
   clearInterval(bleUi.timer);
   // ages and live dots run on between packets
   bleUi.timer = window.setInterval(() => {
-    if (state.app !== 'btle') { clearInterval(bleUi.timer); if (bleUi.watch >= 0) { navigator.geolocation.clearWatch(bleUi.watch); bleUi.watch = -1; } return; }
+    if (state.app !== 'btle') { clearInterval(bleUi.timer); if (bleUi.watch >= 0) { clearInterval(bleUi.watch); bleUi.watch = -1; } return; }
     refreshBle();
   }, 1000);
   refreshList('btle'); refreshBtle(); refreshBle(true);
@@ -5858,6 +5870,8 @@ function wlanOpen(): void {
   configure('NONE', WLAN_STOPS[wlanUi.stop].hz, WLAN_RATE, 32, 32, false, 'wlan');
   wlanSetSweep(wlanUi.sweep);
 }
+/** 802.15.4 is read only while the ZIGBEE tab is open: it costs about a third of a core on its own. */
+const wlanParts = () => worker?.postMessage({ type: 'wlan', cmd: 'parts', wifi: true, zb: wlanUi.view === 'zb' });
 function wlanGo(i: number): void { wlanUi.stop = (i + WLAN_STOPS.length) % WLAN_STOPS.length; tune(WLAN_STOPS[wlanUi.stop].hz); refreshWlanChips(); }
 function wlanSetSweep(on: boolean): void {
   wlanUi.sweep = on;
@@ -5883,11 +5897,12 @@ function renderWlan(view: HTMLElement): void {
       <div id="wl-stage" class="mt-stage"><div id="wl-cards" class="mt-cards"></div><div id="wl-detail" class="mt-detail" hidden></div></div>
       <div id="wl-log" class="wl-log" hidden></div>
       <div id="wl-stats" class="health"></div>
-      <div class="note about">Wi-Fi at 2.4 GHz and 802.15.4 (Zigbee, Thread, Matter) from one HackRF at 20 Msps, receive only. A channel is 20 MHz wide, so only the frames centered on the tuned channel decode: SWEEP steps through channels 1 to 13 and a stop at 2480 MHz for 802.15.4 channels 25 and 26; tap a channel to stay on it. Read here: 802.11b (1 and 2 Mbps) and 802.11g (6 to 54 Mbps) frames, which carry every beacon and probe; 802.11n frames are counted. Every 802.15.4 channel inside the 20 MHz is read at once. Networks show their name, maker, channel, security, standard, rates, country, vendor elements, and the WPS manufacturer, model and serial when the router sends them. Clients show the networks they probe for; a randomized MAC is marked, and one phone can show up under several. Encrypted payloads are counted and named, never read.</div>
+      <div class="note about">Wi-Fi at 2.4 GHz and 802.15.4 (Zigbee, Thread, Matter) from one HackRF at 20 Msps, receive only. A channel is 20 MHz wide, so only the frames centered on the tuned channel decode: SWEEP steps through channels 1 to 13 and a stop at 2480 MHz for 802.15.4 channels 25 and 26; tap a channel to stay on it. Read here: 802.11b (1 and 2 Mbps) and 802.11g (6 to 54 Mbps) frames, which carry every beacon and probe; 802.11n frames are counted. Every 802.15.4 channel inside the 20 MHz is read at once, while the ZIGBEE tab is open. Networks show their name, maker, channel, security, standard, rates, country, vendor elements, and the WPS manufacturer, model and serial when the router sends them. Clients show the networks they probe for; a randomized MAC is marked, and one phone can show up under several. Encrypted payloads are counted and named, never read.</div>
     </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
   qa<HTMLButtonElement>('[data-wlch]', view).forEach(b => b.onclick = () => { if (b.dataset.wlch === 'sweep') { wlanSetSweep(!wlanUi.sweep); return; } wlanSetSweep(false); wlanGo(Number(b.dataset.wlch)); });
-  qa<HTMLButtonElement>('[data-wlview]', view).forEach(b => b.onclick = () => { wlanUi.view = b.dataset.wlview as WlanView; wlanUi.sel = ''; refreshWlan(true); });
+  qa<HTMLButtonElement>('[data-wlview]', view).forEach(b => b.onclick = () => { wlanUi.view = b.dataset.wlview as WlanView; wlanUi.sel = ''; wlanParts(); refreshWlan(true); });
+  wlanParts();
   const pick = (e: Event) => {
     const c = (e.target as HTMLElement).closest<HTMLElement>('[data-wl]');
     if (!c) return;
@@ -10099,10 +10114,10 @@ function renderLora(view: HTMLElement): void {
   });
   $('lr-nets').onclick = e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-lrnet]'); if (b) { const k = b.dataset.lrnet as LoraNet; loraSetNet(k !== 'all' && loraUi.net === k ? 'all' : k); } };
   $('lr-set').onclick = () => loraSettings();
-  $('lr-tiles').onclick = e => { if ((e.target as HTMLElement).closest('[data-lrgeo]')) { loraTxStatus(''); requestGeo(); } };
+  $('lr-tiles').onclick = e => { if ((e.target as HTMLElement).closest('[data-lrgeo]')) { loraTxStatus(''); requestGeo(true); } };
   $('lr-filt').onclick = e => {
     const t = e.target as HTMLElement;
-    if (t.closest('[data-lrgeo]')) requestGeo();
+    if (t.closest('[data-lrgeo]')) requestGeo(true);
     const go = t.closest<HTMLElement>('[data-lrtune]'); if (go) loraTuneTo(Number(go.dataset.lrtune));
   };
   $('lr-send').onclick = () => { loraUi.view = 'messages'; loraStore('mm.lora.view', 'messages'); refreshLora(true); requestAnimationFrame(() => q<HTMLInputElement>('#lr-txtext')?.focus()); };

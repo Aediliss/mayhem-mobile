@@ -846,8 +846,12 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .appbar .hs::after { content: '\203A'; justify-content: flex-end; padding-right: 6px; background: linear-gradient(270deg, var(--paper) 18%, color-mix(in srgb, var(--paper) 70%, transparent) 55%, transparent), radial-gradient(60% 70% at 100% 50%, color-mix(in srgb, var(--accent) 30%, transparent), transparent); }
 .appbar .hs.mL::before, .appbar .hs.mR::after { opacity: 1; animation: none; }
 .appbar .hs.mL::before { animation: hintL 1.6s ease-in-out infinite; } .appbar .hs.mR::after { animation: hintR 1.6s ease-in-out infinite; }
-@keyframes hintR { 0%, 100% { padding-right: 6px; } 50% { padding-right: 1px; } }
-@keyframes hintL { 0%, 100% { padding-left: 6px; } 50% { padding-left: 1px; } }
+/* the drift moves the chevron with transform, which the compositor runs alone: animating padding laid out and repainted
+   the bar on every frame, 120 times a second on a fast screen, on every page */
+.appbar .hs { overflow: hidden; }
+.appbar .hs.mL::before, .appbar .hs.mR::after { will-change: transform; }
+@keyframes hintR { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(5px); } }
+@keyframes hintL { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(-5px); } }
 @media (prefers-reduced-motion: reduce) { .appbar .hs.mL::before, .appbar .hs.mR::after { animation: none; } }
 /* No radio: one quiet line under the top bar, with the connect button a browser needs. */
 .radiomiss { margin: 0; padding: 5px 16px; gap: 8px; border: 0; border-radius: 0; background: color-mix(in srgb, var(--danger) 12%, transparent); }
@@ -2015,6 +2019,18 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .wl-sort { flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .wl-sort[hidden] { display: none; }
 .wl-sort .chip { font-size: 9px; padding: 3px 7px; }
+/* Beside the waterfall (two columns) the Wi-Fi and Bluetooth columns are a stack: the channel, tab and sort rows keep
+   their height, the cards or the log take what is left and scroll, and Wi-Fi's HEARD line stays at the bottom (the
+   cards' 60vh cap cut the last ones off under the screen's edge) */
+@media (min-width: 1100px) {
+  .view.wlan > .controls, .view.btle > .controls { display: flex; flex-direction: column; overflow: hidden; }
+  .view.wlan > .controls > *, .view.btle > .controls > * { flex: none; }
+  .view.wlan > .controls > #wl-stage, .view.wlan > .controls > #wl-log, .view.btle > .controls > #ble-stage { flex: 1 1 0; min-height: 0; }
+  .view.wlan #wl-cards, .view.btle #ble-cards { max-height: none; height: 100%; align-content: start; }
+  .view.wlan #wl-log { max-height: none; overflow-y: auto; }
+  .view.btle > .controls > #ble-log:not([hidden]) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+  .view.btle #ble-log > .list { flex: 1 1 0; max-height: none; min-height: 0; }
+}
 .wl-sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
 .wl-chs .chip.here { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
 .wl-rows { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; font-size: 9px; }
