@@ -215,6 +215,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | US defaults and scan on open: DECT, GSM, HaLow, analog TV start on the US plan; Devices HOP, Bluetooth HOP, Jamming SCAN ALL, analog TV / DAB / ATSC 3.0 / FPV SCAN, Drones AUTO, HD AUTO, Prowl HUNT + sweep, ORBCOMM hunt start on | own | n/a |
 | [x] | Satellites · UP NOW & NEXT: every live satellite above the horizon now, then the next to rise (above 15°, 3 h), from your fix or the home area; picks the highest one up until you pick by hand (`src/sat-sky.ts`) | own (uses upstream's SGP4 in `sat.ts`) | n/a |
 | [x] | Antenna strip: under the top bar, the antenna for what is tuned (¼-wave length as cut, polarization), the open app's special needs (dish, patch, Yagi, V-dipole, circular), the radio's limits and bias tee; tap for how and why (`src/antenna.ts`) | own | n/a |
+| [x] | Your antennas: the strip picks from the antennas you own (starts with the H4M Pro's silver and black whips, editable in the strip): a fixed antenna made for the band first, else a whip at ¼, ¾ or 5/4 wave with how far to pull it out in cm and inches | own | n/a |
 
 ## Notes on upstream code already in the tree
 
@@ -1591,3 +1592,11 @@ for "or later" first.
   every frequency from 100 kHz to 6 GHz gets a tip; an RTL-SDR past its range is told it needs a HackRF. Also fixes
   Prowl's hunt-on-open: leaving the app now pauses the hunt instead of recording STOP. Checked in Chromium on desktop
   and phone widths. Hardware: none needed.
+- **Antenna strip, made by app.js**: GitHub Pages serves index.html with max-age=600 while app.js is revalidated, so
+  for up to 10 minutes after a deploy a returning visitor got the new code on the old page, which had no strip. The
+  strip is now created by `refreshAntenna()` and index.html is untouched. Checked by serving a page without it.
+- **Your antennas** (`web/test/antenna.test.ts`): with the two H4M Pro whips (silver 14.5–47 cm, black 20–88 cm,
+  measured from photos tip to connector base), FM 98.1 → black at 73 cm, 2 m → black at 49 cm, 433.92 → silver at
+  16 cm, 1090 → a whip collapsed to ~20 cm (¾ wave), HF → black fully out; a fixed antenna made for the band wins;
+  GOES says none of yours will do. Hardware: pull the black whip to 49 cm on a 2 m repeater and compare S-meter
+  against fully out.

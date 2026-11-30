@@ -14,7 +14,7 @@ import { glyph } from './glyphs.js';
 import { loadLaunch, saveLaunch, noteRecent, barKeys, BAR_STARTER } from './ui/launcher.js';   // FORK: the grouped Home
 import { HOME_AREA, homeOr } from './home-area.js';   // FORK: Wichita: Home's order, US defaults, satellite passes
 import { skyList, skyText, type SkyRow } from './sat-sky.js';   // FORK: Satellites' UP NOW & NEXT
-import { antennaFor } from './antenna.js';   // FORK: the antenna strip
+import { antennaFor, loadAntennas, STARTER_ANTENNAS, type MyAntenna } from './antenna.js';   // FORK: the antenna strip
 import { launcherHtml, mountLauncher } from './ui/launcher-view.js';   // FORK: the grouped Home
 import { digiGroupsHtml } from './ui/digi-groups.js';   // FORK: Ham Radio → DIGITAL under headings
 import { Scope, WF_ICON, centredLabels, rangeLabels, rowToSpec, setWaterfallLut } from './scope.js';
@@ -172,6 +172,9 @@ type Mode = 'WFM' | 'NFM' | 'AM' | 'USB' | 'LSB' | 'NONE';
 const RX_RATE = 1_920_000;
 /** FORK: the apps whose scan you switched off by hand this session; every other one starts scanning when it opens. */
 const scanOffByHand = new Set<string>();
+/** FORK: your antennas (antenna.ts), kept on this device; the antenna strip picks from them. */
+const ANT_KEY = 'mm.antennas';
+let myAntennas: MyAntenna[] = (() => { try { return loadAntennas(localStorage.getItem(ANT_KEY)); } catch { return loadAntennas(null); } })();
 type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' /* FORK: BT Classic, DECT, GSM, 5G NR, GOES, Meteor */ | 'halow' /* FORK: Wi-Fi HaLow */ /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
@@ -12489,11 +12492,46 @@ function refreshReadout(): void {
 // FORK: the antenna strip under the top bar (antenna.ts): what to put on the radio for this frequency and app.
 let antShown = '';
 function refreshAntenna(): void {
-  const el = document.getElementById('antline'); if (!el) return;
-  const t = antennaFor(state.freq, state.app, radio?.kind), key = `${t.short}|${t.detail}`;
+  let el = document.getElementById('antline');
+  // made here, not in index.html: the page is cached up to 10 minutes after a deploy while app.js is not, and a
+  // cached page without the strip would leave it missing
+  if (!el) {
+    el = document.createElement('details'); el.id = 'antline'; el.className = 'antline';
+    el.innerHTML = '<summary><span>ANTENNA</span><b></b></summary><p></p><div class="ant-mine"></div>';
+    antMineDraw(el.querySelector<HTMLElement>('.ant-mine')!);
+    const after = document.getElementById('playbar') ?? document.getElementById('radiomiss');
+    if (after) after.after(el); else document.body.prepend(el);
+    antShown = '';
+  }
+  const t = antennaFor(state.freq, state.app, radio?.kind, myAntennas), key = `${t.short}|${t.detail}`;
   if (key === antShown) return; antShown = key;
   const b = el.querySelector('summary b'), p = el.querySelector('p');
   if (b) b.textContent = t.short; if (p) p.textContent = t.detail;
+}
+// Your antennas (antenna.ts MyAntenna), kept on this device; the strip picks from them. Starts with the H4M Pro's two whips.
+function antMineSave(): void { try { localStorage.setItem(ANT_KEY, JSON.stringify(myAntennas)); } catch { /* storage blocked */ } antShown = ''; refreshAntenna(); }
+function antMineDraw(box: HTMLElement): void {
+  const num = (v: number) => String(Math.round(v * 10) / 10);
+  box.innerHTML = `<div class="ant-h">YOUR ANTENNAS · whip: collapsed / extended cm, tip to connector base · fixed: MHz from / to</div>`
+    + myAntennas.map((a, i) => `<div class="ant-row" data-i="${i}"><input data-f="name" value="${esc(a.name)}" aria-label="name">`
+      + `<select data-f="kind"><option value="whip"${a.kind === 'whip' ? ' selected' : ''}>whip</option><option value="fixed"${a.kind === 'fixed' ? ' selected' : ''}>fixed</option></select>`
+      + (a.kind === 'whip' ? `<input data-f="minCm" type="number" step="0.5" min="1" value="${num(a.minCm)}" aria-label="collapsed cm"><input data-f="maxCm" type="number" step="0.5" min="1" value="${num(a.maxCm)}" aria-label="extended cm"><i>cm</i>`
+        : `<input data-f="loMhz" type="number" step="any" min="0.01" value="${num(a.loMhz)}" aria-label="from MHz"><input data-f="hiMhz" type="number" step="any" min="0.01" value="${num(a.hiMhz)}" aria-label="to MHz"><i>MHz</i>`)
+      + `<button class="chip" data-del title="remove">×</button></div>`).join('')
+    + `<div class="ant-acts"><button class="chip" data-add>+ ADD</button><button class="chip" data-reset title="back to the two whips that came with the H4M Pro">RESET</button></div>`;
+  box.querySelectorAll<HTMLElement>('.ant-row').forEach(row => {
+    const i = Number(row.dataset.i);
+    row.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-f]').forEach(inp => inp.onchange = () => {
+      const a = myAntennas[i], f = inp.dataset.f!;
+      if (f === 'name') a.name = inp.value.trim() || 'Antenna';
+      else if (f === 'kind') myAntennas[i] = inp.value === 'whip' ? { name: a.name, kind: 'whip', minCm: 15, maxCm: 50 } : { name: a.name, kind: 'fixed', loMhz: 1000, hiMhz: 1100 };
+      else { const v = Number(inp.value); if (v > 0) (a as unknown as Record<string, number>)[f] = v; }
+      antMineSave(); if (f === 'kind') antMineDraw(box);
+    });
+    row.querySelector<HTMLButtonElement>('[data-del]')!.onclick = () => { myAntennas.splice(i, 1); antMineSave(); antMineDraw(box); };
+  });
+  box.querySelector<HTMLButtonElement>('[data-add]')!.onclick = () => { myAntennas.push({ name: 'New antenna', kind: 'fixed', loMhz: 1080, hiMhz: 1100 }); antMineSave(); antMineDraw(box); };
+  box.querySelector<HTMLButtonElement>('[data-reset]')!.onclick = () => { myAntennas = STARTER_ANTENNAS.map(a => ({ ...a })); antMineSave(); antMineDraw(box); };
 }
 /** Apps that drive the card's meter themselves (Audio's channel over the noise, HAM's S-meter, sweeps' progress). */
 const meterOwned = () => (state.app === 'trains' && trainsBurst() !== null) || state.app === 'audio' || state.app === 'ham' || state.app === 'sat' || state.app === 'lookingglass' || state.app === 'search' || state.app === 'prowl' || state.app === 'transmit' || state.app === 'troll';
