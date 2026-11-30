@@ -1,4 +1,4 @@
-# CLAUDE.md — Mad Mobile (a fork of Mayhem Mobile)
+# CLAUDE.md — Mayhem Mobile (web), Aediliss's fork
 
 Web-only fork of [RocketGod-git/mayhem-mobile](https://github.com/RocketGod-git/mayhem-mobile) (GPL-3.0).
 All work goes in `web/`. **Leave `app/` (Android/Kotlin) alone** unless a shared file forces it; never write Kotlin twins.
@@ -101,9 +101,10 @@ Copy how `btle`, `ais` or `pager` are wired:
 9. Hardware limits in UI text: HackRF 1 MHz–6 GHz, ≤20 Msps, 8-bit. RTL-SDR ~24–1766 MHz (HF via V3 direct
    sampling / V4 upconverter), ~2.4 Msps. PortaPack H4M must be in HackRF mode (the app switches it over serial).
 
-Fork touch points outside `// FORK:` comments: `web/manifest.webmanifest` (name, short_name),
-`web/version.json` (release URL), deleted workflows (`android-*.yml`, `play-*.yml`, `release.yml`).
-Fork identity ("Mad Mobile"): `web/src/fork.ts` (plus `index.html` `<title>`/og tags and the manifest).
+Fork touch points outside `// FORK:` comments: `web/version.json` (release URL), deleted workflows (`android-*.yml`, `play-*.yml`, `release.yml`).
+Name: the fork keeps upstream's name, **Mayhem Mobile** (wordmark, title, manifest as upstream has them), so its changes can go
+upstream as they are. `web/src/fork.ts` holds only where this build's source lives (the footer's and About's source link,
+GPL-3.0) and `og:url` says where it is deployed.
 
 ## Upstream sync (before every phase)
 

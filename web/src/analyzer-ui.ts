@@ -1140,7 +1140,7 @@ export class AnalyzerUi {
   private exportLibrary(): void {
     if (!this.protocols.length) { this.flash('NO PROTOCOLS TO EXPORT YET'); return; }
     const d = new Date();
-    save(`analyzer_protocols_${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}.json`, new TextEncoder().encode(libraryJson(this.protocols, 'Mad Mobile Analyzer', d)));
+    save(`analyzer_protocols_${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}.json`, new TextEncoder().encode(libraryJson(this.protocols, 'Mayhem Mobile Analyzer', d)));
   }
   private importLibrary(text: string, name: string): void {
     const r = readLibrary(text);

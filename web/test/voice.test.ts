@@ -44,10 +44,10 @@ test('blips are dropped; flush ends an open call; long calls are split', () => {
 test('WAV: 16-bit mono, INFO tags any tagger reads, samples intact', () => {
   const x = Float32Array.from([0, 0.5, -0.5, 1, -1]);
   const meta = { app: 'fleet', tg: 1234, unit: 5678, freqHz: 851_012_500 };
-  const w = encodeWav(x, 8000, { INAM: 'TG 1234 · unit 5678', ICRD: '2026-11-26T10:00:00Z', ISFT: 'Mad Mobile', ICMT: JSON.stringify(meta) });
+  const w = encodeWav(x, 8000, { INAM: 'TG 1234 · unit 5678', ICRD: '2026-11-26T10:00:00Z', ISFT: 'Mayhem Mobile', ICMT: JSON.stringify(meta) });
   const r = readWav(w);
   assert.deepEqual([r.rate, r.channels, r.bits], [8000, 1, 16]);
-  assert.equal(r.info.INAM, 'TG 1234 · unit 5678'); assert.equal(r.info.ISFT, 'Mad Mobile');
+  assert.equal(r.info.INAM, 'TG 1234 · unit 5678'); assert.equal(r.info.ISFT, 'Mayhem Mobile');
   assert.deepEqual(JSON.parse(r.info.ICMT), meta);
   assert.deepEqual(Array.from(r.samples), [0, 16384, -16384, 32767, -32767]);
   assert.equal(new DataView(w.buffer).getUint32(4, true), w.length - 8);       // RIFF size covers the whole file

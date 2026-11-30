@@ -135,7 +135,7 @@ test('webhook: batches as JSON, keeps and retries a failed batch', async () => {
   await new Promise(r => setTimeout(r, 2100));                       // backoff, then the retry
   assert.equal(calls.length, 2);
   assert.deepEqual(JSON.parse(calls[1].body).events.map((e: DecodeEvent) => e.text), ['1', '2']);
-  assert.equal(JSON.parse(calls[1].body).source, 'Mad Mobile');
+  assert.equal(JSON.parse(calls[1].body).source, 'Mayhem Mobile');
   assert.equal(sink.sent, 2); sink.close();
 });
 

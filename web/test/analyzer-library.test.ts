@@ -13,7 +13,7 @@ const remote: Protocol = {
 const tpms: Protocol = { name: 'Tyre sensor', sync: '0101011001', mod: 'FSK', coding: 'Manchester', symUs: 52, fields: [{ name: 'id', kind: 'id', from: 0, to: 32 }] };
 
 test('round trip: the file carries the protocols as they were', () => {
-  const text = libraryJson([remote, tpms], 'Mad Mobile Analyzer', new Date(Date.UTC(2026, 10, 26)));
+  const text = libraryJson([remote, tpms], 'Mayhem Mobile Analyzer', new Date(Date.UTC(2026, 10, 26)));
   const v = JSON.parse(text);
   assert.deepEqual([v.format, v.version, v.saved], [LIBRARY_FORMAT, 1, '2026-11-26T00:00:00.000Z']);
   assert.deepEqual(readLibrary(text), { protocols: [remote, tpms], skipped: 0 });

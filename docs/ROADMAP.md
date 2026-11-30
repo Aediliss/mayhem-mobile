@@ -1,4 +1,4 @@
-# Mad Mobile roadmap
+# Mayhem Mobile (web fork) roadmap
 
 Web-only decoding work on top of upstream Mayhem Mobile. Phases are in build order: infrastructure first, because it
 makes every later decoder testable without a live signal. ★ = priority.
@@ -20,7 +20,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | `npm ci && npm run build` works; `npm run serve` on http://localhost:8080 | `web/scripts/serve.mjs`, no new deps |
 | [x] | `npm test` (node:test, bundled by the existing esbuild) + seed APRS round-trip test | `web/test/` |
 | [x] | CI: Android/Play/release workflows removed; `web.yml` runs check/build/test, deploys Pages on `main` | |
-| [x] | Branding: **Mad Mobile**: title, manifest, wordmark, About → fork, upstream credited | name chosen 2026-11-26 |
+| [x] | Branding: the name is upstream's again, **Mayhem Mobile** (2026-11-30: easier for upstream to take the changes); About and the footer link this build's source | was "Mad Mobile" 2026-11-26 to 2026-11-30 |
 | [x] | `upstream` remote added, first sync | level with upstream at setup |
 
 ## Phase 1 — Decoding infrastructure

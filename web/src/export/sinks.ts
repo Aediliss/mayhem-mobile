@@ -45,7 +45,7 @@ export class WebhookSink implements Sink {
   private backoff = 0;
   private closed = false;
   sent = 0; failed = 0; lastError = '';
-  constructor(private readonly url: string, private readonly fetchFn: FetchLike, private readonly intervalMs = 2000, private readonly source = 'Mad Mobile') {}
+  constructor(private readonly url: string, private readonly fetchFn: FetchLike, private readonly intervalMs = 2000, private readonly source = 'Mayhem Mobile') {}
   handle(ev: DecodeEvent): void {
     if (this.closed) return;
     this.queue.push(ev);

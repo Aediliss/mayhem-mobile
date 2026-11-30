@@ -53,7 +53,7 @@ import { bindExportSettings, exportSettingsHtml } from './export/ui.js';   // FO
 import type { WsCtor } from './export/sinks.js';   // FORK
 import { MqttSink } from './export/mqtt.js';   // FORK
 import { captureNamed, captureStarting, downloadSigmf, removeCaptureMeta } from './capture-sigmf.js';   // FORK: SigMF in Capture
-import { FORK_NAME, FORK_WORDMARK, FORK_REPO, FORK_REPO_LABEL, UPSTREAM_REPO, UPSTREAM_REPO_LABEL } from './fork.js';   // FORK: build identity
+import { FORK_NAME, FORK_WORDMARK, FORK_REPO, FORK_REPO_LABEL } from './fork.js';   // FORK: build identity
 import { syncRows } from './list-rows.js';
 import { r433Measure, r433Value } from './devices-fmt.js';
 import * as U from './units.js';
@@ -237,7 +237,7 @@ const APPS: AppDef[] = [
 const MERGED_INTO: Partial<Record<AppId, AppId>> = { vdl2: 'acars', hfdl: 'acars' };   // FORK: + hfdl
 const keyOf = (id: AppId | null) => id ? MERGED_INTO[id] ?? id : id;
 // FORK: Home's choices (apps hidden, groups folded, apps used lately); ui/launcher.ts
-const LAUNCH_KEY = 'mad.launch';
+const LAUNCH_KEY = 'mm.launch';
 const launchPrefs = (() => { try { return loadLaunch(localStorage.getItem(LAUNCH_KEY)); } catch { return loadLaunch(null); } })();
 function saveLaunchPrefs(): void { try { localStorage.setItem(LAUNCH_KEY, saveLaunch(launchPrefs)); } catch { /* storage blocked */ } }
 /** Whether the connected radio hides this app (an RTL-SDR hides TX and Troll; see app-visibility.ts). */
@@ -2367,7 +2367,7 @@ function renderLauncher(view: HTMLElement): void {
     ${volCardHtml('home', 'home-vol')}
     <div class="launch-radio"><div class="caption">BANDS</div>${hsHtml(`<div class="row wrap bandrow">${bandChipsHtml()}</div>`, 'bandhs')}<div class="launch-gain"></div></div></section>
     <section class="controls launch-side fl-side">${launcherHtml(APPS.filter(a => a.id !== 'settings' && !MERGED_INTO[a.id]).length) /* FORK: the grouped Home (ui/launcher-view.ts) replaces the four headings' tile rows */}
-    <div class="foot"><span id="version">${versionText}</span> · <a id="release-link" href="${releaseUrl}">release</a> · ${'' /* FORK: fork source + upstream credit */}<a href="${FORK_REPO}">source</a> · GPL-3.0 · ${esc(FORK_NAME)}, from <a href="${UPSTREAM_REPO}">Mayhem Mobile</a> · a port of <a href="https://github.com/portapack-mayhem/mayhem-firmware">PortaPack Mayhem</a><br>made by <a href="https://rocketgod.dev">RocketGod</a> · The Pirates' Plunder · <a href="https://discord.gg/thepirates">discord.gg/thepirates</a></div></section>`;
+    <div class="foot"><span id="version">${versionText}</span> · <a id="release-link" href="${releaseUrl}">release</a> · ${'' /* FORK: this build's source */}<a href="${FORK_REPO}">source</a> · GPL-3.0 · a port of <a href="https://github.com/portapack-mayhem/mayhem-firmware">PortaPack Mayhem</a><br>made by <a href="https://rocketgod.dev">RocketGod</a> · The Pirates' Plunder · <a href="https://discord.gg/thepirates">discord.gg/thepirates</a></div></section>`;
   scope = attach(tunableScope('launch-scope', 70, 90));
   scope.setLabels(centredLabels(state.freq, state.rate));
   wireVolCard(view, 'home');
@@ -4902,7 +4902,7 @@ function refreshGps(): void {
 // FORK: end GPS L1 monitor
 
 // FORK: ------------------------------------------------------------------------- Site Survey (dsp/survey.ts, site-survey.ts)
-const SURVEY_SITES_KEY = 'mad.survey.sites';
+const SURVEY_SITES_KEY = 'mm.survey.sites';
 type SurveyPreset = 'security' | 'uhf' | 'custom';
 const surveyUi = { preset: 'security' as SurveyPreset, fromMhz: 400, toMhz: 470, idx: 0, timer: 0, dwellMs: 3000, site: new SiteSurvey('My site'), passes: 0, lastGone: [] as string[], note: '' };
 /** The spans a preset visits: [centre, rate]. Alarm bands at 2 MS/s (tuned 500 kHz off, away from the DC spike); wide
@@ -12215,9 +12215,7 @@ function renderSettings(view: HTMLElement): void {
       <div class="kv"><span>Offline</span><span id="offline-state">${esc(offlineText)}</span></div>
       <div class="kv"><span>Device</span><span>${state.board ? esc(radio?.kind === 'rtlsdr' || radio?.kind === 'file' ? state.board : `${state.board} · fw ${state.firmware}`) : 'no radio attached'}${'' /* FORK: escaped (a recording's file name lands here) */}</span></div>
       <div class="kv"><span>What it is</span><span>PortaPack Mayhem's receivers ported to run in the browser from raw HackRF IQ over WebUSB</span></div>
-      ${'' /* FORK: this build, its source and its upstream */}<div class="kv"><span>This build</span><span>${esc(FORK_NAME)} · ${versionText} · web only</span></div>
-      <div class="kv"><span>Source</span><span><a href="${FORK_REPO}">${FORK_REPO_LABEL}</a></span></div>
-      <div class="kv"><span>Based on</span><span>Mayhem Mobile by RocketGod · <a href="${UPSTREAM_REPO}">${UPSTREAM_REPO_LABEL}</a> · GPL-3.0</span></div>
+      ${'' /* FORK: this build's source (GPL-3.0) */}<div class="kv"><span>Source of this build</span><span><a href="${FORK_REPO}">${FORK_REPO_LABEL}</a></span></div>
       <div class="kv"><span>Upstream</span><span><a href="https://github.com/portapack-mayhem/mayhem-firmware">portapack-mayhem/mayhem-firmware</a></span></div>
       <div class="kv"><span>License</span><span>GPL-3.0 (Mayhem-derived)</span></div>
     </div>
@@ -13806,9 +13804,9 @@ function saveBarPrefs(): void { try { localStorage.setItem(BAR_KEY, saveBar(barP
 /** The ticked apps in the user's order, less any this radio hides. */
 // FORK: the bar holds the apps used lately, then the ones ticked in Settings, BAR. A bar never changed from upstream's
 // every-app default (sixty-odd keys) starts from a short everyday set instead (ui/launcher.ts BAR_STARTER), once.
-if (!(() => { try { return localStorage.getItem('mad.bar.starter'); } catch { return '1'; } })()) {
+if (!(() => { try { return localStorage.getItem('mm.bar.starter'); } catch { return '1'; } })()) {
   if (BAR_DEFAULT.every(id => barPrefs.checked.has(id))) { barPrefs.checked = new Set(BAR_STARTER.filter(id => BAR_DEFAULT.includes(id as AppId))); saveBarPrefs(); }
-  try { localStorage.setItem('mad.bar.starter', '1'); } catch { /* storage blocked */ }
+  try { localStorage.setItem('mm.bar.starter', '1'); } catch { /* storage blocked */ }
 }
 const barPinned = (): AppId[] => (barList(barPrefs) as AppId[]).filter(id => !hiddenApp(id));
 let barShown = '';

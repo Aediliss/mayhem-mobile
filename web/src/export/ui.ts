@@ -21,7 +21,7 @@ export function exportSettingsHtml(bus: ExportBus, opts: { mqtt: boolean } = { m
     ${input('ex-ws-url', c.ws.url, 'ws://localhost:30005', 'url', 'WebSocket URL')}
     <div class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px">${fmt}</div>
     ${opts.mqtt ? `${row('MQTT', 'Publishes results to an MQTT broker over WebSockets (Mosquitto: listener 9001 + protocol websockets). The password is stored in this browser.', sw('ex-mq', c.mqtt.on, 'MQTT'))}
-    ${input('ex-mq-url', c.mqtt.url, 'ws://localhost:9001', 'url', 'MQTT broker URL')}${input('ex-mq-topic', c.mqtt.topic, 'topic prefix: madmobile', 'text', 'MQTT topic prefix')}
+    ${input('ex-mq-url', c.mqtt.url, 'ws://localhost:9001', 'url', 'MQTT broker URL')}${input('ex-mq-topic', c.mqtt.topic, 'topic prefix: mayhemmobile', 'text', 'MQTT topic prefix')}
     <div class="row" style="gap:6px">${input('ex-mq-user', c.mqtt.user, 'user (optional)', 'text', 'MQTT user')}${input('ex-mq-pass', c.mqtt.pass, 'password (optional)', 'password', 'MQTT password')}</div>
     ${row('Home Assistant discovery', 'Announce Devices sensors (temperature, humidity, battery …) so Home Assistant adds them by itself.', sw('ex-ha', c.mqtt.ha, 'Home Assistant discovery'))}` : ''}
     <div id="ex-status" class="caption" style="margin-top:6px;white-space:pre-line"></div>
@@ -51,7 +51,7 @@ export function bindExportSettings(root: ParentNode, bus: ExportBus, log: (l: st
   text('ex-wh-url', v => { c.webhook.url = v; }, scheme(['https://', 'http://']));
   text('ex-ws-url', v => { c.ws.url = v; }, scheme(['wss://', 'ws://']));
   text('ex-mq-url', v => { c.mqtt.url = v; }, scheme(['wss://', 'ws://']));
-  text('ex-mq-topic', v => { c.mqtt.topic = v.replace(/[#+]/g, '').replace(/\/+$/, '') || 'madmobile'; });
+  text('ex-mq-topic', v => { c.mqtt.topic = v.replace(/[#+]/g, '').replace(/\/+$/, '') || 'mayhemmobile'; });
   // credentials verbatim: leading and trailing spaces are valid characters in a user name or password
   text('ex-mq-user', v => { c.mqtt.user = v; }, undefined, true);
   text('ex-mq-pass', v => { c.mqtt.pass = v; }, undefined, true);
@@ -64,7 +64,7 @@ export function bindExportSettings(root: ParentNode, bus: ExportBus, log: (l: st
     const t = bus.log.text(); if (!t) { log('export: the decode log is empty'); return; }
     const d = new Date(), p = (n: number) => String(n).padStart(2, '0');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'application/x-ndjson' }));
-    a.download = `madmobile-decodes-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jsonl`;
+    a.download = `mayhemmobile-decodes-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jsonl`;
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
   };
   const clr = q<HTMLButtonElement>('#ex-clr'); if (clr) clr.onclick = () => { bus.log.clear(); refresh(); };

@@ -18,7 +18,7 @@ export const DEFAULT_CONFIG: ExportConfig = {
   enabled: false, log: true,
   webhook: { on: false, url: '' },
   ws: { on: false, url: 'ws://localhost:30005', format: 'jsonl' },
-  mqtt: { on: false, url: 'ws://localhost:9001', topic: 'madmobile', user: '', pass: '', ha: false },
+  mqtt: { on: false, url: 'ws://localhost:9001', topic: 'mayhemmobile', user: '', pass: '', ha: false },
 };
 
 const KEY = 'mm.export.v1';
