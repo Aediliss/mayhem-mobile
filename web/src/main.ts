@@ -166,7 +166,7 @@ type Mode = 'WFM' | 'NFM' | 'AM' | 'USB' | 'LSB' | 'NONE';
  * decoders (ADS-B, BTLE, …) keep their own 2 Msps — their timing is built around it and they make no audio.
  */
 const RX_RATE = 1_920_000;
-type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' /* FORK: BT Classic, DECT, GSM, 5G NR, GOES, Meteor */ /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
+type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' /* FORK: BT Classic, DECT, GSM, 5G NR, GOES, Meteor */ | 'halow' /* FORK: Wi-Fi HaLow */ /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -204,6 +204,7 @@ const APPS: AppDef[] = [
   { id: 'btbr', title: 'BT Classic', blurb: 'Bluetooth BR piconets · LAPs · 2.4 GHz', cat: 'Receive' },   // FORK: Bluetooth Classic
   { id: 'dect', title: 'DECT', blurb: 'cordless phone base stations · RFPI · 1.9 GHz', cat: 'Receive' },   // FORK: DECT (identity only)
   { id: 'gsm', title: 'GSM Cells', blurb: '2G base stations · network · cell ID · BCCH', cat: 'Receive' },   // FORK: GSM BCCH (identity only)
+  { id: 'halow', title: 'Wi-Fi HaLow', blurb: '802.11ah · access points · 900 MHz', cat: 'Receive' },   // FORK: Wi-Fi HaLow (identity only)
   { id: 'meteor', title: 'Meteor HRPT', blurb: 'MSU-MR images · 6 channels · 1.7 GHz', cat: 'Receive' },   // FORK: Meteor HRPT
   { id: 'goes', title: 'GOES HRIT', blurb: 'weather satellite images · EMWIN · 1694.1 MHz', cat: 'Receive' },   // FORK: GOES HRIT
   { id: 'nr', title: '5G NR Cells', blurb: 'SSB · PCI · beams · MIB', cat: 'Receive' },   // FORK: 5G NR (identity only)
@@ -1261,6 +1262,7 @@ function open(app: AppId | null): void {
     case 'btbr': brTune(); break;   // FORK: Bluetooth Classic
     case 'dect': dectTune(); break;   // FORK: DECT
     case 'gsm': gsmTune(); break;   // FORK: GSM BCCH
+    case 'halow': halowTune(); break;   // FORK: Wi-Fi HaLow
     case 'nr': nrTune(); break;   // FORK: 5G NR
     case 'goes': goesTune(); break;   // FORK: GOES HRIT
     case 'meteor': configure('NONE', HRPT_HZ, HRPT_RATE, 40, 40, true, 'meteor'); break;   // FORK: Meteor HRPT
@@ -1310,9 +1312,13 @@ function open(app: AppId | null): void {
 }
 /** The second line of a map's empty overlay: what will show up, and where the map is centered. */
 const mapEmptySub = (what: string) => `${what}. ${state.home ? 'Centered on you.' : mapStart(null).standIn ? 'No location yet: allow it to center the map on you.' : 'Centered where you were last.'}`;
-function requestGeo(): void {
+/** When the last position came in: every app opening within GEO_FRESH_MS uses it instead of reading the location again. */
+let geoAt = 0;
+const GEO_FRESH_MS = 600_000;
+function requestGeo(force = false): void {
   if (!('geolocation' in navigator)) return;
-  navigator.geolocation.getCurrentPosition(p => { state.home = { lat: p.coords.latitude, lon: p.coords.longitude }; saveLastPos(state.home); geo?.setHome(state.home); geo?.recenter(state.home.lat, state.home.lon); if (state.app === 'ais') refreshAis(); else if (state.app === 'aprs') refreshAprs(); else if (state.app === 'adsb') refreshAdsb(); else if (state.app === 'acars' || state.app === 'vdl2' || state.app === 'hfdl') refreshAcars(true); else if (state.app === 'lora') { loraSendPlan(); tune(state.rate >= 10_000_000 ? LoraLocal.wideStart(state.rate) : LoraLocal.narrowStart()); render('lora'); } else if (state.app === 'cell') cellRegionFromFix(); worker?.postMessage({ type: 'geo', lat: p.coords.latitude, lon: p.coords.longitude }); log(`GPS reference ${p.coords.latitude.toFixed(3)},${p.coords.longitude.toFixed(3)} for single-frame CPR`); }, () => log('no GPS fix — ADS-B positions need even+odd frame pairs'), { maximumAge: 600_000, timeout: 8000 });   // FORK: + hfdl
+  if (!force && state.home && Date.now() - geoAt < GEO_FRESH_MS) return;
+  navigator.geolocation.getCurrentPosition(p => { geoAt = Date.now(); state.home = { lat: p.coords.latitude, lon: p.coords.longitude }; saveLastPos(state.home); geo?.setHome(state.home); geo?.recenter(state.home.lat, state.home.lon); if (state.app === 'ais') refreshAis(); else if (state.app === 'aprs') refreshAprs(); else if (state.app === 'adsb') refreshAdsb(); else if (state.app === 'acars' || state.app === 'vdl2' || state.app === 'hfdl') refreshAcars(true); else if (state.app === 'lora') { loraSendPlan(); tune(state.rate >= 10_000_000 ? LoraLocal.wideStart(state.rate) : LoraLocal.narrowStart()); render('lora'); } else if (state.app === 'cell') cellRegionFromFix(); worker?.postMessage({ type: 'geo', lat: p.coords.latitude, lon: p.coords.longitude }); log(`GPS reference ${p.coords.latitude.toFixed(3)},${p.coords.longitude.toFixed(3)} for single-frame CPR`); }, () => log('no GPS fix — ADS-B positions need even+odd frame pairs'), { maximumAge: 600_000, timeout: 8000 });   // FORK: + hfdl
 }
 
 
@@ -2032,6 +2038,7 @@ const EMPTY: Record<string, [string, string, string[]]> = {
   meteor: ['meteor', 'No Meteor pass yet', ['Meteor-M N2-3 and N2-4 send HRPT on 1700 MHz during each pass (about 15 minutes, a few times a day): a small dish (60–90 cm) or a helix that follows the satellite, an LNA, then a HackRF', 'Carrier lock comes first, then frames; the picture grows a line at a time (six lines a second)', 'An RTL-SDR cannot reach 3 MS/s reliably: a HackRF is needed'],],   // FORK: Meteor HRPT
   goes: ['goes', 'Nothing from GOES yet', ['GOES-East (GOES-19, 75.2° W) and GOES-West (GOES-18, 137.2° W) send HRIT on 1694.1 MHz: a dish (about 1 m, or a 60 cm grid with a good LNA) pointed at the satellite, a filtered LNA, then the radio', 'Lock comes first (the BPSK carrier, then frame sync); images, administrative text and EMWIN weather bulletins follow as files arrive', 'An RTL-SDR at 2.4 MS/s is enough; a HackRF works too'],],   // FORK: GOES HRIT
   nr: ['nr', 'No 5G cell yet', ['Every 5G cell sends its SS/PBCH block (sync signals and the MIB) every 20 ms, on the sync raster (GSCN)', 'SCAN steps through the band\'s raster; a block found shows its PCI, beams and MIB at once', 'A HackRF is needed: the block is 3.6 MHz (15 kHz spacing) or 7.2 MHz (30 kHz) wide'],],   // FORK: 5G NR
+  halow: ['halow', 'No HaLow access point yet', ['Wi-Fi HaLow (802.11ah) access points beacon every tenth of a second or so in 1 or 2 MHz channels: 902–928 MHz in the US (Australia and New Zealand use part of it), 863–868 MHz in Europe', 'SCAN steps through the band two megahertz at a time and stays wherever it hears something; a beacon shows the access point at once', 'A 900 MHz (or 868 MHz) antenna helps a lot; HaLow reaches far, but its access points are still uncommon']],   // FORK: Wi-Fi HaLow
   gsm: ['gsm', 'No GSM cell yet', ['A GSM carrier sends its frequency correction burst ten times every 235 ms; once one is found the cell\'s BSIC shows at once and its network and cell ID within a second or two', 'SCAN steps through the band and stays on a carrier while it locks; or type an ARFCN and TUNE', 'GSM 850 / 900 on an RTL-SDR or a HackRF; 1800 / 1900 need a HackRF. Many countries have switched 2G off'],],   // FORK: GSM BCCH
   dect: ['dect', 'No DECT base station yet', ['Cordless phone bases (and many baby monitors and office DECT systems) send their identity every few frames, calls or not', 'SCAN steps through the carriers; a base on the air shows within a second or two', 'A HackRF is needed (1.9 GHz)'],],   // FORK: DECT
   fox: ['fox', 'Turn slowly', ['Set the fox\'s frequency, then turn a full circle slowly (about 30 s): each 10° keeps the strongest level heard while pointing there, and the bearing is where it peaks', 'A directional antenna (a Yagi, a tape-measure beam) gives a sharp peak; with the whip, hold the radio against your chest: your body shadows it, so it reads strongest facing the fox', 'Close in, the signal swamps everything: turn the gain down (LOW), or use an attenuator'],],   // FORK: Fox Hunt
@@ -2314,6 +2321,7 @@ function render(app: AppId | null): void {
     case 'btbr': renderBr(view); break;   // FORK: Bluetooth Classic
     case 'dect': renderDect(view); break;   // FORK: DECT
     case 'gsm': renderGsm(view); break;   // FORK: GSM BCCH
+    case 'halow': renderHalow(view); break;   // FORK: Wi-Fi HaLow
     case 'nr': renderNr(view); break;   // FORK: 5G NR
     case 'goes': renderGoes(view); break;   // FORK: GOES HRIT
     case 'meteor': renderMeteor(view); break;   // FORK: Meteor HRPT
@@ -3488,10 +3496,11 @@ function renderLog(view: HTMLElement, tabs: string): void {
 
 // ---- PTT (FM voice from the microphone) ----------------------------------------------------------------------------
 let micNode: AudioWorkletNode | null = null; let micRing: Float32Array | null = null; let micR = 0; let micW = 0;
+let micStream: MediaStream | null = null;
 async function ensureMic(): Promise<boolean> {
   if (micNode) return true;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+    const stream = micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
     await ensureAudio();
     const ctx = audioCtx!;
     await ctx.audioWorklet.addModule('./mic-worklet.js');
@@ -3502,6 +3511,11 @@ async function ensureMic(): Promise<boolean> {
     src.connect(micNode);
     return true;
   } catch (e) { log(`mic: ${(e as Error).message}`); return false; }
+}
+/** The microphone is open only while talking: held open, Windows and the browser show it in use all the time. */
+function releaseMic(): void {
+  micStream?.getTracks().forEach(t => t.stop()); micStream = null;
+  micNode?.disconnect(); micNode = null; micRing = null; micR = micW = 0;
 }
 const micReader = { read: () => { if (!micRing || micR === micW) return 0; const v = micRing[micR]; micR = (micR + 1) % micRing.length; return v; } };
 let pttButton: HTMLElement | null = null;
@@ -3516,7 +3530,7 @@ function pttStart(freqHz?: number, toneHz?: number, button?: HTMLElement): void 
     if (tx.fmVoice(f, h.ptt.dev, tone, micReader)) { h.ptt.on = true; pttButton = button ?? q('#ptt'); if (pttButton) { pttButton.classList.add('on'); pttButton.textContent = `TX ${(f / 1e6).toFixed(4)}${tone ? ` · ${tone.toFixed(1)} Hz` : ''}`; } }
   });
 }
-function pttStop(): void { const h = state.ham; if (!h.ptt.on) return; tx.stop(); h.ptt.on = false; const b = pttButton; if (b) { b.classList.remove('on'); b.textContent = b.id === 'sat-ptt' ? 'PUSH TO TALK · UPLINK' : 'PUSH TO TALK'; } }
+function pttStop(): void { const h = state.ham; releaseMic(); if (!h.ptt.on) return; tx.stop(); h.ptt.on = false; const b = pttButton; if (b) { b.classList.remove('on'); b.textContent = b.id === 'sat-ptt' ? 'PUSH TO TALK · UPLINK' : 'PUSH TO TALK'; } }
 /** The digital decoders as tiles, with what each one is for. */
 /** FORK: FT4's and WSPR's dial frequencies (USB), and the FT8/FT4/WSPR dial buttons */
 const FT4_DIALS: [string, number][] = [['80m', 3_575_000], ['40m', 7_047_500], ['30m', 10_140_000], ['20m', 14_080_000], ['17m', 18_104_000], ['15m', 21_140_000], ['12m', 24_919_000], ['10m', 28_180_000], ['6m', 50_318_000]];
@@ -5400,6 +5414,63 @@ function refreshGsm(): void {
 }
 // FORK: end GSM BCCH
 
+// FORK: ------------------------------------------------------------------------------------------------ Wi-Fi HaLow (dsp/halow)
+type HalowApSt = { bssid: string; ssid?: string; shortSsid?: string; security?: string; beaconTu?: number; widthMhz?: number; primaryMhz?: number; opClass?: number; primaryCh?: number; centerCh?: number; freqMhz?: number; bw: number; offsetMhz: number; mcs: number; snrDb: number; beacons: number; frames: number; stations: number; first: number; last: number };
+/** Each region's S1G band and channel starting frequency (IEEE 802.11-2024 Annex E, Table E-5), MHz. */
+const HALOW_REGIONS: Record<string, { lo: number; hi: number; start: number; name: string }> = {
+  US: { lo: 902, hi: 928, start: 902, name: 'US 902–928' }, EU: { lo: 863, hi: 869, start: 863, name: 'EU 863–868' },
+  JP: { lo: 920.5, hi: 928, start: 916.5, name: 'JP 920–928' }, KR: { lo: 917.5, hi: 931, start: 917.5, name: 'KR 917–931' },
+};
+/** The 2 MHz windows that cover a region: one radio setting each hears a 2 MHz channel and both its 1 MHz halves. */
+const halowWindows = (r: string) => { const g = HALOW_REGIONS[r], out: number[] = []; for (let f = g.lo + 1; f <= g.hi - 1 + 1e-9; f += 2) out.push(f); return out; };
+const halowUi = { region: 'US', win: 0, scan: true, aps: [] as HalowApSt[], stats: {} as Record<string, number>, seen: 0, timer: 0, holdUntil: 0 };
+function halowTune(): void {
+  const u = halowUi, wins = halowWindows(u.region);
+  if (u.win >= wins.length) u.win = 0;
+  configure('NONE', wins[u.win] * 1e6, 2e6, 32, 40, false, 'halow');
+  u.holdUntil = Date.now() + 2500;
+  clearTimeout(u.timer);
+  if (u.scan) u.timer = window.setTimeout(function step() {
+    if (state.app !== 'halow' || !u.scan) return;
+    if (Date.now() < u.holdUntil) { u.timer = window.setTimeout(step, 500); return; }
+    u.win = (u.win + 1) % wins.length; halowTune(); refreshHalow();
+  }, 500);
+}
+/** "903 MHz · ch 1 / 3": a window's 1 MHz channel numbers. */
+const halowWinLabel = (r: string, f: number) => { const st = HALOW_REGIONS[r].start; return `${f.toFixed(1).replace(/\.0$/, '')} <small>· ch ${Math.round((f - 0.5 - st) / 0.5)}, ${Math.round((f + 0.5 - st) / 0.5)}</small>`; };
+function renderHalow(view: HTMLElement): void {
+  const u = halowUi, wins = halowWindows(u.region);
+  view.innerHTML = `
+    <section class="${visCls('halow')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="panel controls">
+      <div class="row">${segHtml(Object.entries(HALOW_REGIONS).map(([k, g]) => `<button data-hlr="${k}" class="${k === u.region ? 'on' : ''}" title="${g.name} MHz">${k}</button>`))}</div>
+      <div class="row wrap">${wins.map((f, i) => `<button class="chip${i === u.win ? ' on' : ''}" data-hlw="${i}">${halowWinLabel(u.region, f)}</button>`).join('')}<button id="hl-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button></div>
+      <div id="hl-stats" class="caption"></div>
+      <div id="hl-cards" class="panel list"></div>
+      <div id="hl-log">${logHtml('halow', 'listening…')}</div>
+      <div class="note about">Wi-Fi HaLow (IEEE 802.11ah) is Wi-Fi below 1 GHz for long range and low power: sensors, cameras, gateways. This listens to one 2 MHz window at a time (2 MS/s, so an RTL-SDR or a HackRF) and decodes 2 MHz and 1 MHz frames (one stream, BCC, MCS 0–9 and 1 MHz MCS 10): S1G beacons give each access point's address, network name (or its short SSID until a full beacon or a probe response names it), security, channel and width. Written from IEEE Std 802.11-2024 Clause 23 (the S1G PHY) and 9.3.4.3 (the S1G Beacon). Identity and metadata only: no payload is shown, protected frames are not looked into, and nothing is sent. LDPC, multi-stream and 4 / 8 / 16 MHz frames are noted, not decoded.</div>
+    </section>`;
+  scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
+  qa<HTMLButtonElement>('[data-hlr]', view).forEach(b => b.onclick = () => { u.region = b.dataset.hlr!; u.win = 0; halowTune(); render('halow'); });
+  qa<HTMLButtonElement>('[data-hlw]', view).forEach(b => b.onclick = () => { u.win = Number(b.dataset.hlw); u.scan = false; halowTune(); render('halow'); });
+  $('hl-scan').onclick = () => { u.scan = !u.scan; halowTune(); render('halow'); };
+  refreshList('halow'); refreshHalow();
+}
+function refreshHalow(): void {
+  if (state.app !== 'halow') return;
+  const u = halowUi, now = Date.now(), wins = halowWindows(u.region), st = u.stats;
+  qa<HTMLElement>('[data-hlw]').forEach(b => b.classList.toggle('on', Number(b.dataset.hlw) === u.win));
+  const s = q('#hl-stats'); if (s) s.textContent = `${u.scan ? 'SCANNING · ' : ''}${(wins[u.win] ?? 0).toFixed(1)} MHz · ${u.aps.length} ACCESS POINT${u.aps.length === 1 ? '' : 'S'} · ${st.ok ?? 0} FRAMES${st.bad ? ` · ${st.bad} BAD` : ''}${st.other ? ` · ${st.other} NOT DECODED` : ''}`;
+  const c = q('#hl-cards'); if (!c) return;
+  const list = [...u.aps].sort((a, b) => b.last - a.last);
+  c.innerHTML = list.length ? list.map(a => {
+    const name = a.ssid ? esc(a.ssid) : a.shortSsid ? `short SSID ${a.shortSsid}` : 'name not heard yet';
+    const ch = a.primaryCh !== undefined ? `ch ${a.primaryCh}${a.widthMhz ? ` · ${a.widthMhz} MHz BSS` : ''}${a.freqMhz ? ` · ${a.freqMhz.toFixed(1)} MHz` : ''}` : `${a.bw} MHz frames`;
+    return `<div class="li${now - a.last < 60_000 ? '' : ' dim'}"><b>${name}</b> <small>${a.bssid} · ${esc(a.security ?? '?')} · ${ch} · MCS ${a.mcs}${a.beaconTu ? ` · beacon ${a.beaconTu} TU` : ''} · ${a.beacons} beacons${a.stations ? ` · ${a.stations} station${a.stations === 1 ? '' : 's'}` : ''} · ${a.snrDb.toFixed(0)} dB · ${Math.round((now - a.last) / 1000)} s ago</small></div>`;
+  }).join('') : '<div class="li"><small>no access point yet</small></div>';
+}
+// FORK: end Wi-Fi HaLow
+
 // FORK: ------------------------------------------------------------------------------------------------ 5G NR SSB / MIB (dsp/nr)
 type NrSib1St = { sib1: { qRxLevMinDbm?: number; plmn: { plmns: { mcc: string; mnc: string; operator: string }[]; tac?: number; ranac?: number; cellId: number; gnbHint: string }[]; present: string[] }; slot: number; frame: number; al: number; tbs: number; qm: number; snrDb: number; dci: { mcs: number; nrb: number; rbStart: number }; hex: string };
 type NrCellSt = { sib1?: NrSib1St; gscn: number; pci: number; beams: number[]; snrDb: number; cfoHz: number; lmax: number; first: number; last: number; count: number; mib: { sfn: number; scsCommon: number; kSsb: number; dmrsTypeAPos: number; coreset0: number; ss0: number; cellBarred: boolean; intraFreqReselection: boolean } };
@@ -5730,13 +5801,15 @@ function renderBle(view: HTMLElement): void {
   // where you are, so a tracker still heard after you have moved is flagged too; only when location is already allowed
   if (bleUi.watch < 0 && 'geolocation' in navigator && navigator.permissions) {
     void navigator.permissions.query({ name: 'geolocation' as PermissionName }).then(p => {
-      if (p.state === 'granted' && bleUi.watch < 0) bleUi.watch = navigator.geolocation.watchPosition(x => { bleUi.pos = { lat: x.coords.latitude, lon: x.coords.longitude }; }, () => undefined, { maximumAge: 30_000 });
+      // a reading every 2 minutes (a cached one when it is that fresh), not a watch that keeps the location on
+      const read = () => navigator.geolocation.getCurrentPosition(x => { bleUi.pos = { lat: x.coords.latitude, lon: x.coords.longitude }; }, () => undefined, { maximumAge: 120_000 });
+      if (p.state === 'granted' && bleUi.watch < 0) { read(); bleUi.watch = window.setInterval(read, 120_000); }
     }).catch(() => undefined);
   }
   clearInterval(bleUi.timer);
   // ages and live dots run on between packets
   bleUi.timer = window.setInterval(() => {
-    if (state.app !== 'btle') { clearInterval(bleUi.timer); if (bleUi.watch >= 0) { navigator.geolocation.clearWatch(bleUi.watch); bleUi.watch = -1; } return; }
+    if (state.app !== 'btle') { clearInterval(bleUi.timer); if (bleUi.watch >= 0) { clearInterval(bleUi.watch); bleUi.watch = -1; } return; }
     refreshBle();
   }, 1000);
   refreshList('btle'); refreshBtle(); refreshBle(true);
@@ -5797,6 +5870,8 @@ function wlanOpen(): void {
   configure('NONE', WLAN_STOPS[wlanUi.stop].hz, WLAN_RATE, 32, 32, false, 'wlan');
   wlanSetSweep(wlanUi.sweep);
 }
+/** 802.15.4 is read only while the ZIGBEE tab is open: it costs about a third of a core on its own. */
+const wlanParts = () => worker?.postMessage({ type: 'wlan', cmd: 'parts', wifi: true, zb: wlanUi.view === 'zb' });
 function wlanGo(i: number): void { wlanUi.stop = (i + WLAN_STOPS.length) % WLAN_STOPS.length; tune(WLAN_STOPS[wlanUi.stop].hz); refreshWlanChips(); }
 function wlanSetSweep(on: boolean): void {
   wlanUi.sweep = on;
@@ -5822,11 +5897,12 @@ function renderWlan(view: HTMLElement): void {
       <div id="wl-stage" class="mt-stage"><div id="wl-cards" class="mt-cards"></div><div id="wl-detail" class="mt-detail" hidden></div></div>
       <div id="wl-log" class="wl-log" hidden></div>
       <div id="wl-stats" class="health"></div>
-      <div class="note about">Wi-Fi at 2.4 GHz and 802.15.4 (Zigbee, Thread, Matter) from one HackRF at 20 Msps, receive only. A channel is 20 MHz wide, so only the frames centered on the tuned channel decode: SWEEP steps through channels 1 to 13 and a stop at 2480 MHz for 802.15.4 channels 25 and 26; tap a channel to stay on it. Read here: 802.11b (1 and 2 Mbps) and 802.11g (6 to 54 Mbps) frames, which carry every beacon and probe; 802.11n frames are counted. Every 802.15.4 channel inside the 20 MHz is read at once. Networks show their name, maker, channel, security, standard, rates, country, vendor elements, and the WPS manufacturer, model and serial when the router sends them. Clients show the networks they probe for; a randomized MAC is marked, and one phone can show up under several. Encrypted payloads are counted and named, never read.</div>
+      <div class="note about">Wi-Fi at 2.4 GHz and 802.15.4 (Zigbee, Thread, Matter) from one HackRF at 20 Msps, receive only. A channel is 20 MHz wide, so only the frames centered on the tuned channel decode: SWEEP steps through channels 1 to 13 and a stop at 2480 MHz for 802.15.4 channels 25 and 26; tap a channel to stay on it. Read here: 802.11b (1 and 2 Mbps) and 802.11g (6 to 54 Mbps) frames, which carry every beacon and probe; 802.11n frames are counted. Every 802.15.4 channel inside the 20 MHz is read at once, while the ZIGBEE tab is open. Networks show their name, maker, channel, security, standard, rates, country, vendor elements, and the WPS manufacturer, model and serial when the router sends them. Clients show the networks they probe for; a randomized MAC is marked, and one phone can show up under several. Encrypted payloads are counted and named, never read.</div>
     </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
   qa<HTMLButtonElement>('[data-wlch]', view).forEach(b => b.onclick = () => { if (b.dataset.wlch === 'sweep') { wlanSetSweep(!wlanUi.sweep); return; } wlanSetSweep(false); wlanGo(Number(b.dataset.wlch)); });
-  qa<HTMLButtonElement>('[data-wlview]', view).forEach(b => b.onclick = () => { wlanUi.view = b.dataset.wlview as WlanView; wlanUi.sel = ''; refreshWlan(true); });
+  qa<HTMLButtonElement>('[data-wlview]', view).forEach(b => b.onclick = () => { wlanUi.view = b.dataset.wlview as WlanView; wlanUi.sel = ''; wlanParts(); refreshWlan(true); });
+  wlanParts();
   const pick = (e: Event) => {
     const c = (e.target as HTMLElement).closest<HTMLElement>('[data-wl]');
     if (!c) return;
@@ -6544,7 +6620,7 @@ const WF_SVG = WF_ICON;
  *  for these apps in wireCommon, so no screen draws one of its own. */
 /** FORK: the fork's apps that have a waterfall: styles.css gives `.view.wfapp` upstream's pinned-waterfall layout, so a
  *  growing list scrolls in its own column instead of squeezing the waterfall. A new fork app with a waterfall goes here. */
-const FORK_WF_APPS = new Set<AppId>(['nrf', 'atvx', 'dab', 'drm', 'amhd', 'atsc3', 'btbr', 'dect', 'gsm', 'meteor', 'goes', 'nr', 'adsl', 'dsc', 'beacons', 'navtex', 'jam', 'gps', 'survey', 'fox']);
+const FORK_WF_APPS = new Set<AppId>(['halow', 'nrf', 'atvx', 'dab', 'drm', 'amhd', 'atsc3', 'btbr', 'dect', 'gsm', 'meteor', 'goes', 'nr', 'adsl', 'dsc', 'beacons', 'navtex', 'jam', 'gps', 'survey', 'fox']);
 const WF_HIDE = new Set<AppId>(['adsb', 'uat', 'btle', 'wlan', 'acars', 'vdl2', 'hfdl', 'ert', 'lora', 'sondes', 'trains', 'fleet', 'hd', 'cell', 'atsc']);   // FORK: + hfdl
 function wfShown(app: AppId): boolean {
   let v: string | null = null;
@@ -10038,10 +10114,10 @@ function renderLora(view: HTMLElement): void {
   });
   $('lr-nets').onclick = e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-lrnet]'); if (b) { const k = b.dataset.lrnet as LoraNet; loraSetNet(k !== 'all' && loraUi.net === k ? 'all' : k); } };
   $('lr-set').onclick = () => loraSettings();
-  $('lr-tiles').onclick = e => { if ((e.target as HTMLElement).closest('[data-lrgeo]')) { loraTxStatus(''); requestGeo(); } };
+  $('lr-tiles').onclick = e => { if ((e.target as HTMLElement).closest('[data-lrgeo]')) { loraTxStatus(''); requestGeo(true); } };
   $('lr-filt').onclick = e => {
     const t = e.target as HTMLElement;
-    if (t.closest('[data-lrgeo]')) requestGeo();
+    if (t.closest('[data-lrgeo]')) requestGeo(true);
     const go = t.closest<HTMLElement>('[data-lrtune]'); if (go) loraTuneTo(Number(go.dataset.lrtune));
   };
   $('lr-send').onclick = () => { loraUi.view = 'messages'; loraStore('mm.lora.view', 'messages'); refreshLora(true); requestAnimationFrame(() => q<HTMLInputElement>('#lr-txtext')?.focus()); };
@@ -12973,6 +13049,7 @@ function ensureWorker(): Worker {
       case 'meteor': case 'meteorLines': onMeteor(m); break;   // FORK: Meteor HRPT
       case 'nr': nrUi.cells = m.cells as NrCellSt[]; refreshNr(); nrStep(m as unknown as { gscn: number; found: number }); break;   // FORK: 5G NR (SCAN moves on after each capture)
       case 'nrSib1': nrUi.cells = m.cells as NrCellSt[]; nrSib1Done(m as unknown as { pci: number; ok: boolean; tries: number; done: boolean }); break;   // FORK: 5G NR SIB1
+      case 'halow': { const u = halowUi; u.aps = m.aps as HalowApSt[]; u.stats = m.stats as Record<string, number>; if ((u.stats.ppdu ?? 0) > u.seen) { u.seen = u.stats.ppdu; u.holdUntil = Math.max(u.holdUntil, Date.now() + 5000); } refreshHalow(); break; }   // FORK: Wi-Fi HaLow (SCAN stays while it hears frames)
       case 'gsm': { const u = gsmUi; u.cells = m.cells as GsmCellSt[]; u.locked = !!m.locked && m.arfcn === u.arfcn; const here = u.cells.find(x => x.arfcn === u.arfcn && Date.now() - x.last < 3000); if ((u.locked || here) && here?.cellId === undefined) u.holdUntil = Math.min(u.tunedAt + 8000, Math.max(u.holdUntil, Date.now() + 3000)); refreshGsm(); break; }   // FORK: GSM BCCH (SCAN stays on a carrier while it locks)
       case 'dect': dectUi.st = m.stations as DectSt[]; if (dectUi.st.some(x => x.channels.includes(dectUi.ch) && Date.now() - x.last < 2000)) dectUi.holdUntil = Date.now() + 3000; refreshDect(); break;   // FORK: DECT (SCAN stays while a base is heard here)
       case 'atvField': onAtvField(m as unknown as { ch: string; width: number; lines: number; pixels: Uint8ClampedArray }); break;

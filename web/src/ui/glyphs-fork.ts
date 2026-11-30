@@ -15,6 +15,8 @@ function wave(x0: number, x1: number, y: number, amp: number, n: number, k: numb
 
 type G = { d: string; circles?: [number, number, number][]; dot?: [number, number, number] };
 export const FORK_GLYPHS: Record<string, G> = {
+  // Wi-Fi HaLow: the Wi-Fi fan, wider and lower, over a long slow wave (sub-GHz)
+  halow: { d: arc(50, 62, 18, 225, 315, 15) + arc(50, 62, 34, 225, 315, 9) + arc(50, 62, 50, 225, 315, 6) + wave(8, 92, 88, 6, 10, 0.75), dot: [50, 62, 6] },
   // a quadcopter from above: the frame's cross and four rotors
   droneid: { d: 'M30 30 L70 70 M70 30 L30 70', circles: [[22, 22, 14], [78, 22, 14], [22, 78, 14], [78, 78, 14]] },
   // FPV goggles with the video link's antenna
