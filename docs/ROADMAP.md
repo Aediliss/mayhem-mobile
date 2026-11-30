@@ -214,6 +214,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | Home area (Wichita, KS): POPULAR NEAR WICHITA first on Home, RARELY HEARD folded at the bottom, bar starter Ships → Satellites (`src/home-area.ts`, `ui/launcher.ts`) | own | n/a |
 | [x] | US defaults and scan on open: DECT, GSM, HaLow, analog TV start on the US plan; Devices HOP, Bluetooth HOP, Jamming SCAN ALL, analog TV / DAB / ATSC 3.0 / FPV SCAN, Drones AUTO, HD AUTO, Prowl HUNT + sweep, ORBCOMM hunt start on | own | n/a |
 | [x] | Satellites · UP NOW & NEXT: every live satellite above the horizon now, then the next to rise (above 15°, 3 h), from your fix or the home area; picks the highest one up until you pick by hand (`src/sat-sky.ts`) | own (uses upstream's SGP4 in `sat.ts`) | n/a |
+| [x] | Antenna strip: under the top bar, the antenna for what is tuned (¼-wave length as cut, polarization), the open app's special needs (dish, patch, Yagi, V-dipole, circular), the radio's limits and bias tee; tap for how and why (`src/antenna.ts`) | own | n/a |
 
 ## Notes on upstream code already in the tree
 
@@ -1585,3 +1586,8 @@ for "or later" first.
   RARELY HEARD folded; DECT opens on US DECT 6.0, GSM on 850, and DECT / analog TV / Devices / Jamming / GSM open
   scanning; Satellites lists passes for Wichita. Hardware: open Devices, Bluetooth and Drones on a HackRF and watch
   the band change on its own; open Satellites outdoors and check a pass it lists against Heavens-Above.
+- **Antenna strip** (`web/test/antenna.test.ts`): quarter waves as cut (146 MHz → 49 cm, 1090 → 6.5 cm); FM and TV
+  horizontal, land mobile vertical; GOES a dish, Inmarsat a patch, 137 MHz a V-dipole, satellites on 2 m a Yagi;
+  every frequency from 100 kHz to 6 GHz gets a tip; an RTL-SDR past its range is told it needs a HackRF. Also fixes
+  Prowl's hunt-on-open: leaving the app now pauses the hunt instead of recording STOP. Checked in Chromium on desktop
+  and phone widths. Hardware: none needed.

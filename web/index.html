@@ -36,6 +36,8 @@
   <div id="radiomiss" class="radiomiss"><i></i><span>No radio · plug in a HackRF or RTL-SDR</span><button id="rm-audioin" class="tog" title="Decode audio from a microphone, line-in or audio file in the open app">AUDIO IN</button><!-- FORK: audioradio.ts --><button id="rm-openrec" class="tog" title="Play an IQ recording (.cs8 .c8 .cu8 .cs16 .C16 .cf32 .wav, SigMF) through the current app">OPEN REC</button><!-- FORK: fileradio.ts --><button id="rm-connect" class="tog">CONNECT</button></div>
   <!-- FORK: playback strip while a recording plays (fileradio.ts); takes the place of the no-radio strip -->
   <div id="playbar" class="radiomiss" hidden><i></i><span id="pb-text">recording</span><button id="pb-speed" class="tog" title="Playback speed">1×</button><button id="pb-pause" class="tog">PAUSE</button><button id="pb-stop" class="tog">STOP</button></div>
+  <!-- FORK: the antenna for what is tuned (antenna.ts); tap for how and why -->
+  <details id="antline" class="antline"><summary><span>ANTENNA</span><b></b></summary><p></p></details>
   <!-- Wide screens: the brand and the radio's state, the actions that work from anywhere, then the apps along the top. -->
   <header class="bar">
     <div class="stripe"></div>

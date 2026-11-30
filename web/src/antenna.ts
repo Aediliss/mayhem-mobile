@@ -1,0 +1,104 @@
+/**
+ * FORK: a small antenna for what you are tuned to. The open app goes first where it needs something the frequency alone
+ * does not say (a dish for GOES, a patch for Inmarsat and GPS, circular polarization for satellites and FPV); otherwise
+ * the band decides. Lengths are a quarter wave with a 0.95 velocity factor (what to cut a wire or telescope whip to),
+ * and every tip names the polarization, because a whip turned the wrong way loses more than a short one. Then what the
+ * connected radio adds: out of range, bias tee for an active antenna, the strong-FM filter. No DOM.
+ */
+
+export interface AntennaTip {
+  /** One line: what to use. */
+  short: string;
+  /** How and why, plus the extras (LNA, filter, bias tee, where to put it). */
+  detail: string;
+}
+
+/** A quarter wave at `mhz`, as cut (0.95 velocity factor), in plain units. */
+export function quarterWave(mhz: number): string {
+  const cm = 7494.8 / mhz * 0.95;
+  return cm >= 100 ? `${(cm / 100).toFixed(2)} m` : cm >= 10 ? `${Math.round(cm)} cm` : `${cm.toFixed(1)} cm`;
+}
+/** A half-wave dipole's arm (each side), as cut. */
+const dipoleArm = (mhz: number) => quarterWave(mhz);
+
+type Radio = 'hackrf' | 'rtlsdr' | string | null | undefined;
+
+const tip = (short: string, detail: string): AntennaTip => ({ short, detail });
+
+/** What the app needs, where the frequency alone would get it wrong. */
+function forApp(app: string, mhz: number): AntennaTip | null {
+  switch (app) {
+    case 'goes': return tip('a dish: 1 m grid or larger, with a 1.7 GHz LNA',
+      'GOES-East (GOES-19) and GOES-West sit still in the southern sky. A 1 m grid dish (or larger) aimed at the satellite, a 1694 MHz feed and an LNA with a SAW filter at the dish, powered by the bias tee. A whip hears nothing here.');
+    case 'meteor': return tip('a tracking dish or a helix, with a 1.7 GHz LNA',
+      'HRPT at 1.7 GHz needs gain that moves with the satellite: a small dish or helix steered by hand or a rotator during the pass, with an LNA at the feed. A fixed antenna will not hold the signal.');
+    case 'satcom': return tip('an L-band patch with an LNA, pointed at the satellite',
+      'Inmarsat 1525–1560 MHz: a right-hand circular patch (sold for Inmarsat / "L-band patch") with a built-in LNA, powered by the bias tee, pointed at the Americas satellite (roughly south from Kansas). A clear view of the southern sky matters more than height.');
+    case 'iridium': return tip('a sky-facing patch or quadrifilar for 1.6 GHz',
+      'Iridium at 1616–1626 MHz moves across the whole sky: a patch facing straight up, or a quadrifilar helix, with an LNA. Outdoors or at a skylight; roofs and walls kill it.');
+    case 'gps': return tip('an active GPS puck (bias tee on)',
+      'Any active GPS antenna (the magnetic puck kind) at 1575.42 MHz, with the radio\'s bias tee on to power its LNA. Put it where it sees the sky.');
+    case 'fpv': return tip('a 5.8 GHz cloverleaf or patch (circular)',
+      'Analog FPV is circular polarized (usually RHCP): a cloverleaf / pagoda for all around, or a patch aimed at the flying area. Match the drone\'s hand (RHCP or LHCP); a linear whip loses 3 dB or more.');
+    case 'sat':
+      if (mhz >= 137 && mhz <= 138) return tip(`a V-dipole: two ${dipoleArm(137.5)} arms at 120°, flat`,
+        `Weather satellites at 137 MHz: a V-dipole laid horizontal, arms ${dipoleArm(137.5)} each at 120°, the V's opening pointing north or south. A QFH (quadrifilar helix) does better; a vertical whip only hears high passes.`);
+      if (mhz >= 144 && mhz <= 148) return tip('a handheld 2 m / 70 cm Yagi (Arrow-type), or a turnstile',
+        'Amateur satellites: a dual-band handheld Yagi pointed at the satellite and turned as it goes (that handles the polarization). For a fixed antenna, an eggbeater or turnstile for circular polarization. The pass list shows where it rises.');
+      if (mhz >= 430 && mhz <= 440) return tip('a handheld 2 m / 70 cm Yagi (Arrow-type), or an eggbeater',
+        'The 70 cm downlinks lose more over distance than 2 m: a handheld Yagi pointed at the satellite makes the difference. An LNA at the antenna helps more here than on 2 m.');
+      return null;
+    case 'adsb': case 'uat': return tip(`a ${quarterWave(app === 'adsb' ? 1090 : 978)} ground-plane, vertical, up high`,
+      `Aircraft at ${app === 'adsb' ? '1090' : '978'} MHz: a quarter-wave vertical (${quarterWave(app === 'adsb' ? 1090 : 978)}) with 4 radials, or a 1090 collinear, as high and clear as you can, with short coax. A ${app === 'adsb' ? '1090' : '978'} MHz filtered LNA (FlightAware-style) at the antenna roughly doubles the range. Height beats everything here.`);
+    case 'atsc': case 'atsc3': case 'atvx': return tip('a TV antenna (VHF + UHF), horizontal, aimed at the towers',
+      'Broadcast TV is horizontal: an outdoor or attic antenna that covers VHF-high and UHF (most US stations are on UHF channels 14–36 since the repack, a few on VHF 7–13), aimed at the towers. rabbitears.info shows where they are. Indoors, a window facing them. A preamp at the antenna helps on long runs of coax.');
+    case 'devices': case 'ert': case 'lora': case 'halow': return null;   // the band decides (315 / 433 / 915)
+  }
+  return null;
+}
+
+/** What the band wants. */
+function forBand(mhz: number): AntennaTip {
+  const q = quarterWave(mhz);
+  if (mhz < 0.5) return tip('a large active loop or long wire (LF)', 'Below 500 kHz: an active loop (MLA-30 type) or a long wire of 20 m or more with a 9:1 unun. Keep it away from house wiring: LF is mostly noise indoors.');
+  if (mhz < 1.8) return tip('an active loop, or a long wire (AM band)', 'AM broadcast and medium wave: an active loop rejects household noise and can be turned to null an interferer; a long wire of 10 m or more with a 9:1 unun hears more but picks up more noise.');
+  if (mhz < 30) return tip('a long wire (10 m+, 9:1 unun) or an active loop (HF)', `HF: a wire as long and high as you can (10 m or more) through a 9:1 unun, horizontal or sloping; or an active loop indoors. A quarter wave would be ${q}: rarely practical. Outdoors and away from chargers and LED lights.`);
+  if (mhz < 50) return tip(`the telescopic whip fully out (¼ wave is ${q})`, 'Low VHF (CB at 27 MHz is HF): the longest whip you have, vertical. A full quarter wave is long; a loaded mobile whip or a wire works.');
+  if (mhz < 88) return tip(`a ${q} vertical whip`, `Low VHF: quarter-wave vertical, extended telescopic whip (${q}). TV channels 2–6 (54–88 MHz) are horizontal: a TV antenna with long VHF elements.`);
+  if (mhz < 108) return tip(`a dipole, two ${dipoleArm(mhz)} arms, horizontal (or the whip)`, `FM broadcast is mostly horizontal: a dipole of two ${dipoleArm(mhz)} arms, flat, broadside to the station, or a telescopic whip around ${q}. FM stations are strong; a short whip is fine nearby.`);
+  if (mhz < 137) return tip(`a ${q} vertical whip (airband)`, `Airband (AM, vertical): a quarter-wave whip of ${q} on a ground plane, or an airband discone outdoors. Strong FM stations nearby overload the radio here: an FM band-stop filter (88–108 MHz) helps a lot.`);
+  if (mhz < 144) return tip(`a ${q} vertical whip`, 'VHF: quarter-wave vertical. Strong FM nearby? Add an FM band-stop filter.');
+  if (mhz < 148) return tip(`a ${q} vertical whip (2 m)`, `2 m ham band, vertical: quarter-wave whip of ${q} on a magnet mount on metal, or a dual-band 2 m / 70 cm vertical or J-pole outdoors.`);
+  if (mhz < 162) return tip(`a ${q} vertical whip`, `VHF high band (business, public safety, rail at 160–161 MHz): quarter-wave vertical, ${q}. Strong FM nearby? An FM band-stop filter helps.`);
+  if (mhz < 163) return tip(`a ${q} vertical whip (weather radio)`, `NOAA Weather Radio 162.400–162.550 MHz: vertical quarter wave of ${q}. In Kansas, a window facing the transmitter is often enough; outdoors for alerts you rely on.`);
+  if (mhz < 174) return tip(`a ${q} vertical whip`, `VHF high band: quarter-wave vertical, ${q}.`);
+  if (mhz < 216) return tip(`a TV antenna, or a ${dipoleArm(mhz)}-arm dipole, horizontal`, 'VHF-high TV (channels 7–13) is horizontal: an outdoor or attic TV antenna that covers VHF, or a dipole flat and broadside to the towers.');
+  if (mhz < 400) return tip(`a ${q} vertical whip`, `Military aviation and miscellaneous VHF/UHF: quarter-wave vertical, ${q}, or a discone for the whole range.`);
+  if (mhz < 406.1) return tip(`a ${q} ground-plane, vertical (radiosondes)`, `Weather balloons at 400–406 MHz: a quarter-wave ground plane (${q}, 4 radials) outdoors. A 400 MHz LNA helps catch them as they fall below the horizon.`);
+  if (mhz < 420) return tip(`a ${q} vertical whip`, `UHF: quarter-wave vertical, ${q}.`);
+  if (mhz < 450) return tip(`a ${q} vertical whip (${mhz >= 433.05 && mhz <= 434.79 ? '433 MHz' : '70 cm'})`, `70 cm (and 433 MHz sensors and remotes): quarter-wave vertical, ${q}, or a dual-band 2 m / 70 cm vertical.`);
+  if (mhz < 470) return tip(`a ${q} vertical whip`, `UHF business, GMRS and FRS (462–467 MHz): quarter-wave vertical, ${q}.`);
+  if (mhz < 700) return tip('a UHF TV antenna (bowtie or Yagi), horizontal', 'UHF TV (channels 14–36): a bowtie or UHF Yagi, horizontal, aimed at the towers. rabbitears.info shows where your local towers are, so you know which way to aim.');
+  if (mhz < 806) return tip(`a ${q} vertical whip`, `700 MHz (LTE band 12/13/14, FirstNet): quarter-wave vertical, ${q}.`);
+  if (mhz < 960) return tip(`a ${q} vertical whip (800/900 MHz)`, `800/900 MHz (trunking, pagers, 902–928 ISM: meters, LoRa, Z-Wave): quarter-wave vertical, ${q}, or a 915 MHz tuned whip. Short coax: losses grow with frequency.`);
+  if (mhz < 1300) return tip(`a ${q} vertical, short coax`, `L-band ${mhz < 1100 ? '(aircraft transponders and DME)' : ''}: quarter-wave vertical, ${q}, with 4 radials; keep the coax short or put an LNA at the antenna.`);
+  if (mhz < 1525) return tip(`a ${q} vertical, short coax`, `L-band: quarter-wave vertical, ${q}; an LNA at the antenna.`);
+  if (mhz < 1610) return tip('a patch with an LNA (bias tee on)', 'L-band satellites (Inmarsat 1525–1560, GPS 1575.42): an active patch facing the sky, powered by the bias tee. A whip barely hears them.');
+  if (mhz < 1675) return tip('a sky-facing patch or quadrifilar', 'Iridium and L-band satellites: a patch facing up or a quadrifilar helix, with an LNA, outdoors.');
+  if (mhz < 1700) return tip(`a ${quarterWave(1680)} ground-plane, or a dish for satellites`, `1675–1700 MHz: radiosondes at 1680 MHz are fine on a quarter-wave ground plane (${quarterWave(1680)}) with an LNA; GOES and HRPT need a dish.`);
+  if (mhz < 2300) return tip(`a ${q} vertical or patch, with an LNA`, `Above 1.7 GHz: quarter-wave vertical (${q}) or a patch; an LNA at the antenna and short, good coax.`);
+  if (mhz < 2500) return tip('a 2.4 GHz Wi-Fi antenna (3 cm)', 'Wi-Fi, Bluetooth, drones and NRF24 at 2.4 GHz: a router\'s rubber-duck antenna (RP-SMA to SMA adapter) works well, vertical. A patch aimed one way reaches further.');
+  if (mhz < 5100) return tip(`a ${q} vertical or patch`, `Microwave: quarter wave is ${q}; a patch or small panel aimed at the source does better.`);
+  return tip('a 5.8 GHz antenna (cloverleaf or patch)', 'Above 5 GHz: a 5.8 GHz cloverleaf (circular, for FPV) or a Wi-Fi 5 GHz antenna; aim a patch at the source. Coax loss is large here: keep it short.');
+}
+
+/** The tip for this frequency and app, with what the connected radio adds. */
+export function antennaFor(hz: number, app?: string | null, radio?: Radio): AntennaTip {
+  const mhz = hz / 1e6;
+  const base = (app && forApp(app, mhz)) || forBand(mhz);
+  const extra: string[] = [];
+  if (radio === 'rtlsdr' && (mhz < 24 || mhz > 1766)) extra.push(`An RTL-SDR does not reach ${mhz < 24 ? 'below 24 MHz without direct sampling (V3) or an upconverter' : 'above about 1766 MHz'}: this needs a HackRF.`);
+  if (radio === 'hackrf' && mhz < 1) extra.push('A HackRF starts at 1 MHz.');
+  if (/LNA|active|bias tee/i.test(base.detail) && radio) extra.push('The bias tee is in RADIO (top bar); switch it on only with an antenna or LNA that wants power.');
+  return extra.length ? { short: base.short, detail: `${base.detail} ${extra.join(' ')}` } : base;
+}

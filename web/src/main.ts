@@ -14,6 +14,7 @@ import { glyph } from './glyphs.js';
 import { loadLaunch, saveLaunch, noteRecent, barKeys, BAR_STARTER } from './ui/launcher.js';   // FORK: the grouped Home
 import { HOME_AREA, homeOr } from './home-area.js';   // FORK: Wichita: Home's order, US defaults, satellite passes
 import { skyList, skyText, type SkyRow } from './sat-sky.js';   // FORK: Satellites' UP NOW & NEXT
+import { antennaFor } from './antenna.js';   // FORK: the antenna strip
 import { launcherHtml, mountLauncher } from './ui/launcher-view.js';   // FORK: the grouped Home
 import { digiGroupsHtml } from './ui/digi-groups.js';   // FORK: Ham Radio → DIGITAL under headings
 import { Scope, WF_ICON, centredLabels, rangeLabels, rowToSpec, setWaterfallLut } from './scope.js';
@@ -1197,7 +1198,7 @@ function open(app: AppId | null): void {
   if (app === 'acars' || app === 'vdl2' || app === 'hfdl') { try { localStorage.setItem(FLIGHT_MSGS_KEY, app); } catch { /* no storage */ } }   // FORK: + hfdl
   if (state.capturing) { worker?.postMessage({ type: 'capture', cmd: 'stop' }); state.capturing = false; }
   if (state.scanning && app !== 'audio') setScanning(false);
-  if (state.prowl.on && app !== 'prowl') prowlStop();       // the hunt owns the receiver; anything else takes it back
+  if (state.prowl.on && app !== 'prowl') prowlPause();      // the hunt owns the receiver; anything else takes it back   // FORK: pause, not stop: leaving is not STOP, so it hunts again on the next visit
   const prev = state.app;
   // the dial follows you between the general-purpose apps; the ones tuned to a fixed purpose keep their frequency
   const dial = state.dial || state.radioFreq;
@@ -12483,6 +12484,16 @@ function refreshReadout(): void {
   const h = q('#health'); if (h && lastHealth) h.textContent = lastHealth;
   const ll = q('#launch-line'); if (ll) ll.textContent = lastHealth ? `${(state.freq / 1e6).toFixed(3)} MHz${state.mode === 'NONE' ? '' : ` ${state.mode}`} · ${lastHealth}` : 'no IQ yet, connect a HackRF or an RTL-SDR';
   if (!meterOwned()) setMeter(lastLevel / 40, `SIGNAL +${Math.max(0, Math.round(lastLevel))} dB`);
+  refreshAntenna();   // FORK
+}
+// FORK: the antenna strip under the top bar (antenna.ts): what to put on the radio for this frequency and app.
+let antShown = '';
+function refreshAntenna(): void {
+  const el = document.getElementById('antline'); if (!el) return;
+  const t = antennaFor(state.freq, state.app, radio?.kind), key = `${t.short}|${t.detail}`;
+  if (key === antShown) return; antShown = key;
+  const b = el.querySelector('summary b'), p = el.querySelector('p');
+  if (b) b.textContent = t.short; if (p) p.textContent = t.detail;
 }
 /** Apps that drive the card's meter themselves (Audio's channel over the noise, HAM's S-meter, sweeps' progress). */
 const meterOwned = () => (state.app === 'trains' && trainsBurst() !== null) || state.app === 'audio' || state.app === 'ham' || state.app === 'sat' || state.app === 'lookingglass' || state.app === 'search' || state.app === 'prowl' || state.app === 'transmit' || state.app === 'troll';
