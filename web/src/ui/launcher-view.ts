@@ -4,7 +4,7 @@
  * search still finds them). main.ts hands in what it knows (the apps, their glyphs and colors, how to open one) and
  * stores the choices this changes.
  */
-import { groupApps, searchApps, toggleIn, type LaunchApp, type LaunchPrefs } from './launcher.js';
+import { groupApps, searchApps, toggleIn, type LaunchApp, type LaunchArea, type LaunchPrefs } from './launcher.js';
 
 export interface LauncherDeps {
   apps: (LaunchApp & { cat: string })[];
@@ -14,6 +14,8 @@ export interface LauncherDeps {
   prefs: LaunchPrefs;
   save: () => void;
   open: (id: string) => void;
+  /** Where Home is used: its popular apps first, its rare ones folded at the bottom. */
+  area?: LaunchArea;
   /** Called after the tiles are redrawn (main.ts dims the ones the connected radio cannot serve). */
   after?: () => void;
 }
@@ -54,7 +56,7 @@ export function mountLauncher(root: HTMLElement, d: LauncherDeps): void {
       const hidden = d.apps.filter(a => d.prefs.hidden.has(a.id));
       body.innerHTML = (editing ? '<div class="fl-note">Tap an app to hide it from Home or bring it back. Search still finds hidden apps. Tap DONE when finished.</div>' : '')
         + (recent.length ? group('recent', 'Recent', recent) : '')
-        + groupApps(shown).map(g => group(g.group.id, g.group.title, g.apps as (LaunchApp & { cat: string })[])).join('')
+        + groupApps(shown, d.area).map(g => group(g.group.id, g.group.title, g.apps as (LaunchApp & { cat: string })[])).join('')
         + (!editing && hidden.length ? group('hidden', 'Hidden', hidden) : '');
     }
     body.querySelectorAll<HTMLButtonElement>('[data-fold]').forEach(b => b.onclick = () => { toggleIn(d.prefs.folded, b.dataset.fold!); d.save(); draw(); });
@@ -66,6 +68,8 @@ export function mountLauncher(root: HTMLElement, d: LauncherDeps): void {
   };
   // the folded HIDDEN group starts shut the first time something is hidden
   if (!d.prefs.folded.has('hidden:seen')) { d.prefs.folded.add('hidden'); d.prefs.folded.add('hidden:seen'); }
+  // and so does RARELY HEARD, once: a tap on its name opens it
+  if (d.area && !d.prefs.folded.has('rare:seen')) { d.prefs.folded.add('rare'); d.prefs.folded.add('rare:seen'); d.save(); }
   q.oninput = draw;
   q.onkeydown = e => {
     if (e.key === 'Enter') { const first = body.querySelector<HTMLButtonElement>('.ftile[data-app]'); if (first) d.open(first.dataset.app!); }

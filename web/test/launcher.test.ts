@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LAUNCH_GROUPS, groupApps, searchApps, loadLaunch, saveLaunch, noteRecent, barKeys, RECENT_MAX, BAR_STARTER } from '../src/ui/launcher.js';
 import { FORK_GLYPHS } from '../src/ui/glyphs-fork.js';
+import { HOME_AREA } from '../src/home-area.js';
 
 // the apps as main.ts declares them (the test cannot import main.ts: it needs a page)
 const src = readFileSync(new URL('../src/main.ts', import.meta.url).pathname.replace('/.test-build/', '/'), 'utf8');
@@ -51,4 +52,18 @@ test('the bar: recent apps not already pinned, then the pinned ones; the starter
 test('every fork app has a glyph of its own', () => {
   const upstream = new Set(['audio', 'hd', 'fleet', 'pager', 'lora', 'adsb', 'uat', 'acars', 'trains', 'ais', 'cell', 'devices', 'js8', 'ham', 'hamplus', 'cb', 'gmrs', 'aprs', 'ert', 'btle', 'wlan', 'sat', 'satcom', 'sondes', 'atsc', 'prowl', 'spectrum', 'analyzer', 'lookingglass', 'search', 'capture', 'transmit', 'troll']);
   for (const a of shown) if (!upstream.has(a.id)) assert.ok(FORK_GLYPHS[a.id], `${a.id} has no glyph`);
+});
+
+test('the home area: its popular apps open Home, its rare ones close it, every app still shows once', () => {
+  for (const id of [...HOME_AREA.popular, ...HOME_AREA.rare]) assert.ok(shown.some(a => a.id === id), `${id} is not an app`);
+  assert.ok(!HOME_AREA.popular.some(id => HOME_AREA.rare.includes(id)), 'an app both popular and rare');
+  const g = groupApps(shown, HOME_AREA);
+  assert.equal(g[0].group.id, 'popular'); assert.equal(g[0].group.title, `Popular near ${HOME_AREA.short}`);
+  assert.deepEqual(g[0].apps.map(a => a.id), HOME_AREA.popular);
+  assert.equal(g.at(-1)!.group.id, 'rare'); assert.deepEqual(g.at(-1)!.apps.map(a => a.id), HOME_AREA.rare);
+  const ids = g.flatMap(x => x.apps.map(a => a.id));
+  assert.equal(ids.length, shown.length); assert.equal(new Set(ids).size, ids.length);
+  // the US-only standards are not tucked away, the European ones are
+  for (const id of ['adsb', 'uat', 'fleet', 'hd', 'atsc']) assert.ok(HOME_AREA.popular.includes(id), id);
+  for (const id of ['dab', 'adsl', 'navtex']) assert.ok(HOME_AREA.rare.includes(id), id);
 });
