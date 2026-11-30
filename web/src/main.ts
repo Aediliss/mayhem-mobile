@@ -12,6 +12,8 @@ import { lookupCall, offlineInfo, latLonToGrid, gridToLatLon, distanceBearing, t
 import { SKINS, applySkin, currentSkin, loadSkin } from './theme.js';
 import { glyph } from './glyphs.js';
 import { loadLaunch, saveLaunch, noteRecent, barKeys, BAR_STARTER } from './ui/launcher.js';   // FORK: the grouped Home
+import { HOME_AREA, homeOr } from './home-area.js';   // FORK: Wichita: Home's order, US defaults, satellite passes
+import { skyList, skyText, type SkyRow } from './sat-sky.js';   // FORK: Satellites' UP NOW & NEXT
 import { launcherHtml, mountLauncher } from './ui/launcher-view.js';   // FORK: the grouped Home
 import { digiGroupsHtml } from './ui/digi-groups.js';   // FORK: Ham Radio → DIGITAL under headings
 import { Scope, WF_ICON, centredLabels, rangeLabels, rowToSpec, setWaterfallLut } from './scope.js';
@@ -167,6 +169,8 @@ type Mode = 'WFM' | 'NFM' | 'AM' | 'USB' | 'LSB' | 'NONE';
  * decoders (ADS-B, BTLE, …) keep their own 2 Msps — their timing is built around it and they make no audio.
  */
 const RX_RATE = 1_920_000;
+/** FORK: the apps whose scan you switched off by hand this session; every other one starts scanning when it opens. */
+const scanOffByHand = new Set<string>();
 type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'lookingglass' | 'search' | 'capture' | 'settings' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' /* FORK: DAB */ | 'drm' /* FORK: DRM */ | 'amhd' /* FORK: AM HD */ | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' /* FORK: BT Classic, DECT, GSM, 5G NR, GOES, Meteor */ | 'halow' /* FORK: Wi-Fi HaLow */ /* FORK: ATSC 3.0 */;   // FORK: + jam, gps, survey, fox, nrf, atvx (analog TV), droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, hfdl
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
@@ -286,7 +290,7 @@ const state = {
   btleCh: 37, threshold: 15, pager: 'both' as 'flex' | 'pocsag' | 'both',
   /** The pager app's mode, as on Android: MULTI hunts the span's carriers, SINGLE decodes the tuned channel. */
   pagerMulti: true,
-  r433: { heard: [] as HeardDevice[], stats: null as R433Report | null, hop: false, band: 0,
+  r433: { heard: [] as HeardDevice[], stats: null as R433Report | null, hop: true /* FORK: scans on open */, band: 0,
     protocols: [] as R433Protocol[], showProtocols: false, pgroup: 'all', pfind: '', pdrawn: '', span: 250_000, filter: 'all' as R433Filter, sel: '', hist: new Map<string, { t: number; d: HeardDevice; hz: number }[]>() }, muted: false, adsbView: 'map' as 'map' | 'list', adsbFollow: true, adsbSel: '' as string, home: lastKnownPos() as { lat: number; lon: number } | null,   // the last GPS fix, kept between visits
    
   capturing: false, captureName: '', captureBytes: 0, captures: [] as { name: string; size: number }[],
@@ -296,13 +300,13 @@ const state = {
   squelch: 0, sqOpen: true, scanning: false,
   prowl: {
     on: false, target: null as ProwlTarget | null, tracks: new Map<number, ProwlTrack>(), log: [] as ProwlHit[],
-    note: '', band: '', win: -1, movedAt: 0, score: 0, best: 0, parts: '', sweep: false, seen: 0, ready: 0,
+    note: '', band: '', win: -1, movedAt: 0, score: 0, best: 0, parts: '', sweep: true /* FORK: scans on open */, seen: 0, ready: 0,
     held: null as number | null,
   },
   psat: { sats: [] as PacketSat[], sel: -1, frames: [] as PacketFrame[], heard: 0, bad: 0, note: '',
     framing: 'g3ruh' as 'g3ruh' | 'geoscan', pic: { frames: 0, bad: 0, high: 0, complete: false, fragments: 0, url: '' } },
   orb: {
-    channel: 137_662_500, hunt: false, huntAt: 0, sel: -1,
+    channel: 137_662_500, hunt: true /* FORK: scans on open */, huntAt: 0, sel: -1,
     sats: [] as OrbcommSat[], frames: 0, packets: 0, bad: 0, syncs: 0, lastFrames: 0,
     orbits: [] as { name: string; sgp: Sgp4 }[],
     named: new Map<number, { name: string; km: number }>(),
@@ -1228,7 +1232,7 @@ function open(app: AppId | null): void {
       break;
     }
     case 'hd': hdOpen(); break;
-    case 'prowl': configure('NFM', state.prowl.target ? state.freq : dial, Math.max(RX_RATE, state.rate), 24, 24, false, 'none'); break;
+    case 'prowl': configure('NFM', state.prowl.target ? state.freq : dial, Math.max(RX_RATE, state.rate), 24, 24, false, 'none'); if (!state.prowl.on && (() => { try { return localStorage.getItem('mayhem.prowl') !== '0'; } catch { return true; } })()) prowlStart(); break;   // FORK: hunts on open unless STOP was the last word
     case 'adsb': configure('NONE', 1_090_000_000, 2e6, 32, 32, true, 'adsb'); requestGeo(); break;
     case 'uat': uatOpen(); break;
     case 'sat': satAppOpen(); return;
@@ -1245,8 +1249,8 @@ function open(app: AppId | null): void {
     case 'ert': configure('NONE', 911_600_000, radioCan(METERS_WIDE) ? METERS_WIDE : radioCan(METERS_RATE) ? METERS_RATE : 2e6, 32, 40, true, 'ert'); break;
     case 'lora': loraOpen(); break;
     case 'sondes': sondesOpen(); break;
-    case 'btle': if (bleWide) { configure('NONE', WIDE_CENTRE, WIDE_RATE, 32, 40, true, 'blewide'); break; } /* FORK: BLE long range */ configure('NONE', btleChannelFreq(state.btleCh), 2e6, 32, 40, true, 'btle'); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); break;
-    case 'droneid': configure('NONE', droneUi.freq, 15.36e6, 32, 40, true, 'droneid'); break;   // FORK: DJI DroneID at 15.36 MS/s
+    case 'btle': if (bleWide) { configure('NONE', WIDE_CENTRE, WIDE_RATE, 32, 40, true, 'blewide'); break; } /* FORK: BLE long range */ configure('NONE', btleChannelFreq(state.btleCh), 2e6, 32, 40, true, 'btle'); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); if (bleUi.hop) bleSetHop(true) /* FORK: scans on open */; break;
+    case 'droneid': configure('NONE', droneUi.freq, 15.36e6, 32, 40, true, 'droneid'); if (!scanOffByHand.has('droneid')) setDroneAuto(true) /* FORK: scans on open */; break;   // FORK: DJI DroneID at 15.36 MS/s
     case 'navaid': navOpen(); break;   // FORK: Navaids
     case 'adsl': configure('NONE', ADSL_CENTRE_HZ, ADSL_RATE, 32, 32, true, 'adsl'); break;   // FORK: ADS-L, both M-band channels at once
     case 'dsc': configure('NFM', DSC_CH70_HZ, 2e6, 32, 32, false, 'dsc'); narrowShift(); requestGeo(); break;   // FORK: marine DSC on channel 70
@@ -1270,7 +1274,7 @@ function open(app: AppId | null): void {
     case 'gps': configure('NONE', GPS_L1_HZ, GPS_FS, 40, 40, true, 'gps'); break;   // FORK: GPS L1 monitor at 2.048 MS/s
     case 'navtex': configure('NONE', NAVTEX_CENTRE_HZ, 2e6, 40, 40, true, 'navtex'); break;   // FORK: NAVTEX, 490 and 518 kHz at once from 1 MHz
     case 'iridium': { const sp = IRIDIUM_SPANS[iriUi.span]; configure('NONE', sp.centreHz, sp.rateHz, 32, 32, true, 'iridium'); break; }   // FORK: Iridium
-    case 'fpv': configure('NONE', fpvUi.hz, 20e6, 24, 30, true, 'fpv'); worker?.postMessage({ type: 'fpvTune', ch: fpvUi.ch, watch: true }); break;   // FORK: analog FPV video at 20 MS/s
+    case 'fpv': configure('NONE', fpvUi.hz, 20e6, 24, 30, true, 'fpv'); worker?.postMessage({ type: 'fpvTune', ch: fpvUi.ch, watch: true }); if (!scanOffByHand.has('fpv')) setFpvScan(true) /* FORK: scans on open */; break;   // FORK: analog FPV video at 20 MS/s
     // The span is centred on 130.8 MHz: every US ACARS channel (130.025-131.550) is inside it and decoded at once,
     // none of them on the radio's DC spike; 131.550 is the one heard.
     case 'vdl2': configure('AM', 136_975_000, 2e6, 32, 32, false, 'vdl2'); state.viewLo = VDL2_SPAN_HZ; if (radio) radio.targetFreqHz = state.viewLo; sendOffset(); break;
@@ -2373,7 +2377,7 @@ function renderLauncher(view: HTMLElement): void {
   scope.setLabels(centredLabels(state.freq, state.rate));
   wireVolCard(view, 'home');
   // FORK: the grouped Home: search, groups that fold, EDIT to hide apps (ui/launcher-view.ts)
-  mountLauncher(view.querySelector<HTMLElement>('.fl-side')!, { apps: APPS.filter(a => a.id !== 'settings' && !MERGED_INTO[a.id]), glyph, tint, tintHex, prefs: launchPrefs, save: saveLaunchPrefs, open: id => openPicked(id as AppId), after: () => refreshLauncherLimits() });
+  mountLauncher(view.querySelector<HTMLElement>('.fl-side')!, { apps: APPS.filter(a => a.id !== 'settings' && !MERGED_INTO[a.id]), glyph, tint, tintHex, prefs: launchPrefs, save: saveLaunchPrefs, open: id => openPicked(id as AppId), after: () => refreshLauncherLimits(), area: HOME_AREA /* FORK: home-area.ts */ });
   // Restore the app strip to where it was, and keep track as it moves, so opening an app and coming back does not
   // jump it to the start (the strip scrolls sideways on a phone, down on a wide screen — remember both).
   const strip = view.querySelector<HTMLElement>('.launch-side');
@@ -3153,7 +3157,32 @@ let satTimer = 0;
 function satOpen(): void {
   const s = state.ham.sat;
   if (!state.home) requestGeo();
-  if (s.tles.size === 0) { s.status = 'fetching TLEs…'; fetchTles(SATS.map(x => x.norad)).then(m => { s.tles = m; s.status = `${m.size} TLEs`; satRefresh(true); }).catch(e => { s.status = `TLE fetch failed: ${(e as Error).message}`; satRefresh(); }); }
+  if (s.tles.size === 0) { s.status = 'fetching TLEs…'; fetchTles(SATS.map(x => x.norad)).then(m => { s.tles = m; s.status = `${m.size} TLEs`; satSkyAt = 0; satSkyPick(); satRefresh(true); }).catch(e => { s.status = `TLE fetch failed: ${(e as Error).message}`; satRefresh(); }); }   // FORK: + satSkyPick
+  else satSkyPick();   // FORK: orbits already here: pick what is up now
+}
+// FORK: UP NOW & NEXT: every satellite above the horizon now, then the next to rise, for here (sat-sky.ts). Worked out
+// once a minute; the rows' times count down every second. Until you pick one by hand, opening the app picks the
+// highest satellite up now.
+let satSky: SkyRow[] = [], satSkyAt = 0, satPickedByHand = false;
+function satSkyRows(): SkyRow[] {
+  const s = state.ham.sat, now = Date.now();
+  if (s.tles.size && now - satSkyAt > 60_000) { const h = homeOr(state.home); satSky = skyList(SATS, s.tles, h.lat, h.lon, now); satSkyAt = now; }
+  return satSky;
+}
+function satSkyPick(): void {
+  const s = state.ham.sat, best = satSkyRows().find(r => r.up);
+  if (satPickedByHand || !best || best.norad === s.sel || state.app !== 'sat' || s.view !== 'track') return;
+  s.sel = best.norad; s.svc = 0; s.passes = []; satApplyService();
+  log(`Satellites: ${best.name} is up now, tuned to it`);
+}
+function satSkyDraw(): void {
+  const el = q('#sat-sky'); if (!el) return;
+  const s = state.ham.sat, now = Date.now(), rows = satSkyRows().filter(r => r.los > now).slice(0, 6), h = homeOr(state.home);
+  const where = q('#sat-sky-where'); if (where) where.textContent = h.area ? `near ${HOME_AREA.short} · allow location for your exact spot` : 'from your location';
+  const html = !s.tles.size ? '<div class="empty">waiting for orbit data…</div>'
+    : rows.length ? rows.map((r, i) => `<div class="li ${i % 2 ? 'alt' : ''} ${r.up ? 'gold' : ''} ${r.norad === s.sel ? 'on' : ''}" data-skysat="${r.norad}" role="button" tabindex="0" style="cursor:pointer"><span class="row2"><span><b>${esc(r.name)}</b></span><span>${skyText(r, now)}</span></span></div>`).join('')
+    : '<div class="empty">nothing climbs above 15° in the next 3 hours</div>';
+  if (el.innerHTML !== html) el.innerHTML = html;
 }
 /** The selected bird and service; `sgp` is null until (unless) a TLE is available — tuning never waits for one. */
 function satSel(): { def: typeof SATS[number]; svc: SatService; sgp: Sgp4 | null } | null {
@@ -3189,9 +3218,9 @@ let satTrackAt = 0;
 /** The map in the SATELLITE tab: where the bird is now, its footprint, and the next 90 minutes of ground track. */
 function satMap(cur: NonNullable<ReturnType<typeof satSel>>): void {
   if (!geo || !cur.sgp) return;
-  const home = state.home ?? { lat: 0, lon: 0 }, now = Date.now(), XKMPER = 6378.137;
+  const home = homeOr(state.home) /* FORK */, now = Date.now(), XKMPER = 6378.137;
   const l = look(cur.sgp, now, home.lat, home.lon);
-  const label = state.home ? `${cur.def.name} · el ${l.el.toFixed(0)}°` : cur.def.name;
+  const label = `${cur.def.name} · el ${l.el.toFixed(0)}°`;   // FORK: the home area stands in for a fix
   geo.update([{ id: 'sat', lat: l.lat, lon: l.lon, label, kind: 'sat' }], 'sat');
   geo.setFootprint(l.lat, l.lon, XKMPER * Math.acos(XKMPER / (XKMPER + Math.max(100, l.altKm))));
   if (now - satTrackAt > 30_000) {
@@ -3202,8 +3231,9 @@ function satMap(cur: NonNullable<ReturnType<typeof satSel>>): void {
   }
 }
 function satRefresh(recomputePasses = false): void {
-  const s = state.ham.sat, cur = satSel(), home = state.home;
-  const st = q('#sat-status'); if (st) st.textContent = s.status + (home ? ` · ${home.lat.toFixed(2)}, ${home.lon.toFixed(2)}` : ' · no GPS fix');
+  const s = state.ham.sat, cur = satSel(), home = homeOr(state.home);   // FORK: the home area until the device gives a fix
+  const st = q('#sat-status'); if (st) st.textContent = s.status + (!home.area ? ` · ${home.lat.toFixed(2)}, ${home.lon.toFixed(2)}` : ` · no GPS fix, using ${HOME_AREA.name}`);
+  satSkyDraw();   // FORK
   qa('[data-sat]').forEach(b => b.classList.toggle('on', Number(b.dataset.sat) === s.sel));
   const svcRow = q('#sat-services');
   if (svcRow && cur) {
@@ -3223,7 +3253,6 @@ function satRefresh(recomputePasses = false): void {
   // FORK: a decommissioned satellite is still in orbit (CelesTrak still has its TLE) but sends nothing: no passes to chase
   if (cur.def.retired) { if (info) info.innerHTML = `<div class="kv"><span>${cur.def.name}</span><span>${retiredText(cur.def)} · no longer transmitting · tuned so you can confirm the silence</span></div>`; const plr = q('#sat-passes'); if (plr) plr.innerHTML = '<div class="empty">retired · passes not listed</div>'; return; }
   if (!cur.sgp) { if (info) info.innerHTML = `<div class="kv"><span>${cur.def.name}</span><span>${s.tles.size ? 'no orbit data from CelesTrak — retired or renamed; the receiver is tuned anyway' : 'waiting for orbit data…'}</span></div>`; const pl0 = q('#sat-passes'); if (pl0) pl0.innerHTML = '<div class="empty">no TLE, no passes</div>'; return; }
-  if (!home) { if (info) info.innerHTML = `<div class="kv"><span>${cur.def.name}</span><span>allow location to get look angles, Doppler and passes</span></div>`; return; }
   const now = Date.now(), l = look(cur.sgp, now, home.lat, home.lon);
   const rx = doppler(svc.down, l.rangeRate), txf = svc.up ? dopplerUp(svc.up, l.rangeRate) : 0;
   if (info) info.innerHTML = `<div class="kv"><span>Now</span><span>az ${l.az.toFixed(0)}° · el ${l.el.toFixed(1)}° · ${l.rangeKm.toFixed(0)} km · ${l.rangeRate >= 0 ? '+' : ''}${(l.rangeRate).toFixed(2)} km/s${l.el < 0 ? ' · below the horizon' : ''}</span></div><div class="kv"><span>Receive</span><span>${(svc.down / 1e6).toFixed(4)} → <b>${(rx / 1e6).toFixed(4)} MHz</b> (${rx - svc.down >= 0 ? '+' : ''}${rx - svc.down} Hz)</span></div>${svc.up ? `<div class="kv"><span>Transmit</span><span>${(svc.up / 1e6).toFixed(4)} → <b>${(txf / 1e6).toFixed(4)} MHz</b>${svc.tone ? ` · CTCSS ${svc.tone.toFixed(1)}` : ' · no tone'}</span></div>` : ''}<div class="kv"><span>Sub-point</span><span>${l.lat.toFixed(1)}, ${l.lon.toFixed(1)} · ${l.altKm.toFixed(0)} km</span></div>`;
@@ -3298,6 +3327,7 @@ function renderSat(view: HTMLElement, tabs: string): void {
       <span id="ham-tone" hidden>—</span>
       <div id="scope" class="panel"></div></section>
     <section class="controls">${tabs}
+      <div class="caption" style="flex:none">UP NOW &amp; NEXT · <span id="sat-sky-where"></span></div><div id="sat-sky" class="panel list short" style="flex:none"></div>${'' /* FORK: sat-sky.ts */}
       ${hsHtml(`<div class="tiles auto">${SATS.map(x => `<button class="tl ${x.retired ? 'dim' : ''}" data-sat="${x.norad}"${x.retired ? ` title="${retiredText(x)}: no longer transmitting"` : ''}><b>${x.name}</b><small>${x.retired ? 'RETIRED' : x.services.map(v => v.name).join(' · ')}</small></button>`).join('')}${'' /* FORK: retired satellites dimmed */}</div>`)}
       <div id="sat-what" class="about"></div>
       <div class="rl offers">WHAT IT OFFERS · tap to set the receiver up for it</div>${hsHtml('<div id="sat-services" class="tiles auto"></div>')}
@@ -3317,7 +3347,9 @@ function renderSat(view: HTMLElement, tabs: string): void {
   scope = attach(tunableScope('scope', 200));
   qa<HTMLButtonElement>('[data-hamtab]', view).forEach(b => b.onclick = () => { pttStop(); worker?.postMessage({ type: 'satService', kind: 'none' }); h.tab = b.dataset.hamtab as typeof h.tab; open('ham'); });
   qa<HTMLButtonElement>('[data-satview]', view).forEach(b => b.onclick = () => { pttStop(); worker?.postMessage({ type: 'satService', kind: 'none' }); state.ham.sat.view = b.dataset.satview as typeof state.ham.sat.view; open('sat'); });
-  qa<HTMLButtonElement>('[data-sat]', view).forEach(b => b.onclick = () => { s.sel = Number(b.dataset.sat); s.svc = 0; s.passes = []; satApplyService(); satRefresh(true); });
+  qa<HTMLButtonElement>('[data-sat]', view).forEach(b => b.onclick = () => { satPickedByHand = true; /* FORK */ s.sel = Number(b.dataset.sat); s.svc = 0; s.passes = []; satApplyService(); satRefresh(true); });
+  // FORK: a row of UP NOW & NEXT picks that satellite, as its tile does
+  const sky = q('#sat-sky', view); if (sky) sky.onclick = e => { const r = (e.target as HTMLElement).closest<HTMLElement>('[data-skysat]'); if (!r) return; satPickedByHand = true; s.sel = Number(r.dataset.skysat); s.svc = 0; s.passes = []; satApplyService(); satRefresh(true); };
   $('sat-track').onclick = () => { s.track = !s.track; if (s.track) satApplyService(); satRefresh(); };
   const satSq = () => qa<HTMLButtonElement>('[data-satsq]').forEach(b => b.classList.toggle('on', Number(b.dataset.satsq) === s.squelch));
   qa<HTMLButtonElement>('[data-satsq]', view).forEach(b => b.onclick = () => { s.squelch = Number(b.dataset.satsq); hamSend(); satSq(); });
@@ -4469,7 +4501,7 @@ function renderPacket(view: HTMLElement, app: AppId): void {
  *  raises an alert on its card and in the banner. */
 const bleUi = { tracker: new BleTracker(), view: 'cards' as 'cards' | 'log', sel: '', drawn: 0, pending: 0, timer: 0, watch: -1, pos: null as { lat: number; lon: number } | null,
   /** HOP: the receiver steps through the three advertising channels (they are 24 to 78 MHz apart, wider than any span). */
-  hop: false, hopTimer: 0,
+  hop: true /* FORK: scans on open */, hopTimer: 0,
   /** Show only the devices heard on this advertising channel (0: all). */
   chFilter: 0 };
 /** How long HOP listens to each advertising channel. Advertisers send on all three in turn every 20 ms to 10 s. */
@@ -4803,7 +4835,7 @@ const JAM_BANDS: { id: string; label: string; hz: number; what: string }[] = [
 ];
 const JAM_DWELL_MS = 20_000;
 interface JamHeard { band: string; a: JamAlert; at: number }
-const jamUi = { band: '433', scan: false, status: null as JamStatusMsg | null, statusAt: 0, alerts: new Map<string, JamHeard>(), timer: 0, dwellAt: 0 };
+const jamUi = { band: '345', scan: true /* FORK: scans on open, from the US alarm band */, status: null as JamStatusMsg | null, statusAt: 0, alerts: new Map<string, JamHeard>(), timer: 0, dwellAt: 0 };
 function jamTune(): void {
   const b = JAM_BANDS.find(x => x.id === jamUi.band) ?? JAM_BANDS[2];
   const wide = b.id === '915' && radioCan(20e6), rate = wide ? 20e6 : 2e6, centre = b.hz + (wide ? 2_000_000 : 500_000);
@@ -5105,7 +5137,7 @@ function refreshNrf(): void {
 // FORK: end nRF24
 
 // FORK: ---------------------------------------------------------------------------------------- analog TV (dsp/atv.ts)
-const atvUi = { region: 'US' as 'US' | 'EU', ch: '3', scan: false, seen: new Map<string, { standard: string | null; score: number; powerDb: number }>(), timer: 0 };
+const atvUi = { region: HOME_AREA.region as 'US' | 'EU' /* FORK */, ch: '3', scan: true /* FORK: scans on open */, seen: new Map<string, { standard: string | null; score: number; powerDb: number }>(), timer: 0 };
 function atvTune(): void {
   const u = atvUi, list = atvChannels(u.region), c = list.find(x => x.name === u.ch) ?? list[0]; u.ch = c.name;
   const wide = radioCan(20e6), rate = wide ? 20e6 : 2.4e6, off = wide ? 2e6 : 0.6e6;
@@ -5152,7 +5184,7 @@ function refreshAtv(): void {
 // FORK: end analog TV
 
 // FORK: ------------------------------------------------------------------------------------------- DAB (dsp/dab/)
-const dabUi = { ch: '12B', scan: false, timer: 0, seen: new Map<string, string>(),
+const dabUi = { ch: '12B', scan: true /* FORK: scans on open */, timer: 0, seen: new Map<string, string>(),
   ens: null as null | { eid: number; label: string; services: { sid: number; label: string; kind: string; kbps: number; protection: string; subCh: number }[] },
   sig: null as null | { cfoHz: number; snrDb: number; fibOk: number; fibs: number; frames: number },
   playing: -1, audio: '' };
@@ -5259,7 +5291,7 @@ function refreshAmhd(): void {
 
 // FORK: ------------------------------------------------------------------------------------------- ATSC 3.0 bootstrap (dsp/atsc3/)
 type Atsc3Boot = { major: number; minor: number; symbols: number; eaWakeUp: number; minTimeToNextMs: number; systemBandwidth: string; sampleRateMHz: number; preambleStructure: number; cfoHz: number; quality: number };
-const atsc3Ui = { ch: 27, scan: false, timer: 0, seen: new Map<number, { count: number; b: Atsc3Boot }>(), heard: 0 };
+const atsc3Ui = { ch: 27, scan: true /* FORK: scans on open */, timer: 0, seen: new Map<number, { count: number; b: Atsc3Boot }>(), heard: 0 };
 function atsc3Tune(): void {
   const u = atsc3Ui; u.heard = 0;
   configure('NONE', atscCenterOf(u.ch), ATSC3_RATE, 32, 32, true, 'atsc3', { atsc3Ch: u.ch });
@@ -5331,7 +5363,7 @@ function refreshBr(): void {
 // FORK: ------------------------------------------------------------------------------------------------ DECT (dsp/dect.ts)
 type DectSt = { rfpi: string; count: number; qt: number; channels: number[]; first: number; last: number; db: number; inverted: boolean };
 const DECT_EU = Array.from({ length: 10 }, (_, i) => i), DECT_US = [23, 24, 25, 26, 27];
-const dectUi = { region: 'EU' as 'EU' | 'US', ch: 0, scan: true, st: [] as DectSt[], timer: 0, holdUntil: 0 };
+const dectUi = { region: HOME_AREA.region as 'EU' | 'US' /* FORK: the home area's plan */, ch: 0, scan: true, st: [] as DectSt[], timer: 0, holdUntil: 0 };
 function dectTune(): void {
   const u = dectUi, list = u.region === 'EU' ? DECT_EU : DECT_US;
   if (!list.includes(u.ch)) u.ch = list[0];
@@ -5367,7 +5399,7 @@ function refreshDect(): void {
 
 // FORK: ------------------------------------------------------------------------------------------------ GSM BCCH (dsp/gsm)
 type GsmCellSt = { arfcn: number; bsic: number; ncc: number; bcc: number; fn: number; cfoHz: number; mcc?: string; mnc?: string; operator?: string; lac?: number; cellId?: number; blocks: number; bad: number; last: number; si: Record<string, { type: string; fields: [string, string][] }> };
-const gsmUi = { band: 'GSM900' as GsmBand, arfcn: 1, scan: true, cells: [] as GsmCellSt[], timer: 0, holdUntil: 0, tunedAt: 0, locked: false, open: '' };
+const gsmUi = { band: (HOME_AREA.region === 'US' ? 'GSM850' : 'GSM900') as GsmBand /* FORK: the home area's band */, arfcn: 1, scan: true, cells: [] as GsmCellSt[], timer: 0, holdUntil: 0, tunedAt: 0, locked: false, open: '' };
 const gsmList = (b: GsmBand) => GSM_BANDS[b].flatMap(([a, z]) => Array.from({ length: z - a + 1 }, (_, i) => a + i));
 function gsmTune(): void {
   const u = gsmUi, list = gsmList(u.band);
@@ -5424,7 +5456,7 @@ const HALOW_REGIONS: Record<string, { lo: number; hi: number; start: number; nam
 };
 /** The 2 MHz windows that cover a region: one radio setting each hears a 2 MHz channel and both its 1 MHz halves. */
 const halowWindows = (r: string) => { const g = HALOW_REGIONS[r], out: number[] = []; for (let f = g.lo + 1; f <= g.hi - 1 + 1e-9; f += 2) out.push(f); return out; };
-const halowUi = { region: 'US', win: 0, scan: true, aps: [] as HalowApSt[], stats: {} as Record<string, number>, seen: 0, timer: 0, holdUntil: 0 };
+const halowUi = { region: HOME_AREA.region as string /* FORK */, win: 0, scan: true, aps: [] as HalowApSt[], stats: {} as Record<string, number>, seen: 0, timer: 0, holdUntil: 0 };
 function halowTune(): void {
   const u = halowUi, wins = halowWindows(u.region);
   if (u.win >= wins.length) u.win = 0;
@@ -5682,7 +5714,7 @@ function renderDroneId(view: HTMLElement): void {
   geo = new GeoMap($('dji-map'), { home: state.home, start: mapStart(state.home), fitPins: true, onPick: id => { droneUi.sel = id.replace(/^(pilot|home):/, ''); refreshDrone(); }, log });
   const pick = (f: number) => { droneUi.freq = f; tune(f); refreshDrone(); };
   qa<HTMLButtonElement>('[data-dji]', view).forEach(b => b.onclick = () => { setDroneAuto(false); pick(Number(b.dataset.dji)); });
-  qa<HTMLButtonElement>('[data-djiauto]', view).forEach(b => b.onclick = () => setDroneAuto(!droneUi.auto));
+  qa<HTMLButtonElement>('[data-djiauto]', view).forEach(b => b.onclick = () => { setDroneAuto(!droneUi.auto); if (droneUi.auto) scanOffByHand.delete('droneid'); else scanOffByHand.add('droneid'); /* FORK */ });
   refreshList('droneid'); refreshDrone();
 }
 function setDroneAuto(on: boolean): void {
@@ -5742,7 +5774,7 @@ function renderFpv(view: HTMLElement): void {
       <div class="note about">Analog FPV video, receive only: the composite video an analog FPV transmitter sends as wideband FM on the 5.8 GHz channel grid (bands A, B, E, F / IRC, R raceband, L lowband). SCAN looks at each channel in turn and marks the ones carrying video (by their line rate: NTSC or PAL) with their strength; tap one to watch it, drawn in black and white from its sync pulses. Digital FPV (DJI, Walksnail, HDZero) is not video to this and is not shown. Needs a HackRF at 20 MS/s.</div>
     </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 60, spectrumHeight: 70 }));
-  $('fpv-scan').onclick = () => setFpvScan(!fpvUi.scan);
+  $('fpv-scan').onclick = () => { setFpvScan(!fpvUi.scan); if (fpvUi.scan) scanOffByHand.delete('fpv'); else scanOffByHand.add('fpv'); /* FORK */ };
   $('fpv-grid').onclick = e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-fpv]'); if (b) { setFpvScan(false); fpvGo(b.dataset.fpv!, true); } };
   refreshFpv();
 }
@@ -8484,7 +8516,7 @@ function hdOpen(): void {
   worker?.postMessage({ type: 'hdLook', on: false });
   hdSetProg(hdUi.prog, true);
   requestGeo();
-  if (!dial && !known) hdSetAuto(true);
+  if (!scanOffByHand.has('hd') && !hdUi.auto) hdSetAuto(true);   // FORK: AUTO on every open, not only the first (`!dial && !known`), until switched off by hand
   else if (hdUi.auto) hdBandStart();
 }
 /** The speakers this device can play, 0 until audio has started. */
@@ -8540,6 +8572,7 @@ function hdTune(hz: number, recenter = false): void {
 }
 function hdSetAuto(on: boolean): void {
   const was = hdUi.auto;
+  if (on) scanOffByHand.delete('hd'); else scanOffByHand.add('hd');   // FORK: every call that stops AUTO is a tap or a tune by hand
   hdUi.auto = on; clearTimeout(hdUi.scanTimer);
   if (on) { hdBandStart(); hdUi.scanTimer = window.setTimeout(hdScanTick, 500); }
   else if (was) hdLookEnd();
@@ -13839,6 +13872,12 @@ function saveBarPrefs(): void { try { localStorage.setItem(BAR_KEY, saveBar(barP
 if (!(() => { try { return localStorage.getItem('mm.bar.starter'); } catch { return '1'; } })()) {
   if (BAR_DEFAULT.every(id => barPrefs.checked.has(id))) { barPrefs.checked = new Set(BAR_STARTER.filter(id => BAR_DEFAULT.includes(id as AppId))); saveBarPrefs(); }
   try { localStorage.setItem('mm.bar.starter', '1'); } catch { /* storage blocked */ }
+}
+// FORK: a bar still on the first starter set (Ships where Satellites now is) moves to the home area's one, once
+if (!(() => { try { return localStorage.getItem('mm.bar.area'); } catch { return '1'; } })()) {
+  const old = ['audio', 'fleet', 'ham', 'adsb', 'ais', 'pager', 'devices', 'spectrum'];
+  if (barPrefs.checked.size === old.length && old.every(id => barPrefs.checked.has(id))) { barPrefs.checked.delete('ais'); barPrefs.checked.add('sat'); saveBarPrefs(); }
+  try { localStorage.setItem('mm.bar.area', '1'); } catch { /* storage blocked */ }
 }
 const barPinned = (): AppId[] => (barList(barPrefs) as AppId[]).filter(id => !hiddenApp(id));
 let barShown = '';

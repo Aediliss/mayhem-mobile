@@ -211,6 +211,9 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | Wireless · 5G NR SSB / MIB: new 5G NR Cells app, cells by PCI, beams (SSB index) and MIB from the SS/PBCH block; polar CA-SCL decoder (see the 5G NR note) | 3GPP TS 38.211 / 38.212 / 38.213 / 38.331 / 38.104; the polar reliability sequence via Sionna's polar_5G.csv; py3gpp's MATLAB known-answer BCH vector as a test | Sionna Apache-2.0 ✔ (a spec table) · py3gpp AGPL-3.0: used only to check output, no code taken |
 | [x] | Wireless · 5G NR SIB1: READ SIB1 on a 5G NR cell: CORESET#0 / Type0-PDCCH, DCI 1_0 (SI-RNTI), PDSCH (LDPC base graph 2), SIB1 UPER → networks, TAC, NR cell identity (see the 5G NR SIB1 note) | 3GPP TS 38.211 / 212 / 213 / 214 / 331 (tables checked against ETSI TS 138 21x V15.3.0); base graph 2 via Sionna's 5G_bg2.csv | Sionna Apache-2.0 ✔ (a spec table) |
 | [x] | Wireless: Wi-Fi HaLow (802.11ah) — written from IEEE Std 802.11-2024 clause 23 (S1G PHY) and 9.3.4.3 (S1G Beacon), supplied by the owner (IEEE GET Program); no third-party code (gr-wifi-halow has no LICENSE file; ns-3 is GPL-2.0-only) | IEEE 802.11-2024 cl. 23 | ✔ (own implementation) |
+| [x] | Home area (Wichita, KS): POPULAR NEAR WICHITA first on Home, RARELY HEARD folded at the bottom, bar starter Ships → Satellites (`src/home-area.ts`, `ui/launcher.ts`) | own | n/a |
+| [x] | US defaults and scan on open: DECT, GSM, HaLow, analog TV start on the US plan; Devices HOP, Bluetooth HOP, Jamming SCAN ALL, analog TV / DAB / ATSC 3.0 / FPV SCAN, Drones AUTO, HD AUTO, Prowl HUNT + sweep, ORBCOMM hunt start on | own | n/a |
+| [x] | Satellites · UP NOW & NEXT: every live satellite above the horizon now, then the next to rise (above 15°, 3 h), from your fix or the home area; picks the highest one up until you pick by hand (`src/sat-sky.ts`) | own (uses upstream's SGP4 in `sat.ts`) | n/a |
 
 ## Notes on upstream code already in the tree
 
@@ -1575,3 +1578,10 @@ for "or later" first.
   nothing, a carrier at 0.5 s per second of samples. Not checked against a real access point. Hardware: an RTL-SDR or a
   HackRF with a 900 MHz antenna near a HaLow access point or gateway, SCAN on, or tap the window of its channel;
   compare the SSID, BSSID and channel with the gateway's own status page.
+- **Home area, US defaults, UP NOW & NEXT** (`web/test/launcher.test.ts`, `web/test/sat-sky.test.ts`): Home's groups
+  with the area hold every app exactly once, popular first and rare last; the sky list puts a satellite up now first
+  (checked against SGP4 mid-pass with the 2008 ISS element set) and one rising later after it, leaves out retired
+  and orbit-less ones, and words the rows. Checked in Chromium with no location: Home opens on POPULAR NEAR WICHITA,
+  RARELY HEARD folded; DECT opens on US DECT 6.0, GSM on 850, and DECT / analog TV / Devices / Jamming / GSM open
+  scanning; Satellites lists passes for Wichita. Hardware: open Devices, Bluetooth and Drones on a HackRF and watch
+  the band change on its own; open Satellites outdoors and check a pass it lists against Heavens-Above.

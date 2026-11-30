@@ -38,12 +38,20 @@ const ALSO: Record<string, string> = {
 
 export interface LaunchApp { id: string; title: string; blurb: string }
 
-/** The groups as they show: each with its apps (unknown ids dropped), OTHER for any app no group names. */
-export function groupApps(apps: LaunchApp[]): { group: LaunchGroup; apps: LaunchApp[] }[] {
+/** Where Home is used (home-area.ts): its popular apps open the list, its rare ones close it. */
+export interface LaunchArea { short: string; popular: string[]; rare: string[] }
+
+/** The groups as they show: each with its apps (unknown ids dropped), OTHER for any app no group names. With an area,
+ *  POPULAR NEAR <place> comes first and RARELY HEARD NEAR <place> last; an app sits in one of them or in its own group. */
+export function groupApps(apps: LaunchApp[], area?: LaunchArea): { group: LaunchGroup; apps: LaunchApp[] }[] {
   const byId = new Map(apps.map(a => [a.id, a])), placed = new Set<string>();
-  const out = LAUNCH_GROUPS.map(g => ({ group: g, apps: g.apps.flatMap(id => { const a = byId.get(id); if (!a || placed.has(id)) return []; placed.add(id); return [a]; }) }));
+  const take = (g: LaunchGroup) => ({ group: g, apps: g.apps.flatMap(id => { const a = byId.get(id); if (!a || placed.has(id)) return []; placed.add(id); return [a]; }) });
+  const popular = area ? [take({ id: 'popular', title: `Popular near ${area.short}`, apps: area.popular })] : [];
+  const rare = area ? take({ id: 'rare', title: `Rarely heard near ${area.short}`, apps: area.rare }) : null;
+  const out = [...popular, ...LAUNCH_GROUPS.map(take)];
   const rest = apps.filter(a => !placed.has(a.id));
   if (rest.length) out.push({ group: { id: 'other', title: 'Other', apps: rest.map(a => a.id) }, apps: rest });
+  if (rare) out.push(rare);
   return out.filter(g => g.apps.length);
 }
 
@@ -83,7 +91,7 @@ export function toggleIn(s: Set<string>, id: string): void { if (s.has(id)) s.de
 
 /** The bottom bar's apps on a fresh install (and for a bar never changed from upstream's every-app default): the
  *  everyday ones. The rest are a tap away on Home; Settings, BAR ticks more. */
-export const BAR_STARTER = ['audio', 'fleet', 'ham', 'adsb', 'ais', 'pager', 'devices', 'spectrum'];
+export const BAR_STARTER = ['audio', 'fleet', 'ham', 'adsb', 'sat', 'pager', 'devices', 'spectrum'];   // Satellites where upstream's had Ships: nothing sails near Kansas
 
 /** The bar's keys: the apps used lately that are not already pinned, then the pinned ones. */
 export function barKeys(pinned: string[], recent: string[], max = 4): string[] {
