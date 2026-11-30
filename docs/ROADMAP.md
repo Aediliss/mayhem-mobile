@@ -1591,3 +1591,6 @@ for "or later" first.
   every frequency from 100 kHz to 6 GHz gets a tip; an RTL-SDR past its range is told it needs a HackRF. Also fixes
   Prowl's hunt-on-open: leaving the app now pauses the hunt instead of recording STOP. Checked in Chromium on desktop
   and phone widths. Hardware: none needed.
+- **Antenna strip, made by app.js**: GitHub Pages serves index.html with max-age=600 while app.js is revalidated, so
+  for up to 10 minutes after a deploy a returning visitor got the new code on the old page, which had no strip. The
+  strip is now created by `refreshAntenna()` and index.html is untouched. Checked by serving a page without it.

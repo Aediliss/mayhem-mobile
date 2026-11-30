@@ -12489,7 +12489,16 @@ function refreshReadout(): void {
 // FORK: the antenna strip under the top bar (antenna.ts): what to put on the radio for this frequency and app.
 let antShown = '';
 function refreshAntenna(): void {
-  const el = document.getElementById('antline'); if (!el) return;
+  let el = document.getElementById('antline');
+  // made here, not in index.html: the page is cached up to 10 minutes after a deploy while app.js is not, and a
+  // cached page without the strip would leave it missing
+  if (!el) {
+    el = document.createElement('details'); el.id = 'antline'; el.className = 'antline';
+    el.innerHTML = '<summary><span>ANTENNA</span><b></b></summary><p></p>';
+    const after = document.getElementById('playbar') ?? document.getElementById('radiomiss');
+    if (after) after.after(el); else document.body.prepend(el);
+    antShown = '';
+  }
   const t = antennaFor(state.freq, state.app, radio?.kind), key = `${t.short}|${t.detail}`;
   if (key === antShown) return; antShown = key;
   const b = el.querySelector('summary b'), p = el.querySelector('p');
