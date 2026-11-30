@@ -92,10 +92,93 @@ function forBand(mhz: number): AntennaTip {
   return tip('a 5.8 GHz antenna (cloverleaf or patch)', 'Above 5 GHz: a 5.8 GHz cloverleaf (circular, for FPV) or a Wi-Fi 5 GHz antenna; aim a patch at the source. Coax loss is large here: keep it short.');
 }
 
-/** The tip for this frequency and app, with what the connected radio adds. */
-export function antennaFor(hz: number, app?: string | null, radio?: Radio): AntennaTip {
+// ---- Your antennas: what you own, and which of them to use here --------------------------------------------------
+
+/** An antenna you own: a telescopic whip (its length collapsed and extended, tip to the base of the connector) or a
+ *  fixed antenna made for a range (an ADS-B whip, a discone, a patch). */
+export type MyAntenna =
+  | { name: string; kind: 'whip'; minCm: number; maxCm: number }
+  | { name: string; kind: 'fixed'; loMhz: number; hiMhz: number };
+
+/** The two telescopic whips that come with a PortaPack H4M Pro, as measured: the silver one and the black one (ANT500
+ *  type, rated 75 MHz–1 GHz). */
+export const STARTER_ANTENNAS: MyAntenna[] = [
+  { name: 'Silver whip', kind: 'whip', minCm: 14.5, maxCm: 47 },
+  { name: 'Black whip', kind: 'whip', minCm: 20, maxCm: 88 },
+];
+
+/** The list from storage; anything malformed is dropped, nothing stored gives the starter pair. */
+export function loadAntennas(raw: string | null): MyAntenna[] {
+  if (raw === null) return STARTER_ANTENNAS.map(a => ({ ...a }));
+  let v: unknown; try { v = JSON.parse(raw); } catch { return STARTER_ANTENNAS.map(a => ({ ...a })); }
+  if (!Array.isArray(v)) return STARTER_ANTENNAS.map(a => ({ ...a }));
+  const num = (x: unknown) => typeof x === 'number' && isFinite(x) && x > 0;
+  return v.flatMap((a): MyAntenna[] => {
+    if (!a || typeof a.name !== 'string') return [];
+    if (a.kind === 'whip' && num(a.minCm) && num(a.maxCm) && a.maxCm >= a.minCm) return [{ name: a.name, kind: 'whip', minCm: a.minCm, maxCm: a.maxCm }];
+    if (a.kind === 'fixed' && num(a.loMhz) && num(a.hiMhz) && a.hiMhz >= a.loMhz) return [{ name: a.name, kind: 'fixed', loMhz: a.loMhz, hiMhz: a.hiMhz }];
+    return [];
+  });
+}
+
+/** cm as inches to the nearest quarter: "19¼". */
+export function inches(cm: number): string {
+  const q = Math.round(cm / 2.54 * 4), whole = Math.floor(q / 4), frac = ['', '¼', '½', '¾'][q % 4];
+  return `${whole || (frac ? '' : '0')}${frac}`;
+}
+
+export interface Pick {
+  ant: MyAntenna;
+  /** For a whip: how far to pull it out (tip to the connector's base), cm. */
+  cm?: number;
+  /** For a whip: the length in quarter waves (1, 3, 5); 0 when even fully out it is short of a quarter wave. */
+  quarters?: number;
+}
+
+/** Which of your antennas to use at `mhz`: a fixed antenna made for it first, then a whip at a quarter wave, then
+ *  at three or five quarters (a whip collapsed to that length is resonant too), then the longest whip fully out
+ *  when the frequency is too low for any of them. Null with nothing in the list. */
+export function pickAntenna(mhz: number, ants: MyAntenna[]): Pick | null {
+  const fixed = ants.filter((a): a is Extract<MyAntenna, { kind: 'fixed' }> => a.kind === 'fixed' && mhz >= a.loMhz && mhz <= a.hiMhz)
+    .sort((a, b) => (a.hiMhz / a.loMhz) - (b.hiMhz / b.loMhz))[0];   // the narrowest one made for it
+  if (fixed) return { ant: fixed };
+  const whips = ants.filter((a): a is Extract<MyAntenna, { kind: 'whip' }> => a.kind === 'whip');
+  if (!whips.length) return null;
+  const qw = 7494.8 / mhz * 0.95, SLACK = 1;   // a centimeter either way is well inside a whip's bandwidth
+  for (const n of [1, 3, 5]) {
+    const cm = qw * n;
+    const fit = whips.filter(w => cm >= w.minCm - SLACK && cm <= w.maxCm + SLACK)
+      .sort((a, b) => (Number(cm < b.minCm || cm > b.maxCm) - Number(cm < a.minCm || cm > a.maxCm)) || (a.maxCm - a.minCm) - (b.maxCm - b.minCm))[0];
+    if (fit) return { ant: fit, cm: Math.min(fit.maxCm, Math.max(fit.minCm, cm)), quarters: n };
+  }
+  const longest = whips.reduce((a, b) => b.maxCm > a.maxCm ? b : a);
+  if (qw > longest.maxCm) return { ant: longest, cm: longest.maxCm, quarters: 0 };
+  return null;
+}
+
+/** Apps whose signal no whip will hear: a dish, a patch, or an active antenna is the only way. */
+const NEEDS_SPECIAL = new Set(['goes', 'meteor', 'satcom', 'iridium', 'gps']);
+
+/** The tip for this frequency and app, with what the connected radio adds and, given your antennas, which to use. */
+export function antennaFor(hz: number, app?: string | null, radio?: Radio, mine?: MyAntenna[]): AntennaTip {
   const mhz = hz / 1e6;
-  const base = (app && forApp(app, mhz)) || forBand(mhz);
+  let base = (app && forApp(app, mhz)) || forBand(mhz);
+  if (mine) {
+    const p = NEEDS_SPECIAL.has(app ?? '') ? null : pickAntenna(mhz, mine);
+    const way = /horizontal/.test(base.short) ? 'horizontal' : /circular|Yagi|turnstile|eggbeater/i.test(base.short) ? 'vertical (a circular or beam antenna does better)' : 'vertical';
+    if (NEEDS_SPECIAL.has(app ?? '') && !mine.some(a => a.kind === 'fixed' && mhz >= a.loMhz && mhz <= a.hiMhz))
+      base = { short: `none of yours: ${base.short}`, detail: `None of your antennas will hear this. ${base.detail}` };
+    else if (p && p.ant.kind === 'fixed') base = { short: `your ${p.ant.name}`, detail: `Use your ${p.ant.name} (made for ${p.ant.loMhz}–${p.ant.hiMhz} MHz). ${base.detail}` };
+    else if (p && p.cm !== undefined) {
+      const len = `${Math.round(p.cm)} cm (${inches(p.cm)} in)`;
+      const what = p.quarters === 0 ? `fully out (${len}): still short of a quarter wave here, so it hears less than a long wire would`
+        : p.quarters === 1 ? `pulled out to ${len}: a quarter wave`
+        : `at ${len}: ${p.quarters === 3 ? 'three' : 'five'} quarter waves, resonant like a quarter wave`;
+      const note = p.quarters! >= 5 ? ' It works, but an antenna made for this band does better.' : '';
+      base = { short: `your ${p.ant.name} at ${p.quarters === 0 ? 'full length' : len}, ${way}`,
+        detail: `Your ${p.ant.name}, ${what}, measured from the tip to the base of the connector, held ${way}.${note} ${base.detail}` };
+    }
+  }
   const extra: string[] = [];
   if (radio === 'rtlsdr' && (mhz < 24 || mhz > 1766)) extra.push(`An RTL-SDR does not reach ${mhz < 24 ? 'below 24 MHz without direct sampling (V3) or an upconverter' : 'above about 1766 MHz'}: this needs a HackRF.`);
   if (radio === 'hackrf' && mhz < 1) extra.push('A HackRF starts at 1 MHz.');

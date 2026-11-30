@@ -3804,3 +3804,14 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 .antline summary::after { content: '▾'; flex: none; }
 .antline[open] summary::after { content: '▴'; }
 .antline p { margin: 6px 0 2px; line-height: 1.45; white-space: normal; color: var(--ink); }
+/* FORK: your antennas, inside the antenna strip */
+.antline .ant-mine { margin: 8px 0 4px; }
+.antline .ant-h { letter-spacing: 1.4px; color: var(--accent2); margin-bottom: 4px; white-space: normal; }
+.antline .ant-row { display: flex; gap: 4px; align-items: center; margin: 3px 0; }
+.antline .ant-row .chip { flex: none; padding: 2px 8px; }
+.antline .ant-row i { flex: none; }
+.antline .ant-row input, .antline .ant-row select { background: var(--bg, #0a0d13); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font: inherit; }
+.antline .ant-row input[data-f="name"] { flex: 1 1 80px; min-width: 0; }
+.antline .ant-row select { flex: none; width: 64px; padding: 3px 2px; }
+.antline .ant-row input[type="number"] { flex: none; width: 52px; }
+.antline .ant-acts { display: flex; gap: 6px; margin-top: 6px; }
