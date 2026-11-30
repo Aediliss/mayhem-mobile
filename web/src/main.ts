@@ -13,6 +13,7 @@ import { SKINS, applySkin, currentSkin, loadSkin } from './theme.js';
 import { glyph } from './glyphs.js';
 import { loadLaunch, saveLaunch, noteRecent, barKeys, BAR_STARTER } from './ui/launcher.js';   // FORK: the grouped Home
 import { launcherHtml, mountLauncher } from './ui/launcher-view.js';   // FORK: the grouped Home
+import { digiGroupsHtml } from './ui/digi-groups.js';   // FORK: Ham Radio → DIGITAL under headings
 import { Scope, WF_ICON, centredLabels, rangeLabels, rowToSpec, setWaterfallLut } from './scope.js';
 import { btleChannelFreq } from './dsp/btle.js';
 import { WIDE_CENTRE, WIDE_RATE } from './dsp/blewide.js';   // FORK: BLE long range
@@ -3053,7 +3054,7 @@ function renderHam(view: HTMLElement): void {
         <div class="hamline"><span id="digi-status" class="seg">${g.mode === 'off' ? 'pick a decoder' : g.mode.toUpperCase()}</span><span id="ham-tone" class="sq" hidden></span></div>
         <div id="scope" class="panel"></div></section>
       <section class="controls">${tabs}
-        <div class="tgrid c3">${DIGI_TILES.map(([m, sub]) => `<button class="tl" data-digi="${m}"><b>${m.toUpperCase()}</b><small>${sub}</small></button>`).join('')}</div>
+        ${digiGroupsHtml(DIGI_TILES, ([m, sub]) => `<button class="tl" data-digi="${m}"><b>${m.toUpperCase()}</b><small>${sub}</small></button>`) /* FORK: the modes under headings (ui/digi-groups.ts) */}
         <div class="ctlrow"><span class="rl">MODE</span>${segHtml((['USB', 'LSB', 'CW', 'NFM'] as const).map(m => `<button data-hmode="${m}">${m}</button>`))}<button id="digi-clear" class="ib" title="clear" aria-label="clear">${CLEAR_SVG}</button></div>
         <div id="p25-panel" hidden><div class="caption">P25 · <span id="p25-head">searching for sync</span></div>
           <div class="panel dmrslot" id="p25-call"></div></div>
@@ -3591,7 +3592,7 @@ function bindFtDials(root: HTMLElement): void {
 }
 /** FORK: Olivia / Contestia tones/bandwidth presets (the common ones on the air) */
 const OLIVIA_PRESETS = ['8/250', '16/500', '32/1000', '4/125', '8/500', '16/1000', '4/250'];
-const DIGI_TILES: [string, string][] = [['auto', 'picks one'], ['cw', 'morse'], ['rtty', 'teletype'], ['psk31', 'keyboard chat'], ['psk63', 'chat, faster'], ['psk125', 'chat, fastest'], ['qpsk31', 'chat with FEC'], ['hell', 'Feld Hell, text as a picture'], ['olivia', 'MFSK, deep FEC'], ['contestia', 'Olivia, faster'], ['mfsk16', 'MFSK, robust chat'], ['mfsk32', 'MFSK, faster'], ['dominoex', 'IFK+, drift-proof'], ['thor', 'DominoEX with FEC'], ['packet', 'HF AX.25, 300 Bd, 1600/1800 Hz'], ['ale', '2G ALE calls, soundings'], ['selcall', 'HF DSC, CCIR 493 selcall'], ['q65', 'EME, scatter, weak'], ['horus', 'balloon telemetry, 4FSK'], ['afsk', 'Bell 202 / 103, V.23 text'], ['funcube', 'AO-73, EO-88 sat telemetry, 145.935 USB'], ['wwv', 'WWV / WWVH time code, 5 / 10 / 15 MHz AM'], ['freedv', 'FreeDV 1600 digital voice + text, USB'], ['freedv700d', 'FreeDV 700D: OFDM + LDPC voice, USB'] /* FORK */, ['freedv700e', 'FreeDV 700E: for fading paths, USB'] /* FORK */, ['ardop', 'ARDOP frames: calls, ACKs, 4FSK data, USB'], ['hamdrm', 'digital SSTV: EasyPal / QSSTV pictures, USB'] /* FORK */, ['ft8', '15 s slots'], ['ft4', '7.5 s slots'], ['wspr', '2 min beacons'], ['fst4w', 'beacons, deeper'], ['fst4', 'LF / MF QSOs'], ['jt65', '60 s, A / B / C'], ['jt9', '60 s, narrow'], ['wefax', 'weather charts'], ['msk144', 'meteor scatter'] /* FORK */, ['sstv', 'pictures'],
+const DIGI_TILES: [string, string][] = [['auto', 'picks one'], ['cw', 'morse'], ['rtty', 'teletype'], ['psk31', 'keyboard chat'], ['psk63', 'chat, faster'], ['psk125', 'chat, fastest'], ['qpsk31', 'chat with FEC'], ['hell', 'text as a picture'], ['olivia', 'MFSK, deep FEC'], ['contestia', 'Olivia, faster'], ['mfsk16', 'MFSK, robust chat'], ['mfsk32', 'MFSK, faster'], ['dominoex', 'IFK+, drift-proof'], ['thor', 'DominoEX with FEC'], ['packet', 'HF AX.25, 300 Bd'], ['ale', 'calls, soundings'], ['selcall', 'HF DSC, CCIR 493'], ['q65', 'EME, scatter, weak'], ['horus', 'balloon telemetry'], ['afsk', 'Bell 202 / 103, V.23'], ['funcube', 'cubesat telemetry'], ['wwv', 'time code, AM'], ['freedv', '1600: voice + text'], ['freedv700d', '700D: voice, HF'] /* FORK */, ['freedv700e', '700E: fading paths'] /* FORK */, ['ardop', 'ARQ data frames'], ['hamdrm', 'digital SSTV'] /* FORK */, ['ft8', '15 s slots'], ['ft4', '7.5 s slots'], ['wspr', '2 min beacons'], ['fst4w', 'beacons, deeper'], ['fst4', 'LF / MF QSOs'], ['jt65', '60 s, A / B / C'], ['jt9', '60 s, narrow'], ['wefax', 'weather charts'], ['msk144', 'meteor scatter'] /* FORK */, ['sstv', 'pictures'],
   ['dmr', 'digital voice'], ['p25', 'digital voice'], ['off', 'audio only']];
 function renderPtt(view: HTMLElement, tabs: string): void {
   const h = state.ham, rin = repeaterInput(h.freq);
@@ -4612,7 +4613,7 @@ function refreshIridium(): void {
     const age = now - s.last, live = age < 60_000;
     return `<div class="mt-card ${iriUi.sel === String(s.sat) ? 'sel' : ''} ${live ? '' : 'dim'}" data-irsat="${s.sat}"><div class="mt-h"><span class="mt-id">SV ${s.sat}</span><span class="mt-k"><b>${s.lat !== undefined ? `${s.lat.toFixed(1)}, ${s.lon!.toFixed(1)} · ${s.altKm} KM` : 'POSITION NOT HEARD YET'}</b><small>${esc(`beam${s.beams.size === 1 ? '' : 's'} ${[...s.beams].sort((a, b) => a - b).join(', ')}`)}</small></span><span class="mt-live ${live ? 'on' : ''}"><i></i>${live ? 'LIVE' : bleAgo(age)}</span></div>`
       + `<div class="mt-clk"><b>${s.ra + s.bc}</b><small>${s.ra} RING ALERT${s.ra === 1 ? '' : 'S'} · ${s.bc} BROADCAST${s.bc === 1 ? '' : 'S'}</small><em>${s.levelDb.toFixed(0)} dB</em></div></div>`;
-  }).join('') : emptyState('iridium');
+  }).join('') : '';   // the log under it says what to expect
   if (geo) {
     const items: GeoItem[] = sats.filter(s => s.lat !== undefined).map(s => ({ id: String(s.sat), lat: s.lat!, lon: s.lon!, label: `SV ${s.sat} · ${s.altKm} km · beam ${[...s.beams].join('/')}`, kind: 'sat' as const }));
     geo.update(items, iriUi.sel);
@@ -4666,7 +4667,7 @@ function refreshAdsl(): void {
     const also = [a.econTx ? `also ${econList(a.econTx)}` : '', a.xpdr ? (a.xpdr === 2 ? 'Mode S' : 'Mode C') : '', a.p.relay ? 'relayed' : ''].filter(Boolean).join(' · ');
     return `<div class="mt-card ${adslUi.sel === a.key ? 'sel' : ''} ${live ? '' : 'dim'}" data-adsl="${esc(a.key)}"><div class="mt-h"><span class="mt-id">${esc(a.key)}</span><span class="mt-k"><b>${esc(emer || what.toUpperCase())}</b><small>${esc(a.lat !== undefined ? `${a.lat.toFixed(4)}, ${a.lon!.toFixed(4)}` : 'no position')}${also ? ` · ${esc(also)}` : ''}</small></span><span class="mt-live ${live ? 'on' : ''}"><i></i>${live ? 'LIVE' : bleAgo(age)}</span></div>`
       + `<div class="mt-clk"><b>${a.n}</b><small>${esc(nums || 'no position report yet')}</small><em>${a.levelDb.toFixed(0)} dB</em></div></div>`;
-  }).join('') : emptyState('adsl');
+  }).join('') : '';   // the log under it says what to expect
   if (geo) {
     const items: GeoItem[] = ac.filter(a => a.lat !== undefined && now - a.fixAt < 600_000).map(a => {
       const t = a.p.traffic;
@@ -4725,7 +4726,7 @@ function refreshDsc(): void {
     const what = rest.filter(x => !/^(from|to|about) /.test(x)).join(' · ');
     return `<div class="mt-card ${dscUi.sel === i ? 'sel' : ''}" data-dsc="${i}"${red ? ' style="border-color:var(--danger)"' : ''}><div class="mt-h"><span class="mt-id"${red ? ' style="color:var(--danger)"' : ''}>${esc(kind)}</span><span class="mt-k"><small>${who}</small></span><span class="mt-live"><i></i>${esc(new Date(h.ms).toTimeString().slice(0, 8))}</span></div>`
       + (what ? `<div class="mt-clk"><small>${esc(what)}</small></div>` : '') + `</div>`;
-  }).join('') : emptyState('dsc');
+  }).join('') : '';   // the log under it says what to expect
   if (geo) {
     const items: GeoItem[] = calls.map((h, i) => ({ h, i })).filter(x => x.h.call.pos).map(({ h, i }) => ({ id: String(i), lat: h.call.pos!.lat, lon: h.call.pos!.lon, label: `${h.call.distressId ?? h.call.from}${h.call.natureName ? ` · ${h.call.natureName}` : ''}`, kind: 'ship' as const, cls: DSC_DISTRESS(h.call) ? 'talk' : undefined }));
     geo.update(items, dscUi.sel >= 0 ? String(dscUi.sel) : '');
@@ -4784,7 +4785,7 @@ function refreshBeacons(): void {
     const what = beaconLine(b).replace(/^406 /, '').split(' · ').slice(3).join(' · ');
     return `<div class="mt-card ${u.sel === b.id ? 'sel' : ''} ${age < 120_000 ? '' : 'dim'}" data-bcid="${esc(b.id)}"${red ? ' style="border-color:var(--danger)"' : ''}><div class="mt-h"><span class="mt-id"${red ? ' style="color:var(--danger)"' : ''}>${esc(b.type)} ${esc(b.id)}</span><span class="mt-k"><b>${red ? 'ALERT' : 'SELF-TEST'}</b><small>${esc(b.countryName ?? `country ${b.country}`)} · ${esc((h.hz / 1e6).toFixed(3))} MHz</small></span><span class="mt-live ${age < 60_000 ? 'on' : ''}"><i></i>${age < 60_000 ? 'LIVE' : bleAgo(age)}</span></div>`
       + `<div class="mt-clk"><b>${h.n}</b><small>${esc(what)}</small><em>${h.levelDb.toFixed(0)} dB</em></div></div>`;
-  }).join('') : emptyState('beacons');
+  }).join('') : '';   // the log under it says what to expect
   if (geo) geo.update(list.filter(h => h.b.lat !== undefined).map(h => ({ id: h.b.id, lat: h.b.lat!, lon: h.b.lon!, label: `${h.b.type} ${h.b.id.slice(0, 6)}${h.b.selfTest ? ' (test)' : ''}`, kind: 'station' as const, cls: h.b.selfTest ? undefined : 'talk' })), u.sel);
 }
 // FORK: end distress beacons
@@ -4858,7 +4859,7 @@ function refreshJam(): void {
     const lasted = on ? `for ${Math.round((now - h.at) / 1000 + 2)} s` : `lasted ${Math.max(1, Math.round(a.endS! - a.startS))} s`;
     return `<div class="mt-card ${on ? '' : 'dim'}"${on ? ' style="border-color:var(--danger)"' : ''}><div class="mt-h"><span class="mt-id"${on ? ' style="color:var(--danger)"' : ''}>${a.kind.toUpperCase()}</span><span class="mt-k"><b>${esc(h.band)}</b><small>${esc(where)}</small></span><span class="mt-live ${on ? 'on' : ''}"><i></i>${on ? 'NOW' : bleAgo(now - h.at)}</span></div>`
       + `<div class="mt-clk"><b>${new Date(h.at).toTimeString().slice(0, 8)}</b><small>${lasted}</small><em>${a.kind === 'barrage' ? `+${a.riseDb.toFixed(0)} dB floor` : `${a.peakDb.toFixed(0)} dB`}</em></div></div>`;
-  }).join('') : emptyState('jam');
+  }).join('') : '';   // the log under it says what to expect
 }
 // FORK: end jamming detection
 
@@ -4897,7 +4898,7 @@ function refreshGps(): void {
       + (j ? `<div class="kv"><span>noise floor</span><b>${j.learning ? `learning (${j.learnLeftS.toFixed(0)} s)` : `${j.riseDb >= 0 ? '+' : ''}${j.riseDb.toFixed(1)} dB on its learned level`}</b><span>strongest narrow signal</span><b>${j.carrierDb.toFixed(0)} dB over the floor</b></div>` : '');
   }
   const sats = q('#gps-sats');
-  if (sats) sats.innerHTML = r && r.sats.length ? r.sats.map((s, i) => `<div class="li row2 ${i % 2 ? 'alt' : ''}"${s.second || s.cn0 > 51 ? ' style="color:var(--danger)"' : ''}><b>PRN ${String(s.prn).padStart(2, '0')} · ${s.cn0.toFixed(0)} dB-Hz</b><span>Doppler ${s.dopplerHz >= 0 ? '+' : ''}${(s.dopplerHz / 1000).toFixed(1)} kHz · code ${s.codeChips.toFixed(1)} chips${s.second ? ` · ALSO at ${s.second.codeChips.toFixed(1)} chips, ${s.second.cn0.toFixed(0)} dB-Hz` : ''}</span><i style="display:block;height:4px;margin-top:3px;background:var(--accent);width:${Math.max(4, Math.min(100, (s.cn0 - 30) * 4)).toFixed(0)}%"></i></div>`).join('') : emptyState('gps');
+  if (sats) sats.innerHTML = r && r.sats.length ? r.sats.map((s, i) => `<div class="li row2 ${i % 2 ? 'alt' : ''}"${s.second || s.cn0 > 51 ? ' style="color:var(--danger)"' : ''}><b>PRN ${String(s.prn).padStart(2, '0')} · ${s.cn0.toFixed(0)} dB-Hz</b><span>Doppler ${s.dopplerHz >= 0 ? '+' : ''}${(s.dopplerHz / 1000).toFixed(1)} kHz · code ${s.codeChips.toFixed(1)} chips${s.second ? ` · ALSO at ${s.second.codeChips.toFixed(1)} chips, ${s.second.cn0.toFixed(0)} dB-Hz` : ''}</span><i style="display:block;height:4px;margin-top:3px;background:var(--accent);width:${Math.max(4, Math.min(100, (s.cn0 - 30) * 4)).toFixed(0)}%"></i></div>`).join('') : '';   // the log under it says what to expect
 }
 // FORK: end GPS L1 monitor
 
@@ -4975,7 +4976,7 @@ function refreshSurvey(): void {
   if (nowEl) nowEl.innerHTML = `<div class="navaid-big"${!u.site.learning && al.some(a => now - a.lastMs < 60_000) ? ' style="color:var(--danger)"' : ''}>${u.site.learning ? 'LEARNING' : 'WATCHING'}<small>${esc(u.site.site)} · span ${u.idx % spans.length + 1} of ${spans.length}: ${((c - r / 2) / 1e6).toFixed(1)}–${((c + r / 2) / 1e6).toFixed(1)} MHz · ${u.site.passesOf(c, r)} learning pass${u.site.passesOf(c, r) === 1 ? '' : 'es'} here</small></div>`
     + (u.lastGone.length && !u.site.learning ? `<div class="caption">gone from the last span: ${esc(u.lastGone.join(', '))}</div>` : '');
   const cards = q('#sv-cards');
-  if (cards) cards.innerHTML = al.length ? al.slice(0, 40).map(a => `<div class="mt-card ${now - a.lastMs < 120_000 ? '' : 'dim'}"${now - a.lastMs < 60_000 ? ' style="border-color:var(--danger)"' : ''}><div class="mt-h"><span class="mt-id">${(a.hz / 1e6).toFixed(3)} MHz</span><span class="mt-k"><b>NEW EMITTER</b><small>${(a.bwHz / 1e3).toFixed(0)} kHz wide · +${a.relDb.toFixed(0)} dB over the floor</small></span><span class="mt-live ${now - a.lastMs < 60_000 ? 'on' : ''}"><i></i>${bleAgo(now - a.lastMs)}</span></div><div class="mt-clk"><b>${a.passes}×</b><small>first ${new Date(a.firstMs).toTimeString().slice(0, 8)}</small><em>${((a.spanHz) / 1e6).toFixed(1)} MHz span</em></div></div>`).join('') : emptyState('survey');
+  if (cards) cards.innerHTML = al.length ? al.slice(0, 40).map(a => `<div class="mt-card ${now - a.lastMs < 120_000 ? '' : 'dim'}"${now - a.lastMs < 60_000 ? ' style="border-color:var(--danger)"' : ''}><div class="mt-h"><span class="mt-id">${(a.hz / 1e6).toFixed(3)} MHz</span><span class="mt-k"><b>NEW EMITTER</b><small>${(a.bwHz / 1e3).toFixed(0)} kHz wide · +${a.relDb.toFixed(0)} dB over the floor</small></span><span class="mt-live ${now - a.lastMs < 60_000 ? 'on' : ''}"><i></i>${bleAgo(now - a.lastMs)}</span></div><div class="mt-clk"><b>${a.passes}×</b><small>first ${new Date(a.firstMs).toTimeString().slice(0, 8)}</small><em>${((a.spanHz) / 1e6).toFixed(1)} MHz span</em></div></div>`).join('') : '';   // the log under it says what to expect
 }
 // FORK: end Site Survey
 
@@ -5099,7 +5100,7 @@ function refreshNrf(): void {
   const u = nrfUi, now = Date.now(), list = [...u.devs.values()].sort((a, b) => b.last - a.last);
   const st = q('#nrf-stats'); if (st) st.textContent = `${u.scan ? 'SCANNING · ' : ''}CH ${u.ch} (${2400 + u.ch} MHz) · ${u.rate >= 1e6 ? `${u.rate / 1e6}M` : '250K'} · ${list.length} ADDRESS${list.length === 1 ? '' : 'ES'}`;
   const cards = q('#nrf-cards');
-  if (cards) cards.innerHTML = list.length ? list.slice(0, 60).map(d => `<div class="mt-card ${now - d.last < 60_000 ? '' : 'dim'}"><div class="mt-h"><span class="mt-id">${esc(d.address)}</span><span class="mt-k"><b>${d.esb ? 'ESB' : 'SHOCKBURST'}</b><small>ch ${d.ch} · ${2400 + d.ch} MHz · ${d.rate >= 1e6 ? `${d.rate / 1e6} Mbit/s` : '250 kbit/s'} · CRC-${d.crc * 8}</small></span><span class="mt-live ${now - d.last < 5000 ? 'on' : ''}"><i></i>${bleAgo(now - d.last)}</span></div><div class="mt-clk"><b>${d.count}</b><small>${d.payload.length} B · ${esc(d.payload.map(x => x.toString(16).padStart(2, '0')).join(' ') || '(empty: an ACK)')}</small></div></div>`).join('') : emptyState('nrf');
+  if (cards) cards.innerHTML = list.length ? list.slice(0, 60).map(d => `<div class="mt-card ${now - d.last < 60_000 ? '' : 'dim'}"><div class="mt-h"><span class="mt-id">${esc(d.address)}</span><span class="mt-k"><b>${d.esb ? 'ESB' : 'SHOCKBURST'}</b><small>ch ${d.ch} · ${2400 + d.ch} MHz · ${d.rate >= 1e6 ? `${d.rate / 1e6} Mbit/s` : '250 kbit/s'} · CRC-${d.crc * 8}</small></span><span class="mt-live ${now - d.last < 5000 ? 'on' : ''}"><i></i>${bleAgo(now - d.last)}</span></div><div class="mt-clk"><b>${d.count}</b><small>${d.payload.length} B · ${esc(d.payload.map(x => x.toString(16).padStart(2, '0')).join(' ') || '(empty: an ACK)')}</small></div></div>`).join('') : '';   // the log under it says what to expect
 }
 // FORK: end nRF24
 
@@ -5132,7 +5133,7 @@ function renderAtv(view: HTMLElement): void {
       <div class="ctlrow">${segHtml([['US', 'US NTSC'], ['EU', 'EUROPE PAL']].map(([k, l]) => `<button data-atvr="${k}" class="${u.region === k ? 'on' : ''}">${l}</button>`))}<button id="atv-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button></div>
       <div id="atv-now" class="caption"></div>
       <canvas id="atv-pic" class="panel" width="360" height="240" style="width:100%;max-width:480px;aspect-ratio:4/3;image-rendering:pixelated;background:#000"></canvas>
-      <div id="atv-grid" class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px"></div>
+      <div id="atv-grid" class="chipgrid"></div>
       <div class="note about">Analog broadcast TV, receive only: the vision carrier (AM, vestigial sideband, negative modulation) is mixed down and its envelope is the composite video; the FPV app's video code finds the standard (NTSC or PAL, by the line rate) and draws each field in black and white. Colour and sound are not decoded. Channels are the vision carriers of US channels 2-36 and European E2-E12 and 21-69. Most countries have switched analog TV off; what is left: low-power stations, a few countries, CCTV and RF modulators (an old console or VCR on channel 3 / 4, or E36). A HackRF at 20 MS/s gives the full picture; a dongle's 2.4 MS/s a blurred one.</div>
     </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
@@ -5175,7 +5176,7 @@ function renderDab(view: HTMLElement): void {
     <section class="controls">
       <div class="ctlrow"><button id="dab-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button><span id="dab-now" class="caption"></span></div>
       <div id="dab-ens" class="panel list"></div>
-      <div id="dab-grid" class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px"></div>
+      <div id="dab-grid" class="chipgrid"></div>
       <div class="note about">DAB (Eureka-147), receive only, written from ETSI EN 300 401: transmission mode I at 2.048 MS/s (1536 carriers, π/4 D-QPSK). The null symbol and phase reference give timing and the carrier offset; the Fast Information Channel is depunctured, Viterbi decoded and descrambled; its FIBs (CRC-checked) name the ensemble, its services (DAB or DAB+, bit rate, protection) and its sub-channels. Tap a DAB+ service to play it: its sub-channel is time de-interleaved, EEP decoded and descrambled, the audio super frames checked (Reed-Solomon, Fire code, each AU's CRC) and the HE-AAC handed to the browser's own decoder (WebCodecs). Classic DAB services play too: UEP or EEP decoded, their MPEG Layer II frames decoded here (a port of kjmp2).</div>
     </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
@@ -5277,7 +5278,7 @@ function renderAtsc3(view: HTMLElement): void {
     <section class="controls">
       <div class="ctlrow"><button id="atsc3-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button><span id="atsc3-now" class="caption"></span></div>
       <div id="atsc3-info" class="panel list"></div>
-      <div id="atsc3-grid" class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px"></div>
+      <div id="atsc3-grid" class="chipgrid"></div>
       <div class="note about">ATSC 3.0 (NextGen TV), receive only, written from ATSC A/321 (System Discovery and Signaling): the bootstrap that starts every physical-layer frame, at 6.144 MS/s. Symbol 0 (CAB) is found by its repeated part and identified by correlation with each version's Zadoff-Chu × PN sequence (major 0 / 1, minor 0-7), which also gives its timing and frequency; symbols 1-3 (BCA) each carry 8 bits as a Gray-coded cyclic shift; the last one is phase inverted. Shown: version, emergency-alert wake-up bits, minimum time to the next frame, system bandwidth, post-bootstrap sample rate and the preamble structure code. The frames' contents (L1 signalling, LDPC, services) are not decoded.</div>
     </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
@@ -5343,8 +5344,8 @@ function renderDect(view: HTMLElement): void {
   view.innerHTML = `
     <section class="${visCls('dect')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="controls">
-      <div class="row">${segHtml((['EU', 'US'] as const).map(r => `<button data-dectr="${r}" class="${r === u.region ? 'on' : ''}">${r === 'EU' ? 'EUROPE 1880–1900' : 'US DECT 6.0 1920–1930'}</button>`))}</div>
-      <div class="row" style="flex-wrap:wrap">${list.map(c => `<button class="chip${c === u.ch && !u.scan ? ' on' : ''}" data-dectch="${c}">${c} · ${(dectFreq(c) / 1e6).toFixed(3)}</button>`).join('')}<button id="dect-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button></div>
+      <div class="ctlrow">${segHtml((['EU', 'US'] as const).map(r => `<button data-dectr="${r}" class="${r === u.region ? 'on' : ''}" title="${r === 'EU' ? '1880–1900 MHz' : '1920–1930 MHz'}">${r === 'EU' ? 'EUROPE' : 'US DECT 6.0'}</button>`))}</div>
+      <div class="chipgrid">${list.map(c => `<button class="chip${c === u.ch && !u.scan ? ' on' : ''}" data-dectch="${c}">${c} · ${(dectFreq(c) / 1e6).toFixed(3)}</button>`).join('')}<button id="dect-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button></div>
       <div id="dect-stats" class="caption"></div>
       <div id="dect-cards" class="panel list"></div>
       <div id="dect-log">${logHtml('dect', 'listening…')}</div>
@@ -5382,12 +5383,12 @@ function gsmTune(): void {
   }, 250);
 }
 function renderGsm(view: HTMLElement): void {
-  const u = gsmUi, bands: [GsmBand, string][] = [['GSM850', '850 · 869–894'], ['GSM900', '900 · 925–960'], ['DCS1800', '1800 · 1805–1880'], ['PCS1900', '1900 · 1930–1990']];
+  const u = gsmUi, bands: [GsmBand, string, string][] = [['GSM850', '850', '869–894 MHz'], ['GSM900', '900', '925–960 MHz'], ['DCS1800', '1800', '1805–1880 MHz'], ['PCS1900', '1900', '1930–1990 MHz']];
   view.innerHTML = `
     <section class="${visCls('gsm')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="panel controls">
-      <div class="row">${segHtml(bands.map(([b, t]) => `<button data-gsmb="${b}" class="${b === u.band ? 'on' : ''}">${t}</button>`))}</div>
-      <div class="row"><label class="caption">ARFCN <input id="gsm-arfcn" type="number" inputmode="numeric" style="width:6em" value="${u.arfcn}"></label><button id="gsm-go" class="chip">TUNE</button><button id="gsm-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button></div>
+      <div class="ctlrow">${segHtml(bands.map(([b, t, r]) => `<button data-gsmb="${b}" class="${b === u.band ? 'on' : ''}" title="${b} · ${r}">${t}</button>`))}</div>
+      <div class="ctlrow"><span class="rl">ARFCN</span><input id="gsm-arfcn" class="txin num" type="number" inputmode="numeric" style="width:80px" value="${u.arfcn}"><button id="gsm-go" class="chip">TUNE</button><button id="gsm-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button></div>
       <div id="gsm-stats" class="caption"></div>
       <div id="gsm-cards" class="panel list"></div>
       <div id="gsm-log">${logHtml('gsm', 'listening…')}</div>
@@ -5443,8 +5444,8 @@ function renderHalow(view: HTMLElement): void {
   view.innerHTML = `
     <section class="${visCls('halow')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="panel controls">
-      <div class="row">${segHtml(Object.entries(HALOW_REGIONS).map(([k, g]) => `<button data-hlr="${k}" class="${k === u.region ? 'on' : ''}" title="${g.name} MHz">${k}</button>`))}</div>
-      <div class="row wrap">${wins.map((f, i) => `<button class="chip${i === u.win ? ' on' : ''}" data-hlw="${i}">${halowWinLabel(u.region, f)}</button>`).join('')}<button id="hl-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button></div>
+      <div class="ctlrow">${segHtml(Object.entries(HALOW_REGIONS).map(([k, g]) => `<button data-hlr="${k}" class="${k === u.region ? 'on' : ''}" title="${g.name} MHz">${k}</button>`))}</div>
+      <div class="chipgrid">${wins.map((f, i) => `<button class="chip${i === u.win ? ' on' : ''}" data-hlw="${i}">${halowWinLabel(u.region, f)}</button>`).join('')}<button id="hl-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button></div>
       <div id="hl-stats" class="caption"></div>
       <div id="hl-cards" class="panel list"></div>
       <div id="hl-log">${logHtml('halow', 'listening…')}</div>
@@ -5509,8 +5510,8 @@ function renderNr(view: HTMLElement): void {
   view.innerHTML = `
     <section class="${visCls('nr')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="panel controls">
-      <div class="row" style="flex-wrap:wrap">${NR_BANDS.map(b => `<button class="chip${b.id === u.band ? ' on' : ''}" data-nrb="${b.id}">${b.id} · ${b.scs} kHz</button>`).join('')}</div>
-      <div class="row"><label class="caption">GSCN <input id="nr-gscn" type="number" inputmode="numeric" style="width:6em" value="${u.gscn || ''}"></label><button id="nr-go" class="chip">TUNE</button><button id="nr-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button></div>
+      <div class="chipgrid">${NR_BANDS.map(b => `<button class="chip${b.id === u.band ? ' on' : ''}" data-nrb="${b.id}">${b.id} · ${b.scs} kHz</button>`).join('')}</div>
+      <div class="ctlrow"><span class="rl">GSCN</span><input id="nr-gscn" class="txin num" type="number" inputmode="numeric" style="width:80px" value="${u.gscn || ''}"><button id="nr-go" class="chip">TUNE</button><button id="nr-scan" class="chip${u.scan ? ' on' : ''}">SCAN</button></div>
       <div id="nr-stats" class="caption"></div>
       <div id="nr-cards" class="panel list"></div>
       <div id="nr-log">${logHtml('nr', 'listening…')}</div>
@@ -5549,9 +5550,9 @@ function renderGoes(view: HTMLElement): void {
     <section class="${visCls('goes')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="panel controls">
       <div id="goes-stats" class="caption"></div>
-      <div id="goes-imgs" class="panel"></div>
-      <div id="goes-texts" class="panel list"></div>
-      <div id="goes-files" class="panel list"></div>
+      <div id="goes-imgs" class="panel" hidden></div>
+      <div id="goes-texts" class="panel list" hidden></div>
+      <div id="goes-files" class="panel list" hidden></div>
       <div id="goes-log">${logHtml('goes', 'listening…')}</div>
       <div class="note about">GOES-R series HRIT, receive only: BPSK at 927 kbaud on 1694.1 MHz, the K=7 code, Reed-Solomon, CCSDS packets, LRIT files. Images (ABI products, Rice-compressed, assembled from their segments), administrative messages and EMWIN weather text are shown as they arrive; every file is listed. Written from NOAA's LRIT mission data document and CCSDS 121.0 / 131.0, with goestools (BSD-2-Clause) as the guide. Needs a dish and a filtered LNA pointed at GOES-East or GOES-West; an RTL-SDR or a HackRF at 2.4 MS/s.</div>
     </section>`;
@@ -5565,14 +5566,15 @@ function refreshGoes(): void {
   const im = q('#goes-imgs');
   if (im) {
     const list = [...u.imgs.entries()].sort((a, b) => b[1].at - a[1].at).slice(0, 6);
-    if (!list.length) im.innerHTML = '<div class="caption">no image yet</div>';
+    im.hidden = !list.length;   // each panel shows once it has something
+    if (!list.length) im.innerHTML = '';
     else {
       im.innerHTML = list.map(([k, g]) => `<figure style="margin:4px 0"><canvas data-goesimg="${esc(k)}" width="${g.w}" height="${g.h}" style="width:100%;max-width:${Math.min(g.w, 640)}px;image-rendering:auto;background:#000"></canvas><figcaption class="caption">${esc(g.name)} · ${g.segs}/${g.maxSeg} segments${g.ancillary ? ` · ${esc(g.ancillary.replace(/;/g, ' · '))}` : ''}</figcaption></figure>`).join('');
       qa<HTMLCanvasElement>('[data-goesimg]', im).forEach(cv => { const g = u.imgs.get(cv.dataset.goesimg!); if (!g) return; const ctx = cv.getContext('2d')!, id = ctx.createImageData(g.w, g.h); for (let i = 0; i < g.px.length; i++) { const v = g.px[i]; id.data[4 * i] = id.data[4 * i + 1] = id.data[4 * i + 2] = v; id.data[4 * i + 3] = 255; } ctx.putImageData(id, 0, 0); });
     }
   }
-  const tx = q('#goes-texts'); if (tx) tx.innerHTML = u.texts.slice(-8).reverse().map(t => `<div class="li"><b>${esc(t.name)}</b><pre style="white-space:pre-wrap;margin:4px 0;font-size:11px;max-height:12em;overflow:auto">${esc(t.text.slice(0, 2000))}</pre></div>`).join('') || '<div class="li"><small>no text yet</small></div>';
-  const fl = q('#goes-files'); if (fl) fl.innerHTML = u.files.slice(-30).reverse().map(f => `<div class="li"><b>${esc(f.name)}</b> <small>${esc(f.type)} · ${f.bytes} bytes · VC ${f.vcid} · APID ${f.apid}${f.product >= 0 ? ` · product ${f.product}` : ''}</small></div>`).join('') || '<div class="li"><small>no file yet</small></div>';
+  const tx = q('#goes-texts'); if (tx) tx.hidden = !u.texts.length; if (tx) tx.innerHTML = u.texts.slice(-8).reverse().map(t => `<div class="li"><b>${esc(t.name)}</b><pre style="white-space:pre-wrap;margin:4px 0;font-size:11px;max-height:12em;overflow:auto">${esc(t.text.slice(0, 2000))}</pre></div>`).join('') || '<div class="li"><small>no text yet</small></div>';
+  const fl = q('#goes-files'); if (fl) fl.hidden = !u.files.length; if (fl) fl.innerHTML = u.files.slice(-30).reverse().map(f => `<div class="li"><b>${esc(f.name)}</b> <small>${esc(f.type)} · ${f.bytes} bytes · VC ${f.vcid} · APID ${f.apid}${f.product >= 0 ? ` · product ${f.product}` : ''}</small></div>`).join('') || '<div class="li"><small>no file yet</small></div>';
 }
 function onGoes(m: Record<string, unknown>): void {
   const u = goesUi;
@@ -5591,7 +5593,7 @@ function renderMeteor(view: HTMLElement): void {
     <section class="${visCls('meteor')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="panel controls">
       <div id="met-stats" class="caption"></div>
-      <div class="row" style="flex-wrap:wrap">${views.map(([k, t]) => `<button class="chip${k === u.view ? ' on' : ''}" data-metv="${k}">${t}</button>`).join('')}<button id="met-clear" class="chip">CLEAR</button></div>
+      <div class="chipgrid">${views.map(([k, t]) => `<button class="chip${k === u.view ? ' on' : ''}" data-metv="${k}">${t}</button>`).join('')}<button id="met-clear" class="chip">CLEAR</button></div>
       <div class="panel" style="overflow:auto;max-height:70vh"><canvas id="met-img" width="${MSU_W}" height="1" style="width:100%;background:#000"></canvas></div>
       <div id="met-log">${logHtml('meteor', 'listening…')}</div>
       <div class="note about">Meteor-M N2-3 / N2-4 HRPT, receive only: 665.4 kbit/s phase modulation on 1700 MHz, 1024-byte frames, the MSU-MR imager's six channels (1572 pixels, 10 bits; 1–3 visible and near infrared, 4–6 infrared) a line at a time. Frame and pixel layout as SatDump (GPL-3.0) reads them; the demodulator is our own. Needs a small dish or a helix tracking the pass, an LNA and a HackRF at 3 MS/s.</div>
@@ -5655,7 +5657,7 @@ function refreshNavtex(): void {
     return `<div class="pcard alert cl-alert" style="--al:${color}"><div class="pc-h"><span class="pc-b">${esc(m.subject)}</span><span class="pc-t">${esc(new Date(ms).toTimeString().slice(0, 8))}</span><span class="pc-r">${esc(`${m.khz} kHz · ${m.id}`)}</span></div>`
       + `<div class="cl-when">station ${esc(m.b1)} · serial ${esc(m.serial)}${n > 1 ? ` · heard ${n} times` : ''}${m.complete ? '' : ' · incomplete'}${m.errors ? ` · ${m.errors} unreadable` : ''}</div>`
       + `<div class="cl-msg"><p style="white-space:pre-wrap">${esc(m.text)}</p></div></div>`;
-  }).join('') : emptyState('navtex');
+  }).join('') : '';   // the log under it says what to expect
 }
 // FORK: end NAVTEX
 // FORK: ------------------------------------------------------------------------------- Drones (DJI DroneID)
@@ -5713,7 +5715,7 @@ function refreshDrone(): void {
     + `<div class="kv"><span><b>${esc(f.serial || 'no serial')}</b></span><span>${agoShort(now - d.last)} ago · ${d.n} frame${d.n === 1 ? '' : 's'} · product type ${f.productType}</span></div>`
     + [['Drone', pos(f.lat, f.lon)], ['Height · altitude', `${f.height} · ${f.altitude} (as sent)`], ['Velocity N · E · up', `${f.vNorth} · ${f.vEast} · ${f.vUp} (as sent)`], ['Yaw', `${f.yaw} (as sent)`],
       ['Pilot', pos(f.pilotLat, f.pilotLon)], ['Home point', pos(f.homeLat, f.homeLon)], ['Sequence', `${f.seq} · state 0x${f.state.toString(16).padStart(4, '0')}${f.uuid ? ` · UUID ${esc(f.uuid)}` : ''}`], ['Received', `${(d.cfo / 1000).toFixed(1)} kHz off · frame CRC ${f.crcOk ? 'good' : 'bad'}`]]
-      .map(([a, b]) => `<div class="kv"><span>${a}</span><span>${esc(b)}</span></div>`).join('') + '</div>'; }).join('') : emptyState('droneid');
+      .map(([a, b]) => `<div class="kv"><span>${a}</span><span>${esc(b)}</span></div>`).join('') + '</div>'; }).join('') : '';   // the log under it says what to expect
   qa<HTMLElement>('[data-djisel]').forEach(el => el.onclick = () => { droneUi.sel = droneUi.sel === el.dataset.djisel ? '' : el.dataset.djisel!; refreshDrone(); });
   const mapEl = q('#dji-map'), items: GeoItem[] = [], lines: [[number, number], [number, number]][] = [];
   for (const [k, d] of list) {
@@ -5735,7 +5737,7 @@ function renderFpv(view: HTMLElement): void {
     <section class="${visCls('fpv')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="controls">${why ? `<div class="note warn">${esc(radio!.label)} cannot receive this: ${esc(why)}. A HackRF covers 5.8 GHz at 20 MS/s.</div>` : ''}
       <div class="row"><button class="chip" id="fpv-scan" title="step through every channel">SCAN</button><span id="fpv-now" class="caption"></span></div>
-      <div id="fpv-grid" class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px"></div>
+      <div id="fpv-grid" class="chipgrid"></div>
       <div class="panel" style="margin-top:6px"><canvas id="fpv-pic" width="320" height="240" style="width:100%;image-rendering:pixelated;background:#000"></canvas></div>
       <div class="note about">Analog FPV video, receive only: the composite video an analog FPV transmitter sends as wideband FM on the 5.8 GHz channel grid (bands A, B, E, F / IRC, R raceband, L lowband). SCAN looks at each channel in turn and marks the ones carrying video (by their line rate: NTSC or PAL) with their strength; tap one to watch it, drawn in black and white from its sync pulses. Digital FPV (DJI, Walksnail, HDZero) is not video to this and is not shown. Needs a HackRF at 20 MS/s.</div>
     </section>`;

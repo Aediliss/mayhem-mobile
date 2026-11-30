@@ -14,12 +14,13 @@ export function exportSettingsHtml(bus: ExportBus, opts: { mqtt: boolean } = { m
   const fmt = WS_FORMATS.map(([id, label]) => `<button class="chip ${c.ws.format === id ? 'on' : ''}" data-exfmt="${id}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${c.ws.format === id}">${id.toUpperCase()}</button>`).join('');
   return `<section class="sset" id="sec-export"><div class="sset-h">EXPORT</div>
     ${row('Export decodes', 'Off by default. Sends what the decoders find to the outputs switched on below; nothing leaves this browser unless you set up a network output.', sw('ex-on', c.enabled, 'Export decodes'))}
-    ${row('Decode log', 'Every result as JSON lines, kept in this page (last 20,000) to download.', `${sw('ex-log', c.log, 'Decode log')}<button id="ex-dl" class="tog">DOWNLOAD</button><button id="ex-clr" class="tog">CLEAR</button>`)}
+    ${row('Decode log', 'Every result as JSON lines, kept in this page (last 20,000) to download.', sw('ex-log', c.log, 'Decode log'))}
+    <div class="chipgrid"><button id="ex-dl" class="chip">DOWNLOAD LOG</button><button id="ex-clr" class="chip">CLEAR LOG</button></div>
     ${row('Webhook', 'POSTs batches of results as JSON every 2 s. The server must allow this page (CORS) and use https unless it is on localhost.', sw('ex-wh', c.webhook.on, 'Webhook'))}
     ${input('ex-wh-url', c.webhook.url, 'https://example.com/hook', 'url', 'Webhook URL')}
     ${row('WebSocket stream', 'Streams one format to a WebSocket server. For tools that listen on TCP (readsb, OpenCPN, Direwolf) put a bridge such as websockify in front. From the https site only ws://localhost or wss:// work.', sw('ex-ws', c.ws.on, 'WebSocket stream'))}
     ${input('ex-ws-url', c.ws.url, 'ws://localhost:30005', 'url', 'WebSocket URL')}
-    <div class="row" style="flex-wrap:wrap;gap:4px;margin-top:6px">${fmt}</div>
+    <div class="chipgrid">${fmt}</div>
     ${opts.mqtt ? `${row('MQTT', 'Publishes results to an MQTT broker over WebSockets (Mosquitto: listener 9001 + protocol websockets). The password is stored in this browser.', sw('ex-mq', c.mqtt.on, 'MQTT'))}
     ${input('ex-mq-url', c.mqtt.url, 'ws://localhost:9001', 'url', 'MQTT broker URL')}${input('ex-mq-topic', c.mqtt.topic, 'topic prefix: mayhemmobile', 'text', 'MQTT topic prefix')}
     <div class="row" style="gap:6px">${input('ex-mq-user', c.mqtt.user, 'user (optional)', 'text', 'MQTT user')}${input('ex-mq-pass', c.mqtt.pass, 'password (optional)', 'password', 'MQTT password')}</div>
