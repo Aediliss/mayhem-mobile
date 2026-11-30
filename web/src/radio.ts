@@ -153,6 +153,7 @@ export const APP_NEEDS: Record<string, AppNeeds> = {
   btbr: { freqHz: 2_441_000_000 },   // FORK: Bluetooth Classic (2.4 GHz: a HackRF)
   dect: { freqHz: 1_897_344_000 },   // FORK: DECT (1.9 GHz: a HackRF)
   meteor: { freqHz: 1_700_000_000, rateHz: 3_000_000 },   // FORK: Meteor HRPT (1.7 GHz at 3 MS/s: a HackRF, a dish and an LNA)
+  halow: { freqHz: 931_000_000, rateHz: 2_000_000 },   // FORK: Wi-Fi HaLow (863–931 MHz at 2 MS/s: an RTL-SDR or a HackRF)
   goes: { freqHz: 1_694_100_000, rateHz: 2_400_000 },   // FORK: GOES HRIT (1694.1 MHz: an RTL-SDR reaches it; a dish and an LNA either way)
   nr: { freqHz: 2_506_950_000, rateHz: 7_680_000 },   // FORK: 5G NR (an SSB is 3.6 or 7.2 MHz wide: a HackRF)
   amhd: { freqHz: 910_000, rateHz: 2_976_750 },   // FORK: AM HD (MW: an RTL-SDR with direct sampling, or a HackRF from 1 MHz)

@@ -24,6 +24,7 @@ import { Atsc3Processor } from './dsp/atsc3/proc.js';   // FORK: ATSC 3.0
 import { BrProcessor } from './dsp/btbr.js';   // FORK: Bluetooth Classic
 import { DectProcessor } from './dsp/dect.js';   // FORK: DECT
 import { GsmProcessor, type GsmBand } from './dsp/gsm/rx.js';   // FORK: GSM BCCH
+import { HalowProcessor } from './dsp/halow/proc.js';   // FORK: Wi-Fi HaLow
 import { NrProcessor } from './dsp/nr/proc.js';   // FORK: 5G NR SSB / MIB
 import { GoesProcessor } from './dsp/goes/proc.js';   // FORK: GOES HRIT
 import { MeteorProcessor } from './dsp/meteor/proc.js';   // FORK: Meteor HRPT
@@ -205,6 +206,7 @@ const atsc3 = new Atsc3Processor(emit);   // FORK: ATSC 3.0 (dsp/atsc3/)
 const btbr = new BrProcessor(emit);   // FORK: Bluetooth Classic (dsp/btbr.ts)
 const dect = new DectProcessor(emit);   // FORK: DECT (dsp/dect.ts)
 const gsm = new GsmProcessor(emit);   // FORK: GSM BCCH (dsp/gsm)
+const halow = new HalowProcessor(emit);   // FORK: Wi-Fi HaLow (dsp/halow)
 const nr = new NrProcessor(emit);   // FORK: 5G NR SSB / MIB (dsp/nr)
 const goes = new GoesProcessor(emit);   // FORK: GOES HRIT (dsp/goes)
 const meteor = new MeteorProcessor(emit);   // FORK: Meteor HRPT (dsp/meteor)
@@ -770,6 +772,7 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'goes': goes.baud = Number(m.goesBaud ?? 927_000); return goes;   // FORK: GOES HRIT
     case 'nr': nr.gscn = Number(m.nrGscn ?? 0); nr.freqHz = Number(m.nrHz ?? 0); nr.scs = Number(m.nrScs ?? 30) === 15 ? 15 : 30; nr.lmax = Number(m.nrLmax ?? 4); nr.sib1 = (m.nrSib1 ?? null) as typeof nr.sib1; return nr;   // FORK: 5G NR (+ SIB1 mode)
     case 'gsm': gsm.arfcn = Number(m.gsmArfcn ?? 1); gsm.band = (m.gsmBand ?? 'GSM900') as GsmBand; return gsm;   // FORK: GSM BCCH
+    case 'halow': halow.centerHz = centreHz; return halow;   // FORK: Wi-Fi HaLow
     case 'nrf': nrf.rx.rateBps = Number(m.nrfRate ?? 2e6); nrf.rx.offsetHz = Number(m.nrfOffset ?? -1e6); nrf.rx.legacy = !!m.nrfLegacy; return nrf;   // FORK: nRF24
     case 'fox': fox.meter.offsetHz = Number(m.foxOffsetHz ?? -250_000); fox.meter.bwHz = Number(m.foxBw ?? 25_000); return fox;   // FORK: Fox Hunt
     case 'survey': survey.begin(Number(m.surveyHz) || centreHz); return survey;   // FORK: Site Survey (each span's pass goes out on the next)

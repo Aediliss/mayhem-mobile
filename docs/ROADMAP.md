@@ -210,7 +210,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | Wireless · GSM BCCH: new GSM Cells app, 2G base stations by BSIC, network, LAC and cell ID from the FCCH, SCH and System Information (see the GSM BCCH note) | 3GPP TS 45.002 / 45.003 / 44.018; gr-gsm, libosmocore for bit orders and the SCH field layout | gr-gsm GPL-3.0-or-later ✔ · libosmocore gsm0503_coding.c GPL-2.0+ ✔ (file headers; layouts only, no code) |
 | [x] | Wireless · 5G NR SSB / MIB: new 5G NR Cells app, cells by PCI, beams (SSB index) and MIB from the SS/PBCH block; polar CA-SCL decoder (see the 5G NR note) | 3GPP TS 38.211 / 38.212 / 38.213 / 38.331 / 38.104; the polar reliability sequence via Sionna's polar_5G.csv; py3gpp's MATLAB known-answer BCH vector as a test | Sionna Apache-2.0 ✔ (a spec table) · py3gpp AGPL-3.0: used only to check output, no code taken |
 | [x] | Wireless · 5G NR SIB1: READ SIB1 on a 5G NR cell: CORESET#0 / Type0-PDCCH, DCI 1_0 (SI-RNTI), PDSCH (LDPC base graph 2), SIB1 UPER → networks, TAC, NR cell identity (see the 5G NR SIB1 note) | 3GPP TS 38.211 / 212 / 213 / 214 / 331 (tables checked against ETSI TS 138 21x V15.3.0); base graph 2 via Sionna's 5G_bg2.csv | Sionna Apache-2.0 ✔ (a spec table) |
-| [ ] | Wireless: Wi-Fi HaLow (802.11ah) — **blocked: needs IEEE 802.11-2020 clause 23 (S1G PHY); the owner is fetching it (IEEE GET Program).** No licence-compatible S1G preamble source found: gr-wifi-halow has no LICENSE file; jirimilos/802.11ah-af-phy-sim (MIT) models only the data symbols; ns-3 is GPL-2.0-only | IEEE 802.11-2020 cl. 23 | — |
+| [x] | Wireless: Wi-Fi HaLow (802.11ah) — written from IEEE Std 802.11-2024 clause 23 (S1G PHY) and 9.3.4.3 (S1G Beacon), supplied by the owner (IEEE GET Program); no third-party code (gr-wifi-halow has no LICENSE file; ns-3 is GPL-2.0-only) | IEEE 802.11-2024 cl. 23 | ✔ (own implementation) |
 
 ## Notes on upstream code already in the tree
 
@@ -1555,3 +1555,23 @@ for "or later" first.
   Verification: Chromium at iPhone 13 and 1400×900, no console errors; search, fold, EDIT / hide / DONE, RECENT and the
   bar exercised; the test checks every app in main.ts's APPS sits in exactly one group and has a glyph. Next: the app
   screens one at a time (long about text, crowded control columns), as the user picks them.
+- **Wi-Fi HaLow** (`dsp/halow/{phy,mac,proc}.ts`; FORK edits in the worker (the processor, `case 'halow'`), main.ts (the app:
+  region, the 2 MHz windows, SCAN, the access point cards; AppId, APPS, EMPTY, FORK_WF_APPS, the message route), radio.ts
+  (APP_NEEDS: 931 MHz at 2 MS/s), ui/launcher.ts and ui/glyphs-fork.ts; `test/halow.test.ts`, `test/lib/halow.ts` (a
+  transmitter written from the same clauses)): written from IEEE Std 802.11-2024 clause 23. One 2 MHz window at 2 MS/s:
+  the S1G_SHORT 2 MHz PPDU on the whole window (64-point FFT, QBPSK SIG) and the S1G_1M PPDU on each 1 MHz half (32-point
+  FFT, 4-symbol STF and LTF1, the six-symbol SIG with MCS 10 repetition), single stream, BCC, fixed pilots, MCS 0–9 and
+  1 MHz MCS 10, normal and short GI. Schmidl-Cox on the STF's 8 µs period (lag N/4; a plateau that outlasts an STF is a
+  carrier and is skipped), LTF1 timing by cross-correlation (adjacent lags summed: a decimated or real stream lands
+  between samples), fine CFO from LTF1's repetition relative to the coarse estimate, the channel from LTF1, pilot phase
+  per symbol, soft demapping weighted by |H|², the S1G interleavers (1 MHz 8 columns, 2 MHz 13), depuncturing, upstream's
+  Viterbi, the scrambler seed from SERVICE, the FCS. MAC: the S1G Beacon (Extension frame, its own Frame Control bits:
+  Next TBTT, Short SSID, ANO, BSS BW, Security), the S1G Beacon Compatibility (beacon interval), S1G Operation (width,
+  operating class, primary / center channel → MHz by Annex E) and RSN elements; probe responses name a short SSID.
+  Identity and metadata only. LDPC, STBC, traveling pilots, more than one stream and 4 / 8 / 16 MHz PPDUs are noted from
+  their SIG, not decoded. Verification: the SIG CRC gives the standard's own worked example (0101); synthetic round trips
+  for 2 MHz MCS 0, 2, 4 (short GI, an echo), 7, 8 and 1 MHz MCS 0, 1 (short GI), 3, 10 on both halves with ±3 kHz offsets;
+  2 MHz MCS 0 decodes every frame at 3.9 dB SNR, 1 MHz at 4.4 dB (MCS 10 some at 2 dB); noise and a carrier give
+  nothing, a carrier at 0.5 s per second of samples. Not checked against a real access point. Hardware: an RTL-SDR or a
+  HackRF with a 900 MHz antenna near a HaLow access point or gateway, SCAN on, or tap the window of its channel;
+  compare the SSID, BSSID and channel with the gateway's own status page.
