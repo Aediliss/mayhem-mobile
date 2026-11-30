@@ -13,12 +13,12 @@ export function aliasSettingsHtml(): string {
   return `<section class="sset" id="sec-alias"><div class="sset-h">ALIASES</div>
     <div class="srow" data-keys="aliases talkgroup names unit names radioreference op25 sdrtrunk import csv tsv xml"><div class="srl"><b>Talkgroup and unit names</b><small>Dispatch shows these beside the numbers. Import a RadioReference talkgroup CSV, an OP25 tag file (talkgroups or radio IDs, one per line: the number, a tab, the name) or an SDRTrunk playlist XML. A list can apply to every system or to one protocol. Kept in this browser only.</small></div></div>
     <div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap">
-      <select id="al-proto" class="txin" aria-label="Protocol the list applies to" style="flex:1">${ALIAS_PROTOS.map(p => `<option value="${p}">${p === 'ALL' ? 'every system' : p}</option>`).join('')}</select>
-      <select id="al-kind" class="txin" aria-label="What an OP25 file holds" style="flex:1"><option value="tg">OP25 file: talkgroups</option><option value="unit">OP25 file: radio IDs</option></select>
+      <select id="al-proto" class="txin" aria-label="Protocol the list applies to" style="flex:1 1 150px;min-width:0">${ALIAS_PROTOS.map(p => `<option value="${p}">${p === 'ALL' ? 'every system' : p}</option>`).join('')}</select>
+      <select id="al-kind" class="txin" aria-label="What an OP25 file holds" style="flex:1 1 150px;min-width:0"><option value="tg">OP25: talkgroups</option><option value="unit">OP25: radio IDs</option></select>
       <button id="al-import" class="tog">IMPORT FILE</button><input id="al-file" type="file" accept=".csv,.tsv,.txt,.xml" hidden multiple>
     </div>
     <div class="row" style="margin-top:6px"><span id="al-status" class="caption"></span></div>
-    <div id="al-list" class="panel list" style="margin-top:6px"></div>
+    <div id="al-list" class="panel list" style="margin-top:6px" hidden></div>
   </section>`;
 }
 
@@ -34,6 +34,7 @@ export function bindAliasSettings(root: ParentNode, changed: () => void): void {
     draw(); changed();
   };
   const draw = () => {
+    list.hidden = !lists.length;
     list.innerHTML = lists.length ? lists.map((l, i) => {
       const tg = l.entries.filter(e => e.kind === 'tg').length, un = l.entries.length - tg;
       return `<div class="li row2 ${i % 2 ? 'alt' : ''}"><span style="text-align:left">${esc(l.name)} · ${esc(l.format)} · ${l.proto === 'ALL' ? 'every system' : esc(l.proto)} · ${tg} talkgroups${un ? ` · ${un} units` : ''}</span><button class="link" data-aldel="${i}" aria-label="remove ${esc(l.name)}">✕</button></div>`;

@@ -42,7 +42,7 @@ class Broker implements WsLike {
 }
 
 const F007 = { model: 'Ambientweather-F007TH', id: 51, channel: 3, battery_ok: 1, temperature_F: 70.2, humidity: 44, mic: 'CRC' };
-const OPTS = { url: 'ws://localhost:9001', topic: 'madmobile', user: '', pass: '', ha: true, clientId: 'mm-test', keepAlive: 60 };
+const OPTS = { url: 'ws://localhost:9001', topic: 'mayhemmobile', user: '', pass: '', ha: true, clientId: 'mm-test', keepAlive: 60 };
 
 test('sink: asks for the "mqtt" subprotocol, waits for CONNACK (even split in two), then publishes', () => {
   const s = new MqttSink(OPTS, Broker as never), b = Broker.last;
@@ -51,7 +51,7 @@ test('sink: asks for the "mqtt" subprotocol, waits for CONNACK (even split in tw
   b.open();
   assert.equal(b.got.length, 1); assert.equal(b.got[0][0], 0x10);   // only CONNECT so far
   b.reply(0x20); b.reply(0x02, 0x00, 0x00);                         // CONNACK, accepted, in two WebSocket messages
-  assert.deepEqual(b.publishes(), [['madmobile/events/line/aprs', '{"t":"2026-11-26T10:00:00Z","app":"aprs","kind":"line","text":"x"}', false]]);
+  assert.deepEqual(b.publishes(), [['mayhemmobile/events/line/aprs', '{"t":"2026-11-26T10:00:00Z","app":"aprs","kind":"line","text":"x"}', false]]);
   assert.match(s.status(), /^connected · 1 published/);
   s.close();
   assert.equal(hex(b.got[b.got.length - 1]), 'e000');               // DISCONNECT
@@ -71,18 +71,18 @@ test('Home Assistant: one retained config per understood field, the state on its
   const pubs = b.publishes(), cfgs = pubs.filter(([t]) => t.startsWith('homeassistant/'));
   assert.equal(deviceUid(F007), 'ambientweather_f007th_3_51');
   assert.deepEqual(cfgs.map(([t, , r]) => [t, r]), [
-    ['homeassistant/binary_sensor/madmobile_ambientweather_f007th_3_51_battery_ok/config', true],
-    ['homeassistant/sensor/madmobile_ambientweather_f007th_3_51_temperature_f/config', true],
-    ['homeassistant/sensor/madmobile_ambientweather_f007th_3_51_humidity/config', true],
+    ['homeassistant/binary_sensor/mayhemmobile_ambientweather_f007th_3_51_battery_ok/config', true],
+    ['homeassistant/sensor/mayhemmobile_ambientweather_f007th_3_51_temperature_f/config', true],
+    ['homeassistant/sensor/mayhemmobile_ambientweather_f007th_3_51_humidity/config', true],
   ]);
   const temp = JSON.parse(cfgs[1][1]);
-  assert.equal(temp.state_topic, 'madmobile/devices/ambientweather_f007th_3_51');
+  assert.equal(temp.state_topic, 'mayhemmobile/devices/ambientweather_f007th_3_51');
   assert.equal(temp.value_template, "{{ value_json['temperature_F'] }}");
   assert.equal(temp.device_class, 'temperature'); assert.equal(temp.unit_of_measurement, '°F');
-  assert.deepEqual(temp.device.identifiers, ['madmobile_ambientweather_f007th_3_51']);
+  assert.deepEqual(temp.device.identifiers, ['mayhemmobile_ambientweather_f007th_3_51']);
   const batt = JSON.parse(cfgs[0][1]);
   assert.equal(batt.device_class, 'battery'); assert.equal(batt.payload_on, '0');   // HA "on" = low battery
-  const states = pubs.filter(([t]) => t === 'madmobile/devices/ambientweather_f007th_3_51');
+  const states = pubs.filter(([t]) => t === 'mayhemmobile/devices/ambientweather_f007th_3_51');
   assert.equal(states.length, 2); assert.equal(JSON.parse(states[0][1]).temperature_F, 70.2);
   assert.equal(haDiscovery({ model: 'Remote', id: 1, button: 2 }, 'x').length, 0);   // nothing HA would understand
   s.close();
@@ -94,17 +94,17 @@ test('bus: MQTT is built from Settings and gets every event', () => {
   assert.equal(made, 1);
   Broker.last.open(); Broker.last.reply(0x20, 0x02, 0x00, 0x00);
   bus.fromWorker({ type: 'r433', data: F007 }, { app: 'devices', centerHz: 433.92e6 });
-  assert.ok(Broker.last.publishes().some(([t]) => t === 'madmobile/events/device'));
-  assert.ok(Broker.last.publishes().some(([t]) => t === 'madmobile/devices/ambientweather_f007th_3_51'));
+  assert.ok(Broker.last.publishes().some(([t]) => t === 'mayhemmobile/events/device'));
+  assert.ok(Broker.last.publishes().some(([t]) => t === 'mayhemmobile/devices/ambientweather_f007th_3_51'));
   bus.configure({ ...bus.cfg, enabled: false });
 });
 
 test('topics: events under events/, never colliding with device states', async () => {
   const { eventTopic } = await import('../src/export/mqtt.js');
   const ev = (kind: string, app = 'aprs') => ({ t: '', app, kind });
-  assert.equal(eventTopic('madmobile', ev('aprs.frame')), 'madmobile/events/aprs/frame');
-  assert.equal(eventTopic('madmobile', ev('adsb.aircraft', 'adsb')), 'madmobile/events/adsb/aircraft');
-  assert.equal(eventTopic('madmobile', ev('line', 'Ham Map!')), 'madmobile/events/line/ham_map');
+  assert.equal(eventTopic('mayhemmobile', ev('aprs.frame')), 'mayhemmobile/events/aprs/frame');
+  assert.equal(eventTopic('mayhemmobile', ev('adsb.aircraft', 'adsb')), 'mayhemmobile/events/adsb/aircraft');
+  assert.equal(eventTopic('mayhemmobile', ev('line', 'Ham Map!')), 'mayhemmobile/events/line/ham_map');
   assert.equal(eventTopic('home/sdr', ev('device', 'devices')), 'home/sdr/events/device');
 });
 
@@ -114,7 +114,7 @@ test('Home Assistant: fields first seen in a later report are announced too (Acu
   s.handle({ t: 't', app: 'devices', kind: 'device', data: { ...dev, wind_avg_km_h: 12, rain_in: 0.2 } });
   s.handle({ t: 't', app: 'devices', kind: 'device', data: { ...dev, temperature_F: 50, humidity: 80 } });
   s.handle({ t: 't', app: 'devices', kind: 'device', data: { ...dev, wind_avg_km_h: 14, rain_in: 0.2 } });
-  const cfg = b.publishes().filter(([t]) => t.startsWith('homeassistant/')).map(([t]) => t.split('/')[2].replace('madmobile_acurite_5n1_a_7_', ''));
+  const cfg = b.publishes().filter(([t]) => t.startsWith('homeassistant/')).map(([t]) => t.split('/')[2].replace('mayhemmobile_acurite_5n1_a_7_', ''));
   assert.deepEqual(cfg, ['wind_avg_km_h', 'rain_in', 'temperature_f', 'humidity']);   // each once, including the later ones
   s.close();
 });

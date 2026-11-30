@@ -6,7 +6,7 @@
  */
 import { FIELD_KINDS, type CheckFound, type Field, type Protocol } from './fields.js';
 
-export const LIBRARY_FORMAT = 'mad-mobile.analyzer-protocols';
+export const LIBRARY_FORMAT = 'mayhem-mobile.analyzer-protocols';
 
 /** The library file's text. */
 export function libraryJson(protocols: Protocol[], app: string, now = new Date()): string {

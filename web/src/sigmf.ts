@@ -18,14 +18,14 @@ export interface SigmfCaptureInfo {
   gain?: { lna: number; vga: number; amp: boolean; agc: boolean };
   /** Phone/PC location when known (WGS84). */
   gps?: { lat: number; lon: number; alt?: number };
-  /** Recorder name + version, e.g. 'Mad Mobile 0.9.73-fork · abc1234'. */
+  /** Recorder name + version, e.g. 'Mayhem Mobile 0.9.73-fork · abc1234'. */
   recorder: string;
   /** SigMF datatype of the data file; Capture writes signed 8-bit. */
   datatype?: 'ci8' | 'cu8' | 'ci16_le' | 'cf32_le';
 }
 
 /** The extension namespace for fields SigMF core has no name for (gain, app). Declared in core:extensions. */
-export const NS = 'madmobile';
+export const NS = 'mayhemmobile';
 
 /** A SigMF 1.0 metadata document for one continuous capture. */
 export function sigmfMeta(i: SigmfCaptureInfo): Record<string, unknown> {

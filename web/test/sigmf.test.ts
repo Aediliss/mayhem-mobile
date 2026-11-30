@@ -15,7 +15,7 @@ import { afsk, concat, feed, fmModulate, hold, silence, toCs8, toInt8 } from './
 
 const RATE = 960_000, INFO = '>SigMF round trip';
 const aprsIq = () => concat(silence(RATE / 10), fmModulate(hold(afsk(ax25Bits(ax25Aprs('N0CALL-3', INFO)), 1200, 48_000, 1200, 2200), RATE / 48_000), RATE, 3000), silence(RATE / 10));
-const INFO_CAP: SigmfCaptureInfo = { centerHz: 144_390_000, rate: RATE, datetime: '2026-11-26T10:15:00.000Z', radio: 'HackRF One · fw 2024.02.1', app: 'Capture', recorder: 'Mad Mobile test', gain: { lna: 32, vga: 20, amp: true, agc: false }, gps: { lat: 51.5, lon: -0.12 } };
+const INFO_CAP: SigmfCaptureInfo = { centerHz: 144_390_000, rate: RATE, datetime: '2026-11-26T10:15:00.000Z', radio: 'HackRF One · fw 2024.02.1', app: 'Capture', recorder: 'Mayhem Mobile test', gain: { lna: 32, vga: 20, amp: true, agc: false }, gps: { lat: 51.5, lon: -0.12 } };
 
 class DecodingWorker implements WorkerLike {
   lines: string[] = []; private fns: ((e: MessageEvent) => void)[] = [];
@@ -36,10 +36,10 @@ test('meta: SigMF 1.0 core fields, GeoJSON order, the gain under a declared exte
   const m = sigmfMeta(INFO_CAP) as { global: Record<string, unknown>; captures: Record<string, unknown>[] };
   const g = m.global;
   assert.equal(g['core:datatype'], 'ci8'); assert.equal(g['core:sample_rate'], RATE); assert.equal(g['core:version'], '1.0.0');
-  assert.equal(g['core:hw'], 'HackRF One · fw 2024.02.1'); assert.equal(g['core:recorder'], 'Mad Mobile test');
+  assert.equal(g['core:hw'], 'HackRF One · fw 2024.02.1'); assert.equal(g['core:recorder'], 'Mayhem Mobile test');
   assert.deepEqual(g['core:geolocation'], { type: 'Point', coordinates: [-0.12, 51.5] });    // GeoJSON is [lon, lat]
-  assert.deepEqual(g['core:extensions'], [{ name: 'madmobile', version: '1.0.0', optional: true }]);
-  assert.equal(g['madmobile:lna_db'], 32); assert.equal(g['madmobile:amp'], true); assert.equal(g['madmobile:app'], 'Capture');
+  assert.deepEqual(g['core:extensions'], [{ name: 'mayhemmobile', version: '1.0.0', optional: true }]);
+  assert.equal(g['mayhemmobile:lna_db'], 32); assert.equal(g['mayhemmobile:amp'], true); assert.equal(g['mayhemmobile:app'], 'Capture');
   assert.deepEqual(m.captures, [{ 'core:sample_start': 0, 'core:frequency': 144_390_000, 'core:datetime': '2026-11-26T10:15:00.000Z' }]);
   const noGps = sigmfMeta({ ...INFO_CAP, gps: undefined }) as { global: Record<string, unknown> };
   assert.equal('core:geolocation' in noGps.global, false);
@@ -71,10 +71,10 @@ test('archive -> OPEN REC: a .sigmf archive plays and the packet decodes, at the
 });
 
 test('old captures: SigMF rebuilt from the Capture app\'s .txt and file name', () => {
-  const m = sigmfFromSidecar('sample_rate=2000000\ncenter_frequency=433920000\nformat=c8 (signed int8 I,Q)\n', '20261126_101500_433.920MHz_2000k.c8', 'Mad Mobile') as { global: Record<string, unknown>; captures: Record<string, unknown>[] };
+  const m = sigmfFromSidecar('sample_rate=2000000\ncenter_frequency=433920000\nformat=c8 (signed int8 I,Q)\n', '20261126_101500_433.920MHz_2000k.c8', 'Mayhem Mobile') as { global: Record<string, unknown>; captures: Record<string, unknown>[] };
   assert.equal(m.global['core:sample_rate'], 2_000_000); assert.equal(m.captures[0]['core:frequency'], 433_920_000);
   assert.equal(m.captures[0]['core:datetime'], new Date(2026, 10, 26, 10, 15, 0).toISOString());
-  assert.equal(sigmfFromSidecar('', 'x.c8', 'Mad Mobile'), null);
+  assert.equal(sigmfFromSidecar('', 'x.c8', 'Mayhem Mobile'), null);
 });
 
 // ---- Capture -> replay, through upstream's own recorder against an in-memory OPFS ----
@@ -111,7 +111,7 @@ test('Capture -> replay: what the Capture app records plays back and decodes (c8
   const a = await playAll([asFile(c8), asFile(txt)]);
   assert.equal(a.centerHz, 144_390_000); assert.equal(a.lines.length, 1); assert.ok(a.lines[0].includes(INFO));
   // 2) the .sigmf archive the SigMF button builds (metadata rebuilt from the .txt here; the page writes the full one)
-  const meta = sigmfFromSidecar(new TextDecoder().decode(opfs.get(txt)![0]), c8, 'Mad Mobile')!;
+  const meta = sigmfFromSidecar(new TextDecoder().decode(opfs.get(txt)![0]), c8, 'Mayhem Mobile')!;
   const b = await playAll([new File([sigmfArchive(c8.replace(/\.c8$/, ''), meta, asFile(c8))], 'x.sigmf')]);
   assert.equal(b.lines.length, 1); assert.ok(b.lines[0].includes(INFO));
 });

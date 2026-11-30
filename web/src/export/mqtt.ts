@@ -6,7 +6,7 @@
  * Topics:  <prefix>/events/<kind as path>     every event as JSON (aprs.frame → events/aprs/frame; log lines →
  *                                              events/line/<app>, so each app's lines can be followed alone)
  *          <prefix>/devices/<uid>              each rtl_433-style device's latest fields (the Home Assistant state topic)
- *          homeassistant/<component>/madmobile_<uid>_<field>/config   (retained, with discovery on)
+ *          homeassistant/<component>/mayhemmobile_<uid>_<field>/config   (retained, with discovery on)
  */
 import type { DecodeEvent } from './event.js';
 import type { Sink, WsCtor, WsLike } from './sinks.js';
@@ -74,11 +74,11 @@ export function haDiscovery(d: Record<string, unknown>, prefix: string): [string
   const name = [d.model, d.channel !== undefined ? `ch ${d.channel}` : '', d.id !== undefined ? `id ${d.id}` : ''].filter(Boolean).join(' ');
   for (const key of Object.keys(d)) {
     const f = HA_FIELDS[key.toLowerCase()]; if (!f) continue;
-    const field = slug(key), oid = `madmobile_${uid}_${field}`;
+    const field = slug(key), oid = `mayhemmobile_${uid}_${field}`;
     const cfg: Record<string, unknown> = {
       name: f.name, unique_id: oid, object_id: oid, state_topic: state,
       value_template: `{{ value_json['${key}'] }}`,
-      device: { identifiers: [`madmobile_${uid}`], name: String(name), model: String(d.model ?? ''), manufacturer: 'via Mad Mobile (rtl_433 protocols)' },
+      device: { identifiers: [`mayhemmobile_${uid}`], name: String(name), model: String(d.model ?? ''), manufacturer: 'via Mayhem Mobile (rtl_433 protocols)' },
       expire_after: 3600,
     };
     if (f.device_class) cfg.device_class = f.device_class;
@@ -114,7 +114,7 @@ export class MqttSink implements Sink {
   private readonly prefix: string;
 
   constructor(private readonly o: MqttOptions, private readonly Ws: WsCtor & (new (url: string, protocols?: string | string[]) => WsLike)) {
-    this.prefix = o.topic.replace(/[#+]/g, '').replace(/\/+$/, '') || 'madmobile';
+    this.prefix = o.topic.replace(/[#+]/g, '').replace(/\/+$/, '') || 'mayhemmobile';
     this.connect();
   }
 
@@ -123,7 +123,7 @@ export class MqttSink implements Sink {
     this.ready = false; this.rx = new Uint8Array(0);
     try {
       const ws = new this.Ws(this.o.url, ['mqtt']); ws.binaryType = 'arraybuffer'; this.ws = ws;
-      ws.onopen = () => ws.send(connectPacket(this.o.clientId ?? `madmobile-${Math.random().toString(36).slice(2, 10)}`, this.o.keepAlive ?? 60, this.o.user || undefined, this.o.pass || undefined));
+      ws.onopen = () => ws.send(connectPacket(this.o.clientId ?? `mayhemmobile-${Math.random().toString(36).slice(2, 10)}`, this.o.keepAlive ?? 60, this.o.user || undefined, this.o.pass || undefined));
       (ws as unknown as { onmessage: ((e: { data: ArrayBuffer }) => void) | null }).onmessage = e => this.onData(new Uint8Array(e.data));
       ws.onerror = () => { this.lastError = 'connection error'; };
       ws.onclose = () => {

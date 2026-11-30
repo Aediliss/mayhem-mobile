@@ -3785,3 +3785,12 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 @media (min-width: 720px) {
   main#view.view.launcher .visual.launch-visual > .launch-scope { flex: none; height: 34vh; min-height: 180px; }
 }
+
+/* FORK: a grid of chips (channels, bands, windows): each chip its own width, wrapping onto as many lines as it takes.
+ * A plain .row shares one line between its chips (`flex: 1 1 0`), which crushed forty channel chips to a letter each. */
+.chipgrid { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.chipgrid > .chip { flex: 0 0 auto; min-width: 3.2em; padding: 7px 9px; white-space: nowrap; text-align: center; }
+.chipgrid > .chip small { color: var(--muted); font-size: 0.85em; font-weight: 400; }
+.chipgrid > .chip.on small { color: inherit; }
+/* FORK: Ham Radio → DIGITAL's group headings (ui/digi-groups.ts) */
+.dgcap { margin: 12px 2px 5px; letter-spacing: 2px; }
