@@ -170,7 +170,7 @@ void Receiver::reset_chain() {
     fm_ = dsp::FmDemod();
     deemph_.set(75e-6f, 240000.0f);                             // the Americas' FM pre-emphasis
     dc_ = dsp::DcBlock();
-    agc_ = dsp::Agc();
+    am_dc_ = 0;
     lp_ = 0;
     audio_.clear();
 }
@@ -222,7 +222,13 @@ void Receiver::process(const int8_t* iq, size_t bytes) {
             const float a = 1 - std::exp(-2 * dsp::kPi * 4000.0f / kAudioRate);
             for (float v : disc_) { lp_ += a * (dc_.push(v) - lp_); aud_.push_back(lp_ * 1.2f); }
         } else {
-            for (const auto& v : s3_) aud_.push_back(agc_.push(dc_.push(std::abs(v))));
+            // the envelope over its own carrier level, so the audio follows the modulation depth, not the signal
+            // strength (as the web app's worker does it since upstream 27e25df)
+            for (const auto& v : s3_) {
+                const float env = std::abs(v);
+                am_dc_ += 0.001f * (env - am_dc_);
+                aud_.push_back(am_dc_ > 1e-3f ? (env - am_dc_) / am_dc_ : 0.0f);
+            }
         }
     }
     if (pn) level_db_ = static_cast<float>(10 * std::log10(pw / pn + 1e-12));

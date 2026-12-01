@@ -98,7 +98,7 @@ private:
     dsp::FmDemod fm_;
     dsp::Deemphasis deemph_;
     dsp::DcBlock dc_;
-    dsp::Agc agc_;
+    float am_dc_ = 0;                     // AM: the carrier level the envelope is divided by
     float lp_ = 0;                        // a 1-pole voice low-pass for NFM
     std::unique_ptr<dsp::SameDecoder> same_;
     std::vector<dsp::cf> buf_, s1_, s2_, s3_;

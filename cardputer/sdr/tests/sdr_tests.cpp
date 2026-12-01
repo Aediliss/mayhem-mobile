@@ -105,18 +105,30 @@ void test_wfm() {
     CHECK(rms > 0.05 && rms < 1.0, "audio rms %.3f", rms);
 }
 
-void test_am() {
+/** AM audio rms for a 700 Hz tone at 60 % depth on a carrier of `level`. */
+double am_rms(double level, double* share) {
     sdr::Receiver rx;
     rx.set_demod(sdr::Demod::AM);
     rx.tune(121'500'000);
-    const size_t n = static_cast<size_t>(kRate);
+    rx.set_volume(1.0f);   // read_audio applies the volume; measure the demodulator itself
+    const size_t n = static_cast<size_t>(1.5 * kRate);
     std::vector<std::complex<double>> x(n);
     for (size_t i = 0; i < n; ++i)
-        x[i] = std::polar(0.4 * (1 + 0.6 * std::sin(kTwoPi * 700 * i / kRate)), kTwoPi * sdr::Receiver::kOffset * i / kRate);
-    auto audio = run_audio(rx, quantize(x, 6));
-    std::vector<float> tail(audio.begin() + 24000, audio.end());
-    const double share = tone_share(tail, 700, 48000);
+        x[i] = std::polar(level * (1 + 0.6 * std::sin(kTwoPi * 700 * i / kRate)), kTwoPi * sdr::Receiver::kOffset * i / kRate);
+    auto audio = run_audio(rx, quantize(x, 2));
+    std::vector<float> tail(audio.begin() + 48000, audio.end());   // past the carrier tracker's settling
+    if (share) *share = tone_share(tail, 700, 48000);
+    double rms = 0; for (float v : tail) rms += v * v;
+    return std::sqrt(rms / tail.size());
+}
+
+void test_am() {
+    double share = 0;
+    const double strong = am_rms(0.4, &share), weak = am_rms(0.1, nullptr);
     CHECK(share > 0.8, "700 Hz holds %.2f of the AM audio", share);
+    // the envelope over its carrier (upstream 27e25df): loudness follows the 60 % depth (rms 0.42), not the signal
+    CHECK(std::fabs(strong - 0.42) < 0.08, "AM rms %.3f at 60 %% depth", strong);
+    CHECK(std::fabs(weak - strong) / strong < 0.15, "a carrier 12 dB weaker plays as loud: %.3f vs %.3f", weak, strong);
 }
 
 /** A SAME burst as NWR sends it: AFSK (mark 2083.3 Hz = 1, space 1562.5 Hz = 0), continuous phase, `per_sample` audio
