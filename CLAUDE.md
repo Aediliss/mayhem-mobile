@@ -1,7 +1,8 @@
 # CLAUDE.md — Mayhem Mobile (web), Aediliss's fork
 
-Web-only fork of [RocketGod-git/mayhem-mobile](https://github.com/RocketGod-git/mayhem-mobile) (GPL-3.0).
-All work goes in `web/`. **Leave `app/` (Android/Kotlin) alone** unless a shared file forces it; never write Kotlin twins.
+Web-only fork of [RocketGod-git/mayhem-mobile](https://github.com/RocketGod-git/mayhem-mobile) (GPL-3.0), plus a
+native CardputerZero port in `cardputer/` (see below). Web work goes in `web/`. **Leave `app/` (Android/Kotlin)
+alone** unless a shared file forces it; never write Kotlin twins.
 Backlog and license findings: `docs/ROADMAP.md`.
 
 ## Commands (run from `web/`)
@@ -82,7 +83,7 @@ Copy how `btle`, `ais` or `pager` are wired:
 
 ## Fork rules
 
-1. **Web only.** New work in `web/`. No Kotlin.
+1. **Web only.** New work in `web/` (or `cardputer/` for the CardputerZero port). No Kotlin.
 2. **Stay mergeable.** Prefer new files (`src/dsp/<name>/`, new UI modules, `src/fork.ts`) plus small registry
    edits in upstream files. **Every edit to an upstream file carries a `// FORK:` comment** (`<!-- FORK -->` in
    HTML; `${'' /* FORK */}` inside template literals; JSON can't — list those below). `grep -rn FORK web/src`
@@ -101,10 +102,30 @@ Copy how `btle`, `ais` or `pager` are wired:
 9. Hardware limits in UI text: HackRF 1 MHz–6 GHz, ≤20 Msps, 8-bit. RTL-SDR ~24–1766 MHz (HF via V3 direct
    sampling / V4 upconverter), ~2.4 Msps. PortaPack H4M must be in HackRF mode (the app switches it over serial).
 
-Fork touch points outside `// FORK:` comments: `web/version.json` (release URL), deleted workflows (`android-*.yml`, `play-*.yml`, `release.yml`).
+Fork touch points outside `// FORK:` comments: `web/version.json` (release URL), deleted workflows (`android-*.yml`, `play-*.yml`, `release.yml`),
+the fork-only `cardputer/` folder and `.github/workflows/cardputer.yml`.
 Name: the fork keeps upstream's name, **Mayhem Mobile** (wordmark, title, manifest as upstream has them), so its changes can go
 upstream as they are. `web/src/fork.ts` holds only where this build's source lives (the footer's and About's source link,
 GPL-3.0) and `og:url` says where it is deployed.
+
+## CardputerZero port (`cardputer/`)
+
+Native C++17 / LVGL 9.5 app for the M5Stack CardputerZero (Pi CM0, 512 MB, 320x170 fbdev, evdev keyboard), started
+from [CardputerZero/Template](https://github.com/CardputerZero/Template) (MIT: `src/app`, `src/platform`, `src/view`,
+`src/logger`, `cmake/`, `.agents/` keep its headers; `LICENSE-template.MIT`). Mayhem's own code is GPL-3.0-or-later.
+Upstream has no such folder, so it never conflicts on sync.
+
+- `cardputer/sdr/`: radio + DSP, no LVGL. HackRF / RTL-SDR via **dlopen** (no build-time headers; the BSP sysroot has
+  neither), recordings via `MAYHEM_CZ_IQ`. `Receiver` = radio thread -> SPSC ring -> DSP thread -> audio ring ->
+  miniaudio. Decoders are **ports of `web/src/dsp/*.ts`** (say which in the file header); keep them in step.
+- `cardputer/src/ui/`: screens (`Screen::build/key/tick`), all keyboard; switch screens through `Ui::open/home`
+  (deferred to the next tick).
+- Commands (from `cardputer/`): `cmake -S sdr -B build/sdr && cmake --build build/sdr && ./build/sdr/sdr_tests`;
+  simulator `cmake --preset linux-x86-64 && cmake --build --preset linux-x86-64-rel`; device + `.deb`
+  `cmake --workflow --preset cp0-cross-package` (`dist/`). CI: `.github/workflows/cardputer.yml`.
+- Every decoder: a round trip in `sdr/tests/` (signal -> int8 IQ -> `Receiver::feed` -> output) and a noise case.
+- Store manifest `app-builder.json` (package `mayhem-cz` = CMake project); check it with the template's
+  `.agents/skills/cardputerzero-package-release/scripts/validate_app_builder.cmake`. No root services.
 
 ## Upstream sync (before every phase)
 

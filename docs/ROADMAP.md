@@ -217,6 +217,20 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | Antenna strip: under the top bar, the antenna for what is tuned (¼-wave length as cut, polarization), the open app's special needs (dish, patch, Yagi, V-dipole, circular), the radio's limits and bias tee; tap for how and why (`src/antenna.ts`) | own | n/a |
 | [x] | Your antennas: the strip picks from the antennas you own (starts with the H4M Pro's silver and black whips, editable in the strip): a fixed antenna made for the band first, else a whip at ¼, ¾ or 5/4 wave with how far to pull it out in cm and inches | own | n/a |
 
+## CardputerZero port (`cardputer/`)
+
+Native C++ / LVGL app for the M5Stack CardputerZero, HackRF and RTL-SDR, in the order Wichita uses them.
+
+| Done | Item | Reference | License |
+|---|---|---|---|
+| [x] | Scaffold from CardputerZero/Template; radios via dlopen (HackRF, RTL-SDR, recordings); receiver threads; miniaudio out; `.deb` + store manifest; CI | [CardputerZero/Template](https://github.com/CardputerZero/Template), libhackrf / librtlsdr (dlopen), miniaudio | MIT ✔, GPL-2.0-or-later ✔ (run-time load), public domain / MIT-0 ✔ |
+| [x] | Audio (WFM / NFM / AM, seek, typed frequency), Spectrum (1.92 MHz waterfall) | own | n/a |
+| [x] | Weather Radio: 7 NOAA channels watched at once, SAME decoder (port of `web/src/dsp/same.ts`), attention tone | own (upstream web code, GPL-3.0) | GPL-3.0 ✔ |
+| [ ] | Flights: ADS-B 1090 (port `web/src/dsp/adsb.ts`; needs 2 Msps centred on 1090, its own rate) | own | |
+| [ ] | Pagers: POCSAG / FLEX (port `pocsag.ts`, `flex.ts`, `pagerhunt.ts`) | own | |
+| [ ] | Devices: 315 / 433 MHz OOK/FSK (port `web/src/dsp/r433/` with the US devices first) | own | |
+| [ ] | Dispatch: P25 control channel (port `web/src/dsp/fleet/`); voice later | own | |
+
 ## Notes on upstream code already in the tree
 
 Upstream's credits name two GPL-2.0 sources "after the frame layout" (fsync by Matthew Kaufman; YSFClients). Using a
@@ -1600,3 +1614,11 @@ for "or later" first.
   16 cm, 1090 → a whip collapsed to ~20 cm (¾ wave), HF → black fully out; a fixed antenna made for the band wins;
   GOES says none of yours will do. Hardware: pull the black whip to 49 cm on a 2 m repeater and compare S-meter
   against fully out.
+- **CardputerZero 0.1.0** (`cardputer/sdr/tests/sdr_tests.cpp`, 22 checks): FFT bin and waterfall column of a known
+  tone; WFM 1 kHz tone through the full receiver (> 90 % of the audio); AM 700 Hz; SAME: a TOR header sent three
+  times as AFSK, FM-modulated into noisy int8 IQ, decodes exactly (event, FIPS codes, call sign, times, 3 copies
+  voted) with the 1050 Hz tone; noise alone decodes nothing; impossible times and malformed headers rejected. The
+  same tests pass cross-compiled for aarch64 under qemu. DSP cost on x86: WFM 7 % of a core. Checked in the SDL
+  simulator with a synthetic recording (two NOAA stations, a tornado warning): Weather Radio picks WX1 and shows the
+  alert. Hardware: install the `.deb`, plug in the H4M Pro in HackRF mode, open Weather Radio (black whip at 44 cm,
+  upright) and wait for Wednesday's RWT; check `top` shows the app under one core in Audio WFM.

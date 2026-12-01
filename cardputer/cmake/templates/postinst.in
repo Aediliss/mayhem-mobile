@@ -1,0 +1,8 @@
+#!/bin/sh
+# Mayhem: the radios' USB permission rules (from libhackrf0 / librtlsdr) grant the plugdev group; the device's
+# default user is pi. Nothing runs as root after install.
+set -e
+if getent group plugdev >/dev/null && id -u pi >/dev/null 2>&1; then
+    usermod -aG plugdev pi || true
+fi
+exit 0
