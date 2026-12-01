@@ -1953,7 +1953,13 @@ function nudgeDigit(el: HTMLElement, dir: 1 | -1): void {
  *  it in that unit, Enter in MHz (or Hz when it was typed out in full). A digit typed on a keyboard opens it with that
  *  digit already in. */
 function freqEntry(seed = ''): void {
-  openKeypad({ label: 'FREQUENCY', units: FREQ_UNITS, auto: freqAuto, seed, hint: `${+(tunedHz() / 1e6).toFixed(6)} MHz`, onEnter: hz => tune(Math.round(hz)) });
+  openKeypad({ label: 'FREQUENCY', units: FREQ_UNITS, auto: freqAuto, seed, hint: `${+(tunedHz() / 1e6).toFixed(6)} MHz`, onEnter: hz => { tune(Math.round(hz)); manualTuneHold(); } });
+}
+/** A frequency keyed in by hand should stay put. Dispatch (fleet) scans its bands on its own, so a hand-entered
+ *  frequency would be scanned away in half a second (issue #2: 422.100 snapped back to 380); pause the scan so the
+ *  receiver holds where it was put, and the ‹ ❚❚ › control resumes it. Other apps already hold a hand-typed frequency. */
+function manualTuneHold(): void {
+  if (state.app === 'fleet' && !fleetUi.paused) { fleetUi.paused = true; refreshFleet(true); }
 }
 const isAndroid = () => /android/i.test(navigator.userAgent);
 /**
@@ -11010,7 +11016,7 @@ function sondeCard(s: SondeRow, now: number): string {
  * What SondeHub knows near you. The launch sites fill the LAUNCH SITES panel; the balloons others hear are never shown
  * (the cards and the map are only what our own radio decodes), they only tell a stepping radio which windows to visit.
  */
-const sondeNet = { sites: [] as HubSite[], air: [] as HubSonde[], airAt: 0, sitesAt: 0, busy: false, err: '' };
+const sondeNet = { sites: [] as HubSite[], air: [] as HubSonde[], airAt: 0, airWhere: '', sitesAt: 0, busy: false, err: '' };
 /** The frequencies a stepping radio should visit: every balloon SondeHub reports in the air near you in the last 10 min. */
 function sondeNetHints(): void {
   const hz = sondeNet.air.filter(h => h.mhz !== null && Date.now() - h.ms < 600_000).map(h => Math.round(h.mhz! * 1e6));
@@ -11023,10 +11029,15 @@ function sondeNetPoll(): void {
     sondeNet.sitesAt = now;
     hubSites().then(x => { sondeNet.sites = x; refreshSondes(true); }).catch(e => { sondeNet.err = String(e?.message ?? e); });
   }
-  if (now - sondeNet.airAt < 30_000) return;
+  // SondeHub asked us not to poll /sondes regularly (it adds to their costs): fetch the nearby-balloon hints ONCE per
+  // location, not on a timer. The hints only steer which windows a stepping radio visits, so one fetch per place is
+  // enough; it refetches only when you move far enough that the nearby set would differ (~1 km), never on a clock.
+  const where = `${me.lat.toFixed(2)},${me.lon.toFixed(2)}`;
+  if (where === sondeNet.airWhere) return;              // already have the hints for this place: done, no refetch
+  if (now - sondeNet.airAt < 60_000) return;            // a prior attempt is recent: back off (covers a failed fetch)
   sondeNet.airAt = now; sondeNet.busy = true;
   hubSondes(me.lat, me.lon).then(x => {
-    sondeNet.air = x; sondeNet.err = '';
+    sondeNet.air = x; sondeNet.err = ''; sondeNet.airWhere = where;   // mark this place done only once it succeeds
     // where they are heard is where a stepping radio should listen
     sondeNetHints();
   })
@@ -12617,11 +12628,13 @@ function scheduleList(id: string): void {
   listDue.add(id);
   setTimeout(() => { listDue.delete(id); refreshList(id); }, 150);
 }
+/** Apps whose own refresh writes the lamp (devices, aircraft, cells...); a decoded line must not swap it for its count. */
+const OWN_LAMP = new Set(['btle', 'wlan', 'acars', 'vdl2', 'ert', 'satcom', 'trains', 'hamplus', 'cb', 'gmrs', 'fleet', 'cell', 'atsc', 'lora', 'sondes', 'uat']);
 function refreshList(id: string): void {
   const c = q(`#count-${id}`); if (c) c.textContent = `${counts[id] ?? 0} DECODED`;
   if (id === state.app) {
     const n = counts[id] ?? 0;
-    if (n > 0) setLamp(`${n} DECODED`, 'ok'); else setLamp(state.connected ? 'LISTENING' : 'NO RADIO', state.connected ? 'amber' : '', state.connected);
+    if (!OWN_LAMP.has(id)) { if (n > 0) setLamp(`${n} DECODED`, 'ok'); else setLamp(state.connected ? 'LISTENING' : 'NO RADIO', state.connected ? 'amber' : '', state.connected); }
     // (Repeaters and CB Radio count transmissions, which their own refresh writes here)
     const r = q('#capr'); if (r && id !== 'hamplus' && id !== 'cb' && id !== 'gmrs') r.textContent = n > 0 ? `${n} decoded` : 'nothing decoded yet';
   }

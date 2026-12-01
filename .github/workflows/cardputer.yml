@@ -1,0 +1,60 @@
+name: Cardputer
+
+# FORK: Mayhem SDR for CardputerZero (cardputer/). The radio/DSP tests on every change to cardputer/; the arm64 .deb
+# (CardputerZero BSP sysroot, cross-compiled) as an artifact to install with dpkg or publish with czdev.
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'cardputer/**', '.github/workflows/cardputer.yml' ]
+  pull_request:
+    paths: [ 'cardputer/**', '.github/workflows/cardputer.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cardputer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: radio + DSP tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run sdr_tests
+        run: |
+          cmake -S cardputer/sdr -B build/sdr -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/sdr -j
+          ./build/sdr/sdr_tests
+
+  deb:
+    name: arm64 .deb
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++-aarch64-linux-gnu dpkg-dev
+          pip install "cmake>=3.31"
+      - uses: actions/cache@v4
+        with:
+          path: cardputer/.cache
+          key: cp0-bsp-${{ hashFiles('cardputer/cmake/toolchains/*.cmake') }}
+      - name: Cross-compile and package
+        working-directory: cardputer
+        run: |
+          cmake --preset cp0-cross
+          cmake --build --preset cp0-cross-rel
+          (cd build/cp0-cross && cpack -C Release)
+          dpkg-deb -I dist/*.deb
+      - name: Validate the store manifest
+        working-directory: cardputer
+        run: cmake -DAPP_BUILDER_JSON=app-builder.json -DPROJECT_ROOT=. -P .agents/skills/cardputerzero-package-release/scripts/validate_app_builder.cmake
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mayhem-cz-arm64-deb
+          path: cardputer/dist/*.deb

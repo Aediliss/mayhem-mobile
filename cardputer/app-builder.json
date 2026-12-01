@@ -1,0 +1,28 @@
+{
+  "app_name": "Mayhem SDR",
+  "package_name": "mayhem-cz",
+  "bin_name": "mayhem-cz",
+  "version": "0.1.0",
+  "description": "Mayhem receivers for HackRF and RTL-SDR on CardputerZero",
+
+  "store": {
+    "summary": "HackRF / RTL-SDR receiver: FM, AM, NOAA weather radio alerts, spectrum",
+    "description": "Plug a HackRF (One, Pro, or a PortaPack in HackRF mode) or an RTL-SDR into the USB port. Audio plays FM broadcast, airband AM and narrow FM with a live waterfall, seek and typed frequencies. Weather Radio watches all seven NOAA channels at once, picks the strongest, and decodes SAME alert headers (tornado warnings, weekly tests) with the attention tone. Spectrum shows 1.92 MHz of waterfall anywhere the radio tunes. Receive only. Dispatch (P25), Flights (ADS-B), Devices (315/433 MHz) and Pagers come next. A port of Mayhem Mobile's web app.",
+    "categories": ["Radio & Comms", "Hardware & IoT"],
+    "screenshots": ["screenshot/home.png", "screenshot/weather.png", "screenshot/audio.png", "screenshot/spectrum.png"],
+    "icon": "assets/images/mayhem-cz.png",
+    "license": "GPL-3.0-or-later",
+    "source_repo": "https://github.com/Aediliss/mayhem-mobile",
+    "author": { "github": "Aediliss", "display_name": "Aediliss" },
+    "share_code": "MYHM",
+    "permissions": {
+      "camera": false,
+      "microphone": false,
+      "imu": false,
+      "network": false,
+      "additional_hardware": true,
+      "background_service": false,
+      "external_display": false
+    }
+  }
+}
