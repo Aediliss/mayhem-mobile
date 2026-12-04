@@ -22,6 +22,7 @@
  */
 import { TetraRx, tetraColorBits, tetraSchHd, tetraSchF, tetraAach, tetraDescramble, type TetraBurst, type TetraSync } from './tetra.js';
 import { tetraTchFull, tetraTchHalf } from './tetra-acelp.js';
+import { tea1ExpandIv, tea1Inner, tetraBuildIv } from '../../tea1.js';
 
 /** A cursor over bits (one per byte, most significant first). Reading past the end throws. */
 export class TetraBits {
@@ -208,8 +209,10 @@ export type TetraEvent =
   | { kind: 'encrypted'; mac: TetraMacInfo }
   /** A MAC-RESOURCE that allocates a channel or a usage marker and carries nothing else. */
   | { kind: 'alloc'; mac: TetraMacInfo }
-  /** Speech frames of a traffic slot (137 bits each; an empty frame is a bad or stolen one). */
-  | { kind: 'voice'; tn: number; um: number; frames: Uint8Array[] }
+  /** Speech frames of a traffic slot (137 bits each; an empty frame is a bad or stolen one). [c2] is the raw
+   *  encrypted type-2 bits of a full slot (present only when no key is set), with [bfi] and the frame numbers,
+   *  for the TEA1 key sieve. */
+  | { kind: 'voice'; tn: number; um: number; frames: Uint8Array[]; c2?: Uint8Array; bfi?: boolean; fn?: number; hn?: number; mn?: number }
   | { kind: 'aach'; tn: number; fn: number; usage: number };
 
 const LLC_FCS = new Set([4, 5, 6, 7]);
@@ -226,12 +229,24 @@ export class TetraMac {
   private readonly usage = [-1, -1, -1, -1, -1]; private readonly usageAt = [0, 0, 0, 0, 0];
   private readonly frag = new Map<number, { mac: TetraMacInfo; bits: number[] }>();
   private slots = 0;
+  private hn = -1;
+  private mn = 0;
+  /** TEA1 key register (32-bit, from tea1InitKeyRegister). -1 = no key set. */
+  tea1KeyReg = -1;
   readonly stats = { blocks: 0, crcOk: 0, voice: 0, aachOk: 0 };
   constructor(rx: TetraRx | null) { if (rx) rx.onBurst = b => this.burst(b); }
   setCell(mcc: number, mnc: number, cc: number): void { this.e = tetraColorBits(mcc, mnc, cc); }
   get cellKnown(): boolean { return this.e !== null; }
+  private tea1Ks(tn: number, fn: number, n: number): Uint8Array | undefined {
+    if (this.tea1KeyReg < 0 || this.hn < 0) return undefined;
+    const [hi, lo] = tea1ExpandIv(tetraBuildIv({ hn: this.hn, mn: this.mn, fn, tn, dir: 0 }));
+    const out = new Uint8Array(n);
+    tea1Inner(hi, lo, this.tea1KeyReg, n, out);
+    return out;
+  }
   burst(b: TetraBurst): void {
     this.slots++;
+    this.mn = b.mn;
     if (b.sync) this.setCell(b.sync.mcc, b.sync.mnc, b.sync.colorCode);
     const e = this.e; if (!e) return;
     const s = b.soft, tn = b.tn, fn = b.fn;
@@ -251,21 +266,22 @@ export class TetraMac {
     const meta = { tn, fn };
     if (b.kind === 'sync') { this.block(s.subarray(282, 498), 'hd', meta); return; }
     if (b.kind === 'n1') {
-      if (traffic) { this.voice(tn, um, tetraTchFull(tetraDescramble(Float32Array.from([...s.subarray(14, 230), ...s.subarray(282, 498)]), e))); return; }
+      if (traffic) { this.voice(tn, um, tetraTchFull(tetraDescramble(Float32Array.from([...s.subarray(14, 230), ...s.subarray(282, 498)]), e), this.tea1Ks(tn, fn, 35)), false, fn); return; }
       this.block(Float32Array.from([...s.subarray(14, 230), ...s.subarray(282, 498)]), 'f', meta);
       return;
     }
     // two half slots: on a traffic slot the first is stolen for signalling, and the second too when the first says so
     const stolen2 = this.block(s.subarray(14, 230), traffic ? 'stch' : 'hd', meta);
     if (traffic && !stolen2) {
-      const h = tetraTchHalf(tetraDescramble(s.subarray(282, 498), e));
+      const h = tetraTchHalf(tetraDescramble(s.subarray(282, 498), e), this.tea1Ks(tn, fn, 18));
       this.voice(tn, um, { frames: [new Uint8Array(0), h.frames[0]], bfi: h.bfi }, true);
     } else this.block(s.subarray(282, 498), traffic ? 'stch' : 'hd', meta);
   }
-  private voice(tn: number, um: number, sp: { frames: Uint8Array[]; bfi: boolean }, half = false): void {
+  private voice(tn: number, um: number, sp: { frames: Uint8Array[]; bfi: boolean; c2?: Uint8Array }, half = false, fn?: number): void {
     this.stats.voice++;
     const frames = sp.frames.map((f, i) => sp.bfi && (!half || i === 1) ? new Uint8Array(0) : f);
-    this.onEvent({ kind: 'voice', tn, um, frames });
+    // a full slot carries its raw type-2 bits (when no key is set) so the TEA1 sieve can gather encrypted slots
+    this.onEvent({ kind: 'voice', tn, um, frames, c2: sp.c2, bfi: sp.bfi, fn, hn: this.hn >= 0 ? this.hn : undefined, mn: this.mn });
   }
   /**
    * One MAC block: decoded, then every PDU in it. Returns whether an STCH block says the second half slot is stolen
@@ -327,7 +343,7 @@ export class TetraMac {
           r.pos = end;
         } else if (type === 2) {
           const bt = r.u(2);
-          if (bt === 0) { this.onEvent({ kind: 'sysinfo', info: sysinfo(r), tn: meta.tn }); }
+          if (bt === 0) { const si = sysinfo(r); if (!si.cck) this.hn = si.hyperframe; this.onEvent({ kind: 'sysinfo', info: si, tn: meta.tn }); }
           else if (bt === 1) {
             const common = r.u(1), code = r.u(2), imm = r.u(4), wt = r.u(4), nu = r.u(4), flf = r.u(1), tsp = r.u(4), pri = r.u(3);
             this.onEvent({ kind: 'access', text: `ACCESS-DEFINE · ${common ? 'assigned' : 'common'} control · access code ${'ABCD'[code]} · IMM ${imm} · WT ${wt} · Nu ${nu} · frame-length x${flf ? 4 : 1} · timeslots ${tsp} · minimum priority ${pri}` });
