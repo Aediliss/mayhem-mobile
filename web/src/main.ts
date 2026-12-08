@@ -1949,7 +1949,7 @@ function setFreqDisplay(hz: number): void {
 /** Nudge one digit of the tuned frequency; flashes the digit in the direction it moved. */
 function nudgeDigit(el: HTMLElement, dir: 1 | -1): void {
   const w = Number(el.dataset.w); if (!w) return;
-  tune(state.freq + dir * w);
+  tune(state.freq + dir * w); manualTuneHold();   // nudging a digit is manual tuning: hold there instead of scanning away
   el.classList.remove('up', 'down'); void el.offsetWidth; el.classList.add(dir > 0 ? 'up' : 'down');
 }
 /** Key a frequency in on the app's keypad (the same one Spectrum's tiles and the Android app use): a unit key enters
@@ -7548,8 +7548,7 @@ const fleetUi = {
   windows: [] as { band: string; hz: number }[], idx: 0, dwellEnd: 0, found: false, timer: 0, scanTimer: 0, drawn: 0, pending: 0, full: false, hold: false, wired: false,
   prefs: loadDispatchPrefs(), airSeen: new Map<string, number>(), audioOn: true, gain: 0.8, following: null as { key: string; home: number; until: number } | null,
   lock: loadDispatchLock(), force: loadFleetForce() as { hz: number; proto: string } | null, vu: { key: '', db: -90 },
-  tea1Key: undefined as number | undefined, nxdnKey: undefined as number | undefined, adpKey: undefined as string | undefined,
-  desKey: undefined as string | undefined, desKid: undefined as number | undefined,
+  ...loadFleetKeys(),
   /** Captured encrypted TETRA slots ready for the manual TEA1 key sieve, and the live sieve run. */
   tea1Ready: null as Tea1Slot[] | null,
   tea1: null as { running: boolean; pct: number; etaSec: number; cores: number; found: number; failed: boolean } | null,
@@ -7595,8 +7594,9 @@ function dispatchForce(f: { hz: number; proto: string } | null): void {
  * being heard is on the air.
  */
 function dispatchVisitDue(s: FleetSnap, now: number): boolean {
-  // only AUTO leaves its band to check positions: a band the listener tapped holds, and LOCK never leaves its system
-  if (fleetUi.lock || fleetUi.band !== 'AUTO' || now - fleetUi.lastVisit < 120_000) return false;
+  // only AUTO leaves its band to check positions: a band the listener tapped holds, LOCK never leaves its system, and a
+  // pinned frequency or a hand pause (manual control) never leaves at all
+  if (fleetUi.lock || fleetUi.force || fleetUi.paused || fleetUi.band !== 'AUTO' || now - fleetUi.lastVisit < 120_000) return false;
   if (fleetUi.audioOn && s.calls.some(c => c.key === s.playing && c.onAir)) return false;
   // a look away only when nothing clear has played for a while
   if (fleetAuto && now - fleetAuto.lastClear < 15_000) return false;
@@ -7694,6 +7694,24 @@ function fleetRate(): number {
   return radioCan(2_400_000) ? 2_400_000 : 2_000_000;
 }
 /** The centers a band is heard from: one when the span covers it, else even steps across it. */
+/** The decrypt keys the listener entered (or a sieve/auto-crack recovered), kept so they survive a reload. */
+interface FleetKeys { tea1Key?: number; nxdnKey?: number; adpKey?: string; desKey?: string; desKid?: number; }
+function loadFleetKeys(): FleetKeys {
+  try {
+    const v = JSON.parse(localStorage.getItem('mm.fleet.keys') ?? 'null');
+    if (v && typeof v === 'object') return {
+      tea1Key: typeof v.tea1Key === 'number' ? v.tea1Key : undefined,
+      nxdnKey: typeof v.nxdnKey === 'number' ? v.nxdnKey : undefined,
+      adpKey: typeof v.adpKey === 'string' ? v.adpKey : undefined,
+      desKey: typeof v.desKey === 'string' ? v.desKey : undefined,
+      desKid: typeof v.desKid === 'number' ? v.desKid : undefined,
+    };
+  } catch { /* storage blocked */ }
+  return {};
+}
+function saveFleetKeys(): void {
+  try { localStorage.setItem('mm.fleet.keys', JSON.stringify({ tea1Key: fleetUi.tea1Key, nxdnKey: fleetUi.nxdnKey, adpKey: fleetUi.adpKey, desKey: fleetUi.desKey, desKid: fleetUi.desKid })); } catch { /* storage full or blocked */ }
+}
 function fleetWindows(): { band: string; hz: number }[] {
   // one frequency pinned to one protocol: that is the only window, so the scan holds there
   if (fleetUi.force) return [{ band: 'FORCE', hz: fleetUi.force.hz }];
@@ -7752,12 +7770,13 @@ function fleetDwell(): void {
     if (state.app !== 'fleet') return;
     const s = fleetUi.snap, now = Date.now();
     if (fleetUi.following) { fleetUi.dwellEnd = Math.max(fleetUi.dwellEnd, now + 6_000); fleetUi.scanTimer = window.setTimeout(check, 500); return; }
+    // manual control holds the receiver until the listener releases it: a pinned frequency (ONE FREQ) or a hand pause
+    // (the ‹ ❚❚ › control, or a frequency keyed or nudged in). It never leaves for a position look or the band scan.
+    if (fleetUi.force || fleetUi.paused) { if (fleetUi.visit) { fleetUi.visit = null; fleetUi.lastVisit = now; } fleetUi.found = true; fleetUi.dwellEnd = now + 6_000; fleetUi.scanTimer = window.setTimeout(check, 500); return; }
     // a look at a band where units report positions: back home when it is over
     if (fleetUi.visit) { if (now >= fleetUi.visit.until) { tune(fleetUi.visit.home); fleetUi.visit = null; fleetUi.lastVisit = now; fleetUi.dwellEnd = Math.max(fleetUi.dwellEnd, now + 6_000); refreshFleet(true); } fleetUi.scanTimer = window.setTimeout(check, 500); return; }
     if (s && dispatchVisitDue(s, now)) { fleetUi.scanTimer = window.setTimeout(check, 500); return; }
     // locked: the receiver stays with the locked system (and goes back to it if something moved it)
-    // paused by hand: stay on this window until the scan is resumed
-    if (fleetUi.paused) { fleetUi.found = true; fleetUi.dwellEnd = now + 6_000; fleetUi.scanTimer = window.setTimeout(check, 500); return; }
     if (fleetUi.lock) { fleetUi.found = true; fleetUi.dwellEnd = now + 6_000; if (s && fleetUi.lock.hz && (fleetUi.lock.hz < s.spanLo || fleetUi.lock.hz > s.spanHi)) dispatchTuneLock(); fleetUi.scanTimer = window.setTimeout(check, 500); return; }
     const live = s ? s.carriers.some(c => (c.role === 'control' || c.role === 'rest') && c.hz > s.spanLo && c.hz < s.spanHi && now - c.lastDecodeMs < 5_000) : false;
     // AUTO holds the window where clear voice is heard, looks elsewhere now and then, and scans while nothing has earned it
@@ -7776,7 +7795,7 @@ function fleetDwell(): void {
 /** ‹ and ›: the previous or next window of the band, and the scan pauses there; ❚❚ / ▶ (dir 0) pauses or resumes. */
 function fleetStepWindow(dir: number): void {
   const n = fleetUi.windows.length;
-  if (!dir) { fleetUi.paused = !fleetUi.paused; refreshFleet(true); return; }
+  if (!dir) { fleetUi.paused = !fleetUi.paused; if (fleetUi.paused && fleetUi.visit) { tune(fleetUi.visit.home); fleetUi.visit = null; fleetUi.lastVisit = Date.now(); } refreshFleet(true); return; }
   if (n < 2) return;
   fleetUi.idx = (fleetUi.idx + dir + n) % n; fleetUi.paused = true;
   tune(fleetUi.windows[fleetUi.idx].hz); fleetAuto?.moved(fleetUi.idx, Date.now()); refreshFleet(true);
@@ -8162,12 +8181,14 @@ function dispatchKeysDialog(): void {
       fleetUi.desKey = dk.toUpperCase();
       fleetUi.desKid = dkid ? parseInt(dkid, 16) : undefined;
     } else { fleetUi.desKey = undefined; fleetUi.desKid = undefined; }
+    saveFleetKeys();
     worker?.postMessage({ type: 'fleet', cmd: 'prefs', prefs: dispatchPrefsMsg() });
     refreshFleet(true); close();
   };
   $('fl-keys-apply').onclick = apply;
   $('fl-keys-clear').onclick = () => {
     fleetUi.tea1Key = undefined; fleetUi.nxdnKey = undefined; fleetUi.adpKey = undefined; fleetUi.desKey = undefined; fleetUi.desKid = undefined;
+    saveFleetKeys();
     worker?.postMessage({ type: 'fleet', cmd: 'prefs', prefs: dispatchPrefsMsg() });
     refreshFleet(true); close();
   };
@@ -8175,7 +8196,7 @@ function dispatchKeysDialog(): void {
   ($('fl-key-tea1') as HTMLInputElement).focus();
 }
 function dispatchKeyCracked(proto: string, key: number): void {
-  if (proto === 'NXDN') fleetUi.nxdnKey = key;
+  if (proto === 'NXDN') { fleetUi.nxdnKey = key; saveFleetKeys(); }
   const btn = document.querySelector<HTMLButtonElement>('[data-flkeys]');
   if (btn) btn.classList.toggle('on', fleetUi.tea1Key !== undefined || fleetUi.nxdnKey !== undefined || (fleetUi.adpKey ?? '') !== '' || (fleetUi.desKey ?? '') !== '');
   refreshFleet(true);
@@ -8227,6 +8248,7 @@ function tea1Finish(keepers: Tea1Found[], ui: NonNullable<typeof fleetUi.tea1>):
   ui.running = false; ui.found = key;
   if (key >= 0) {
     fleetUi.tea1Key = key >>> 0;
+    saveFleetKeys();
     worker?.postMessage({ type: 'fleet', cmd: 'prefs', prefs: dispatchPrefsMsg() });
     log(`TETRA: TEA1 key register 0x${(key >>> 0).toString(16).padStart(8, '0')} recovered`);
     const btn = document.querySelector<HTMLButtonElement>('[data-flkeys]'); if (btn) btn.classList.add('on');
