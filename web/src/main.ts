@@ -64,6 +64,7 @@ import { initGlossary } from './learn/glossary-ui.js';   // FORK: beginner gloss
 import { initQuiz } from './learn/quiz-ui.js';   // FORK: Technician practice quiz (learn/)
 import { initExplain } from './learn/explain-ui.js';   // FORK: explain layer under each Ham control (learn/)
 import { initAppHelp } from './learn/app-help-ui.js';   // FORK: "new here?" help in the ham apps (learn/)
+import { initWeatherRadio, localSameTag } from './local/weather-radio-ui.js';   // FORK: Wichita-area weather radio (local/)
 import { initReference } from './learn/reference-ui.js';   // FORK: reference cards, and LEARN in Settings (learn/)
 import { initFirstListens } from './learn/first-listens-ui.js';   // FORK: first-listens checklist on Home (learn/)
 import { syncRows } from './list-rows.js';
@@ -3821,6 +3822,7 @@ function onSameAlert(m: { event: string; header?: { eventName: string; originato
   const dur = h.duration.hours || h.duration.minutes ? ` · ${h.duration.hours ? h.duration.hours + 'h' : ''}${h.duration.minutes ? h.duration.minutes + 'm' : ''}` : '';
   const areas = h.locations.length ? ` · ${h.locations.length} area${h.locations.length === 1 ? '' : 's'}` : '';
   el.textContent = `⚠ ${h.eventName.toUpperCase()} · ${h.originatorName}${areas}${dur}${h.callsign ? ' · ' + h.callsign : ''}   ✕`;
+  el.textContent = el.textContent.replace(/ {3}✕$/, localSameTag(h.locations) + '   ✕');   // FORK: does it cover Wichita (local/)
   el.hidden = false;
   el.onclick = () => { el.hidden = true; };                    // tap to dismiss
   log(`SAME: ${h.eventName} from ${h.callsign}`);
@@ -14912,6 +14914,7 @@ function init(): void {
   initQuiz();   // FORK: Technician practice quiz (learn/)
   initExplain();   // FORK: explain layer under each Ham control (learn/)
   initAppHelp({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: "new here?" help in the ham apps (learn/)
+  initWeatherRadio({ tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: Wichita-area weather radio (local/)
   initReference();   // FORK: reference cards, and LEARN in Settings (learn/)
   initFirstListens({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode), ham: state.ham });   // FORK: first-listens checklist on Home (learn/)
   $('mute').onclick = toggleMute;
