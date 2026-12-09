@@ -33,10 +33,11 @@ export function cardHtml(fold: boolean): string {
   return `${head}
     <p>${esc(SYSTEM.name)}, run by ${esc(SYSTEM.runBy)}. ${SYSTEM.facts.map(esc).join(' ')}</p>
     <p><em>Since ${ENCRYPTION.since}:</em> ${esc(ENCRYPTION.what)} ${esc(ENCRYPTION.clear)}</p>
-    <p><em>Statewide:</em> ${esc(KSICS.name)}, run by ${esc(KSICS.runBy)}. ${KSICS.facts.map(esc).join(' ')}</p>
-    <button data-lxband="${SYSTEM.band}" title="send Dispatch to the 800 MHz band">SEARCH 800 MHz</button>
+    <p><em>Statewide:</em> ${esc(KSICS.name)}, run by ${esc(KSICS.runBy)}. ${KSICS.facts.map(esc).join(' ')} ${esc(KSICS.phase2Note)}</p>
+    <button data-lxband="${SYSTEM.band}" title="send Dispatch to the 800 MHz band (the county and KSICS)">SEARCH 800 MHz</button>
+    <button data-lxband="700" title="send Dispatch to the 700 MHz band (KSICS)">SEARCH 700 MHz</button>
     <small>From Sedgwick County, checked ${CHECKED}: <a href="${esc(ENCRYPTION.source)}" target="_blank" rel="noopener">encryption news release</a> ·
-      <a href="${esc(SYSTEM.source)}" target="_blank" rel="noopener">radio system RFP</a>; and from KDOT: <a href="${esc(KSICS.source)}" target="_blank" rel="noopener">KSICS</a>. No frequencies or talkgroups are listed here: the county doesn't publish them.</small>`;
+      <a href="${esc(SYSTEM.source)}" target="_blank" rel="noopener">radio system RFP</a>; and from KDOT: <a href="${esc(KSICS.source)}" target="_blank" rel="noopener">KSICS</a> · <a href="${esc(KSICS.faq)}" target="_blank" rel="noopener">KSICS FAQ</a>. No frequencies or talkgroups are listed here: the county doesn't publish them.</small>`;
 }
 
 function decorate(): void {

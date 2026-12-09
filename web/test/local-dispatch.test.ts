@@ -40,3 +40,13 @@ test('KSICS: from KDOT, no frequencies', () => {
   assert.doesNotMatch(html, /\b[78]\d\d\.\d{3,4}\b/, 'no frequencies');
   assert.doesNotMatch(cardHtml(true), /KSICS/);
 });
+
+test('KSICS bands come from the FAQ and match Dispatch\'s buttons', () => {
+  for (const k of KSICS.bands) assert.ok(FLEET_BANDS_NA.some(b => b[0] === k), `Dispatch has a ${k} band`);
+  assert.match(KSICS.faq, /^https:\/\/ksdot\.gov\//);
+  const html = cardHtml(false);
+  assert.match(html, /700 and 800 MHz/);
+  assert.match(html, /data-lxband="700"/);
+  assert.match(html, /cannot play their voice yet/);
+  assert.match(readFileSync('src/dsp/fleet/fleet.ts', 'utf8'), /its voice is not built yet/, 'if upstream adds Phase 2 voice, drop phase2Note');
+});

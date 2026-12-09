@@ -28,14 +28,23 @@ export const ENCRYPTION = {
   source: 'https://www.sedgwickcounty.org/communications/news-releases/sedgwick-county-to-encrypt-law-enforcement-radio-channels-to-meet-federal-requirements/',
 };
 
-/** The state's own system, from KDOT's KSICS page (read in a browser; KDOT's documents block scripted downloads). */
+/**
+ * The state's own system: from KDOT's KSICS page (read in a browser; KDOT's documents block scripted downloads), and
+ * KDOT's KSICS System FAQ (a PDF the user downloaded and supplied; it was written around 2022).
+ */
 export const KSICS = {
   name: 'KSICS, the Kansas Statewide Interoperable Communication System',
   runBy: 'KDOT (patching on it needs written permission from KDOT and the Kansas Highway Patrol)',
   facts: [
     '76 towers across the state, in 14 radio zones, used by over 1,400 city, county, state and federal agencies.',
-    'A P25 system with integrated voice and data; location is the most common data sent.',
+    'A Motorola P25 trunked system on 700 and 800 MHz, running both Phase 1 (FDMA) and Phase 2 (TDMA), with integrated voice and data; simulcast sites send CQPSK.',
+    'Regional talkgroups (PSAP, MED, TAC1, TAC2) are available statewide; Highway Patrol dispatch talkgroups are no longer in the state template.',
     'AES is the only encryption it allows, so some agencies on it may be encrypted too.',
   ],
   source: 'https://www.ksdot.gov/about/our-organization/divisions/field-operations/kansas-statewide-interoperable-communication-system-ksics',
+  faq: 'https://ksdot.gov/home/showpublisheddocument/824/638732220195000000',
+  /** Dispatch's band buttons that cover it. */
+  bands: ['700', '800'],
+  /** Dispatch notes Phase 2 channels and their syncs, but doesn't play Phase 2 voice yet (upstream dsp/fleet/fleet.ts). */
+  phase2Note: 'Dispatch recognizes Phase 2 channels but cannot play their voice yet.',
 };
