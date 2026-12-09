@@ -21,7 +21,8 @@ export function entryHtml(t: Term): string {
 
 const CSS = `
 .gl-term { text-decoration: underline dotted color-mix(in srgb, var(--accent) 70%, transparent); text-underline-offset: 3px; cursor: help; }
-.gl-open { align-self: flex-start; margin: 2px 0 4px; padding: 4px 10px; font: inherit; font-size: 10.5px; letter-spacing: 1px; color: var(--accent);
+.lr-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 4px; }
+.gl-open { padding: 4px 10px; font: inherit; font-size: 10.5px; letter-spacing: 1px; color: var(--accent);
   background: color-mix(in srgb, var(--accent) 8%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: var(--r); cursor: pointer; }
 .gl-open span { color: var(--muted); letter-spacing: 0; }
 #${SHEET} { position: fixed; inset: 0; z-index: 1001; display: flex; align-items: center; justify-content: center; padding: 16px;
@@ -108,11 +109,12 @@ export function initGlossary(): void {
       l.title = `${t.term}: ${t.meaning} (tap for the glossary)`;
     });
     const tabRow = document.querySelector('[data-hamtab]')?.parentElement;
-    if (tabRow && !tabRow.nextElementSibling?.classList.contains('gl-open')) {
-      const b = document.createElement('button');
-      b.className = 'gl-open';
-      b.innerHTML = 'GLOSSARY <span>· what the words mean</span>';
-      tabRow.after(b);
+    // the learn row under the tabs: the glossary chip first, then any other learn/ chip (quiz-ui.ts adds one)
+    if (tabRow && !tabRow.nextElementSibling?.classList.contains('lr-row')) {
+      const row = document.createElement('div');
+      row.className = 'lr-row';
+      row.innerHTML = '<button class="gl-open">GLOSSARY <span>· what the words mean</span></button>';
+      tabRow.after(row);
     }
   };
 
