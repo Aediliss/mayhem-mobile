@@ -62,6 +62,7 @@ import { initBandPlanPrivileges } from './learn/bandplan-privileges.js';   // FO
 import { initTxLock } from './learn/tx-lock.js';   // FORK: transmit lock until licensed (learn/)
 import { initGlossary } from './learn/glossary-ui.js';   // FORK: beginner glossary (learn/)
 import { initQuiz } from './learn/quiz-ui.js';   // FORK: Technician practice quiz (learn/)
+import { initExplain } from './learn/explain-ui.js';   // FORK: explain layer under each Ham control (learn/)
 import { syncRows } from './list-rows.js';
 import { r433Measure, r433Value } from './devices-fmt.js';
 import * as U from './units.js';
@@ -14906,6 +14907,7 @@ function init(): void {
   initTxLock({ tx, call: () => state.ham.station.call, license: () => state.ham.station.license });   // FORK: transmit lock until licensed (learn/)
   initGlossary();   // FORK: beginner glossary (learn/)
   initQuiz();   // FORK: Technician practice quiz (learn/)
+  initExplain();   // FORK: explain layer under each Ham control (learn/)
   $('mute').onclick = toggleMute;
   $('home').onclick = () => { closeSettings(); if (state.app) open(null); };
   $('brand').onclick = () => { closeSettings(); if (state.app) open(null); };

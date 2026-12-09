@@ -233,8 +233,8 @@ function act(a: string): void {
   draw();
 }
 
-/** Open the quiz sheet. */
-export function openQuiz(): void {
+/** Open the quiz sheet; with a subelement (T1…T0), straight into studying it. */
+export function openQuiz(study?: string): void {
   let el = document.getElementById(SHEET);
   if (!el) {
     readProgress();
@@ -269,11 +269,14 @@ export function openQuiz(): void {
     });
   }
   el.hidden = false;
+  document.body.appendChild(el);   // on top of any other learn/ sheet that is open
   el.querySelector<HTMLElement>('.qz-x')?.focus();
+  const startStudy = (p: Pool) => { if (study) view = { k: 'study', scope: study, q: nextStudy(p, study, progress), picked: -1, n: 0, ok: 0 }; };
+  if (pool) startStudy(pool);
   draw();
   if (!pool) void load().then(p => {
     const b = el?.querySelector<HTMLElement>('.qz-body');
-    if (p) draw(); else if (b) b.innerHTML = '<p class="qz-note">Could not load the question pool. Check the connection and open this again.</p>';
+    if (p) { startStudy(p); draw(); } else if (b) b.innerHTML = '<p class="qz-note">Could not load the question pool. Check the connection and open this again.</p>';
   });
 }
 
