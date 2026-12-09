@@ -27,3 +27,15 @@ export const ENCRYPTION = {
   clear: 'Fire and EMS channels stay in the clear, and the county says pertinent safety information is still broadcast there.',
   source: 'https://www.sedgwickcounty.org/communications/news-releases/sedgwick-county-to-encrypt-law-enforcement-radio-channels-to-meet-federal-requirements/',
 };
+
+/** The state's own system, from KDOT's KSICS page (read in a browser; KDOT's documents block scripted downloads). */
+export const KSICS = {
+  name: 'KSICS, the Kansas Statewide Interoperable Communication System',
+  runBy: 'KDOT (patching on it needs written permission from KDOT and the Kansas Highway Patrol)',
+  facts: [
+    '76 towers across the state, in 14 radio zones, used by over 1,400 city, county, state and federal agencies.',
+    'A P25 system with integrated voice and data; location is the most common data sent.',
+    'AES is the only encryption it allows, so some agencies on it may be encrypted too.',
+  ],
+  source: 'https://www.ksdot.gov/about/our-organization/divisions/field-operations/kansas-statewide-interoperable-communication-system-ksics',
+};

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { SYSTEM, ENCRYPTION } from '../src/local/dispatch.js';
+import { SYSTEM, ENCRYPTION, KSICS } from '../src/local/dispatch.js';
 import { cardHtml } from '../src/local/dispatch-ui.js';
 import { FLEET_BANDS_NA } from '../src/dsp/fleet/bands.js';
 
@@ -29,4 +29,14 @@ test('the card', () => {
   const folded = cardHtml(true);
   assert.match(folded, /WICHITA-AREA DISPATCH/);
   assert.doesNotMatch(folded, /encrypted/);
+});
+
+test('KSICS: from KDOT, no frequencies', () => {
+  assert.match(KSICS.source, /^https:\/\/www\.ksdot\.gov\//);
+  assert.ok(KSICS.facts.some(f => /76 towers/.test(f) && /14 radio zones/.test(f)));
+  const html = cardHtml(false);
+  assert.match(html, /KSICS/);
+  assert.match(html, /ksdot\.gov/);
+  assert.doesNotMatch(html, /\b[78]\d\d\.\d{3,4}\b/, 'no frequencies');
+  assert.doesNotMatch(cardHtml(true), /KSICS/);
 });

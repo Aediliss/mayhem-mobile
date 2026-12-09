@@ -5,7 +5,7 @@
  *
  * Attached from outside like learn/: main.ts has an import and an init line.
  */
-import { SYSTEM, ENCRYPTION, CHECKED } from './dispatch.js';
+import { SYSTEM, ENCRYPTION, KSICS, CHECKED } from './dispatch.js';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const KEY = 'mayhem-local-dispatch-folded-v1';
@@ -33,9 +33,10 @@ export function cardHtml(fold: boolean): string {
   return `${head}
     <p>${esc(SYSTEM.name)}, run by ${esc(SYSTEM.runBy)}. ${SYSTEM.facts.map(esc).join(' ')}</p>
     <p><em>Since ${ENCRYPTION.since}:</em> ${esc(ENCRYPTION.what)} ${esc(ENCRYPTION.clear)}</p>
+    <p><em>Statewide:</em> ${esc(KSICS.name)}, run by ${esc(KSICS.runBy)}. ${KSICS.facts.map(esc).join(' ')}</p>
     <button data-lxband="${SYSTEM.band}" title="send Dispatch to the 800 MHz band">SEARCH 800 MHz</button>
     <small>From Sedgwick County, checked ${CHECKED}: <a href="${esc(ENCRYPTION.source)}" target="_blank" rel="noopener">encryption news release</a> ·
-      <a href="${esc(SYSTEM.source)}" target="_blank" rel="noopener">radio system RFP</a>. No frequencies or talkgroups are listed here: the county doesn't publish them.</small>`;
+      <a href="${esc(SYSTEM.source)}" target="_blank" rel="noopener">radio system RFP</a>; and from KDOT: <a href="${esc(KSICS.source)}" target="_blank" rel="noopener">KSICS</a>. No frequencies or talkgroups are listed here: the county doesn't publish them.</small>`;
 }
 
 function decorate(): void {
