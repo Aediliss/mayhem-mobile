@@ -59,6 +59,7 @@ import { MqttSink } from './export/mqtt.js';   // FORK
 import { captureNamed, captureStarting, downloadSigmf, removeCaptureMeta } from './capture-sigmf.js';   // FORK: SigMF in Capture
 import { FORK_NAME, FORK_WORDMARK, FORK_REPO, FORK_REPO_LABEL } from './fork.js';   // FORK: build identity
 import { initBandPlanPrivileges } from './learn/bandplan-privileges.js';   // FORK: license-aware band plan (learn/)
+import { initTxLock } from './learn/tx-lock.js';   // FORK: transmit lock until licensed (learn/)
 import { syncRows } from './list-rows.js';
 import { r433Measure, r433Value } from './devices-fmt.js';
 import * as U from './units.js';
@@ -14900,6 +14901,7 @@ function init(): void {
   $('rm-openrec').onclick = () => void openRecording();   // FORK: play a recording
   $('rm-audioin').onclick = () => void openAudioIn();     // FORK: audio in
   initBandPlanPrivileges({ freq: () => state.ham.freq, license: () => state.ham.station.license });   // FORK: license-aware band plan (learn/)
+  initTxLock({ tx, call: () => state.ham.station.call, license: () => state.ham.station.license });   // FORK: transmit lock until licensed (learn/)
   $('mute').onclick = toggleMute;
   $('home').onclick = () => { closeSettings(); if (state.app) open(null); };
   $('brand').onclick = () => { closeSettings(); if (state.app) open(null); };
