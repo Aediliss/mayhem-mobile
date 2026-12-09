@@ -4,6 +4,7 @@
  */
 import { HP_BANDS, hpBandOf } from './dsp/hamplus/plan.js';
 import { serviceTitle } from './bands.js';
+import { localRepeaterName } from './local/repeaters.js';   // FORK: a local repeater's name before the band plan's (local/)
 import type { HpSnap } from './dsp/hamplus/engine.js';
 import type { HpTile, HpTxRow } from './dsp/hamplus/tracker.js';
 import { HEAT_SLOTS, cwCallsign } from './dsp/hamplus/tracker.js';
@@ -27,8 +28,8 @@ export const hpAgo = (ms: number) => ms < 2_000 ? 'now' : ms < 60_000 ? `${Math.
 export const hpHeard = (now: number, lastMs: number) => lastMs > 0 ? hpAgo(Math.max(0, now - lastMs)) : 'not heard yet';
 export const hpClock = (ms: number) => new Date(ms).toTimeString().slice(0, 8);
 export const hpTone = (tone: number, dcs: number) => tone > 0 ? `PL ${tone.toFixed(1)}` : dcs > 0 ? `DCS ${String(dcs).padStart(3, '0')}` : '';
-/** A tile's name: the CW ID callsign, else the band plan's name for the frequency, else what kind of channel it is. */
-export const hpName = (t: HpTile) => t.callsign || t.label || serviceTitle(t.hz) || t.kind || (hpBandOf(t.hz) ? `${hpBandOf(t.hz)!.name.toUpperCase()} FM` : '');
+/** A tile's name: the CW ID callsign, else a local repeater's name (FORK, local/repeaters.ts), else the band plan's name for the frequency, else what kind of channel it is. */
+export const hpName = (t: HpTile) => t.callsign || localRepeaterName(t.hz) || t.label || serviceTitle(t.hz) || t.kind || (hpBandOf(t.hz) ? `${hpBandOf(t.hz)!.name.toUpperCase()} FM` : '');
 /**
  * How a screen names what it shows, so CB reuses the live bar, the threads, the log and the timeline: a channel's
  * title (HAM+ its frequency, CB its number), a tile's name, and what a transmission carries (HAM+ its tone, CB its mode).
