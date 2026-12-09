@@ -64,6 +64,7 @@ import { initGlossary } from './learn/glossary-ui.js';   // FORK: beginner gloss
 import { initQuiz } from './learn/quiz-ui.js';   // FORK: Technician practice quiz (learn/)
 import { initExplain } from './learn/explain-ui.js';   // FORK: explain layer under each Ham control (learn/)
 import { initReference } from './learn/reference-ui.js';   // FORK: reference cards, and LEARN in Settings (learn/)
+import { initFirstListens } from './learn/first-listens-ui.js';   // FORK: first-listens checklist on Home (learn/)
 import { syncRows } from './list-rows.js';
 import { r433Measure, r433Value } from './devices-fmt.js';
 import * as U from './units.js';
@@ -14910,6 +14911,7 @@ function init(): void {
   initQuiz();   // FORK: Technician practice quiz (learn/)
   initExplain();   // FORK: explain layer under each Ham control (learn/)
   initReference();   // FORK: reference cards, and LEARN in Settings (learn/)
+  initFirstListens({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode), ham: state.ham });   // FORK: first-listens checklist on Home (learn/)
   $('mute').onclick = toggleMute;
   $('home').onclick = () => { closeSettings(); if (state.app) open(null); };
   $('brand').onclick = () => { closeSettings(); if (state.app) open(null); };

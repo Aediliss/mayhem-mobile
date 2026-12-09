@@ -106,6 +106,7 @@ function learnSectionHtml(): string {
       <div class="lr-set-row">
         <button class="tog" data-lrgo="quiz">PRACTICE EXAM</button>
         <button class="tog" data-lrgo="glossary">GLOSSARY</button>
+        <button class="tog" data-lrgo="listens" title="show the checklist on Home again">FIRST LISTENS</button>
         ${CARDS.map(c => `<button class="tog" data-lrgo="ref:${c.id}">${esc(c.title.replace(/ \(.*\)$/, '').toUpperCase())}</button>`).join('')}
       </div></div></div>`;
 }
