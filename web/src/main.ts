@@ -66,6 +66,7 @@ import { initExplain } from './learn/explain-ui.js';   // FORK: explain layer un
 import { initAppHelp } from './learn/app-help-ui.js';   // FORK: "new here?" help in the ham apps (learn/)
 import { initWeatherRadio, localSameTag } from './local/weather-radio-ui.js';   // FORK: Wichita-area weather radio (local/)
 import { initLocalRepeaters } from './local/repeaters-ui.js';   // FORK: Wichita-area repeaters and nets (local/)
+import { initLocalAirports } from './local/airports-ui.js';   // FORK: Wichita-area airports (local/)
 import { initReference } from './learn/reference-ui.js';   // FORK: reference cards, and LEARN in Settings (learn/)
 import { initFirstListens } from './learn/first-listens-ui.js';   // FORK: first-listens checklist on Home (learn/)
 import { syncRows } from './list-rows.js';
@@ -14917,6 +14918,7 @@ function init(): void {
   initAppHelp({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: "new here?" help in the ham apps (learn/)
   initWeatherRadio({ tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: Wichita-area weather radio (local/)
   initLocalRepeaters({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: Wichita-area repeaters and nets (local/)
+  initLocalAirports({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: Wichita-area airports (local/)
   initReference();   // FORK: reference cards, and LEARN in Settings (learn/)
   initFirstListens({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode), ham: state.ham });   // FORK: first-listens checklist on Home (learn/)
   $('mute').onclick = toggleMute;
