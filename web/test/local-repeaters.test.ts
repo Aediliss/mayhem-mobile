@@ -60,3 +60,21 @@ test('the next net is counted on Wichita time', () => {
   assert.match(cardHtml(sat, true), /KB0VAC · El Dorado[\s\S]*?no tone/);
   assert.doesNotMatch(cardHtml(sat, true), /DMR · DMR|C4FM · C4FM/);
 });
+
+test('SKYWARN: only sourced repeaters, no times', async () => {
+  const { SKYWARN, SKYWARN_INFO } = await import('../src/local/repeaters.js');
+  const { skywarnHtml } = await import('../src/local/repeaters-ui.js');
+  assert.ok(SKYWARN.length > 0);
+  for (const s of SKYWARN) {
+    assert.ok(REPEATERS.some(r => r.hz === s.hz), `${s.hz}: not in REPEATERS`);
+    assert.match(s.source, /^https:\/\//);
+    assert.doesNotMatch(s.source, /repeaterbook|radioreference/);
+  }
+  assert.ok(!SKYWARN.some(s => s.hz === 145_130_000), '145.13 is WARC digital-only; the third-party "liaison" claim stays out');
+  for (const u of [SKYWARN_INFO.site, SKYWARN_INFO.linkedFrom, SKYWARN_INFO.report]) assert.match(u, /^https:\/\//);
+  const html = skywarnHtml();
+  assert.match(html, /SKYWARN/);
+  for (const s of SKYWARN) assert.ok(html.includes(`data-lchz="${s.hz}"`));
+  assert.doesNotMatch(html, /\b(Sun|Mon|Tue|Wed|Thu|Fri|Sat)\b|\d{1,2}:\d{2}|\bin \d+ ?(min|h)/, 'no day or time: there is no schedule');
+  assert.ok(cardHtml(new Date(), false).includes('lc-sky'));
+});

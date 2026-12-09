@@ -92,6 +92,25 @@ export const NETS: Net[] = [
   { name: 'Reno County ARA 2 m net', hz: 147_120_000, day: 2, at: 19 * 60, skipNth: 2, note: 'not on the 2nd Tuesday (meeting night)', source: RCKARA },
 ];
 
+/**
+ * SKYWARN (storm spotting). No club or NWS page gives a schedule or a net frequency for Wichita SKYWARN, so there is
+ * no time here: these are only the repeaters a local group names, in its own words, for storm spotting. A third-party
+ * list's "NWS liaison" frequency is left out on purpose (it named WARC's digital-only 145.13).
+ */
+export interface SkywarnRepeater { hz: number; who: string; says: string; source: string }
+export const SKYWARN: SkywarnRepeater[] = [
+  { hz: 146_940_000, who: 'Sedgwick County RACES', says: 'used for storm spotting and emergency backup', source: 'https://racesofsedgwickcounty.org/' },
+  { hz: 444_000_000, who: 'Sedgwick County RACES', says: 'used for storm spotting and emergency backup', source: 'https://racesofsedgwickcounty.org/' },
+  { hz: 146_610_000, who: 'Newton ARC', says: 'the club calls it its SKYWARN repeater', source: NEWTON },
+];
+/** Wichita SKYWARN site (run by Newton ARC; linked from NWS Wichita's page) and the NWS storm-report form. */
+export const SKYWARN_INFO = {
+  site: 'https://ict-skywarn.com/',
+  linkedFrom: 'https://www.weather.gov/ict/',
+  training: 'NWS Wichita holds spotter training in late winter and early spring; dates go on the SKYWARN site.',
+  report: 'https://www.weather.gov/crh/stormreports?sid=ict',
+};
+
 /** Where to take the exam, per the Wichita ARC's Activities page. */
 export const EXAMS = {
   text: 'Free license exams, usually the 2nd Saturday of the month, at MakeICT in Wichita (Laurel ARC VE team, run with the Wichita ARC). Find a session on hamstudy.org.',

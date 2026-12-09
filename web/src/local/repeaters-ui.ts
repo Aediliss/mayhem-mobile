@@ -5,7 +5,7 @@
  *
  * Attached from outside like learn/: main.ts has an import and an init line.
  */
-import { REPEATERS, CALLING, CALLING_SOURCE, EXAMS, CHECKED, upcomingNets, whenText, offsetText, type Repeater } from './repeaters.js';
+import { REPEATERS, CALLING, CALLING_SOURCE, EXAMS, CHECKED, SKYWARN, SKYWARN_INFO, upcomingNets, whenText, offsetText, type Repeater } from './repeaters.js';
 
 export interface RepeatersDeps { open(app: string): void; tune(hz: number): void; setMode(mode: string): void }
 
@@ -23,6 +23,12 @@ const CSS = `
 .lc-card button { font: inherit; font-size: 10.5px; letter-spacing: 1px; padding: 4px 8px; color: var(--accent); background: none; cursor: pointer;
   border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line)); border-radius: var(--r); }
 .lc-card .lc-more { margin-top: 7px; color: var(--muted); border-color: var(--line); }
+.lc-sky { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+.lc-sky .lc-sk { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.lc-sky .lc-sk div { flex: 1; line-height: 1.3; }
+.lc-sky small { display: block; color: var(--muted); font-size: 10px; }
+.lc-sky .lc-sl { margin-top: 5px; color: var(--muted); font-size: 10px; line-height: 1.4; }
+.lc-sky a { color: var(--accent); }
 .lc-exam { margin-top: 7px; color: var(--muted); font-size: 10.5px; line-height: 1.4; }
 .lc-list { margin-top: 6px; border-top: 1px solid var(--line); }
 .lc-rp { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
@@ -38,6 +44,17 @@ let listOpen = false;
 
 const listenable = (r: Repeater) => r.mode === 'FM' || r.mode === 'FM/DMR';
 const toneText = (r: Repeater) => r.tone === null ? 'no tone' : r.tone ? `tone ${r.tone.toFixed(1)}` : '';
+
+const a = (href: string, text: string) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
+
+/** SKYWARN: repeaters local groups name for storm spotting. No schedule exists to show, so no times. */
+export function skywarnHtml(): string {
+  return `<div class="lc-sky"><div class="lc-h"><b>SKYWARN · STORM SPOTTING</b></div>
+    ${SKYWARN.map(s => `<div class="lc-sk"><div>${mhz(s.hz)} · ${esc(s.who)}<small>${esc(s.says)} (${a(s.source, 'source')})</small></div>
+      <button data-lchz="${s.hz}" title="listen in Audio, NFM">LISTEN</button></div>`).join('')}
+    <div class="lc-sl">No group publishes a SKYWARN net schedule, so no times are shown. ${esc(SKYWARN_INFO.training)}
+      ${a(SKYWARN_INFO.site, 'Wichita SKYWARN')} (linked from ${a(SKYWARN_INFO.linkedFrom, 'NWS Wichita')}) · ${a(SKYWARN_INFO.report, 'Send NWS a storm report')}</div></div>`;
+}
 
 /** The card's HTML at a moment; exported for the test. */
 export function cardHtml(now: Date, open: boolean): string {
@@ -55,6 +72,7 @@ export function cardHtml(now: Date, open: boolean): string {
         <a href="https://www.newtonarc.org/" target="_blank" rel="noopener">Newton ARC</a>. Transmitting needs your license.</div>` : '';
   return `<div class="lc-h"><b>WICHITA-AREA REPEATERS &amp; NETS</b><span>${REPEATERS.length} REPEATERS</span></div>
     ${netRows}
+    ${skywarnHtml()}
     <div class="lc-exam">Exam: ${esc(EXAMS.text)}</div>
     <button class="lc-more" data-lcmore="1">${open ? 'HIDE THE LIST ▴' : `ALL ${REPEATERS.length} REPEATERS, OFFSETS AND TONES ▾`}</button>${rows}`;
 }
