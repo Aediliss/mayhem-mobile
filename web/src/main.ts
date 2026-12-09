@@ -1,5 +1,5 @@
 /** Mayhem Mobile — web. Launcher, screens, WebUSB radio, DSP worker, audio, skins. */
-import { hamdrmPanelHtml, hamdrmInfo, hamdrmFile, hamdrmRedraw } from './hamdrm-ui.js';   // FORK: digital SSTV
+import { hamdrmInfo, hamdrmFile, hamdrmRedraw } from './hamdrm-ui.js';   // FORK: digital SSTV
 import { openKeypad, FREQ_UNITS, freqAuto } from './keypad.js';
 import { BB_FILTER_BW, HackRf, HACKRF_FILTERS, isHackRf, isMayhemSerial, MAYHEM_SERIAL_FILTER } from './hackrf.js';
 import { RTL_MAX_GAIN_DB, RTLSDR_FILTERS, RTLSDR_READY, RtlSdr, isRtlSdr } from './rtlsdr.js';
@@ -3058,8 +3058,10 @@ function hamBandTiles(): string {
   const mhz = (hz: number) => hz < 30e6 ? (hz / 1e6).toFixed(1) : String(Math.round(hz / 1e6));
   return hsHtml(`<div class="tiles">${[...BANDS, ...NON_HAM].map(b => `<button class="tl" data-band="${b.id}"><b>${b.name}</b><small>${mhz(b.lo)}–${mhz(b.hi)}</small></button>`).join('')}</div>`);
 }
-/** Where to land when FT8 is picked: the FT8 dial of the band we're on, else 20 m (14.074), the busiest FT8 band. FORK: reads the fork's FT8_DIALS list */
-function ft8DialFor(hz: number): number { const b = bandOf(hz); return (b && FT8_DIALS.find(([id]) => id === b.id)?.[1]) ?? 14_074_000; }
+/** The standard FT8 dial frequency (USB) for each band, by band id. */
+const FT8_DIALS: Record<string, number> = { '160m': 1_840_000, '80m': 3_573_000, '40m': 7_074_000, '30m': 10_136_000, '20m': 14_074_000, '17m': 18_100_000, '15m': 21_074_000, '12m': 24_915_000, '10m': 28_074_000, '6m': 50_313_000, '2m': 144_174_000 };
+/** Where to land when FT8 is picked: the FT8 dial of the band we're on, else 20 m (14.074), the busiest FT8 band. */
+function ft8DialFor(hz: number): number { const b = bandOf(hz); return (b && FT8_DIALS[b.id]) ?? 14_074_000; }
 function renderHam(view: HTMLElement): void {
   const h = state.ham;
   const tabs = segHtml(([['rx', 'RX'], ['monitor', 'MONITOR'], ['digi', 'DIGITAL'], ['tx', 'TX'], ['log', 'LOG']] as const).map(([id, l]) => `<button class="${h.tab === id ? 'on' : ''}" data-hamtab="${id}">${l}</button>`), 'hamtabs');
@@ -3086,13 +3088,13 @@ function renderHam(view: HTMLElement): void {
         <div class="ctlrow"><span class="rl">AFSK</span>${segHtml(AFSK_PRESETS.map(p => `<button data-afsk="${p.id}" title="${p.baud} Bd, mark ${p.mark} / space ${p.space} Hz">${p.label}</button>`)) /* FORK: AFSK RX preset */}</div>
         <div class="ctlrow"><span class="rl">RTTY</span>${segHtml([['45.45', '170'], ['50', '170'], ['75', '170'], ['45.45', '450'], ['50', '850']].map(([b, s]) => `<button data-rtty="${b}/${s}">${b === '45.45' ? '45' : b}/${s}</button>`), 'tight')}<button id="rtty-rev" class="tog">REV</button></div>
         <div class="caption">TEXT</div><pre id="digi-text" class="panel digitext">${g.text}</pre>
-        ${hamdrmPanelHtml() /* FORK: digital SSTV */}<div id="sstv-panel" hidden>${imgPanelHtml()}<div id="wefax-tiles" hidden>${wefaxTilesHtml() /* FORK: WEFAX */}</div><div id="sstv-tiles">${hsHtml(`<div class="tiles wide">${[['20m 14.230', 14_230_000, 'USB'], ['20m 14.233', 14_233_000, 'USB'], ['10m 28.680', 28_680_000, 'USB'], ['40m 7.171', 7_171_000, 'LSB'], ['ISS 145.800', 145_800_000, 'NFM']].map(([l, f, md]) => `<button class="tl" data-sstvf="${f}" data-sstvm="${md}"><b>${String(l).split(' ')[1]}</b><small>SSTV · ${String(l).split(' ')[0]} ${md}</small></button>`).join('')}</div>`)}</div></div>
-        <div id="ft8-panel"><div class="caption">${ftLabel(g.mode) /* FORK: + FT4, WSPR */} · <span id="ft8-clock"></span> · UTC  SNR  DT  Hz  message</div><div id="ft-opts"></div><div id="ft8-list" class="panel list"></div>
-          ${hsHtml(`<div class="tiles">${ftDialHtml(ftDialsFor(g.mode)) /* FORK: each mode's dials (FST4W shares WSPR's) */}</div>`)}</div>
+        <div id="sstv-panel" hidden>${imgPanelHtml()}${hsHtml(`<div class="tiles wide">${[['20m 14.230', 14_230_000, 'USB'], ['20m 14.233', 14_233_000, 'USB'], ['10m 28.680', 28_680_000, 'USB'], ['40m 7.171', 7_171_000, 'LSB'], ['ISS 145.800', 145_800_000, 'NFM']].map(([l, f, md]) => `<button class="tl" data-sstvf="${f}" data-sstvm="${md}"><b>${String(l).split(' ')[1]}</b><small>SSTV · ${String(l).split(' ')[0]} ${md}</small></button>`).join('')}</div>`)}</div>
+        <div id="ft8-panel"><div class="caption">FT8 · <span id="ft8-clock"></span> · UTC  SNR  DT  Hz  message</div><div id="ft8-list" class="panel list"></div>
+          ${hsHtml(`<div class="tiles">${Object.entries(FT8_DIALS).map(([l, f]) => `<button class="tl" data-ft8f="${f}"><b>${l}</b><small>${(f / 1e6).toFixed(3)}</small></button>`).join('')}</div>`)}</div>
       </section>`;
     scope = attach(tunableScope('scope', 200));
     qa<HTMLButtonElement>('[data-hamtab]', view).forEach(b => b.onclick = () => { h.tab = b.dataset.hamtab as typeof h.tab; open('ham'); });
-    qa<HTMLButtonElement>('[data-digi]', view).forEach(b => b.onclick = () => { g.mode = b.dataset.digi as typeof g.mode; if ((g.mode === 'ft8' || g.mode === 'ft4' || g.mode === 'wspr' || g.mode === 'fst4w' || g.mode === 'fst4' || g.mode === 'jt65' || g.mode === 'jt9' || g.mode === 'q65' || g.mode === 'wefax' || g.mode === 'msk144' /* FORK */) && h.mode !== 'USB') hamSetMode('USB'); if (g.mode === 'cw' && h.mode !== 'CW') hamSetMode('CW'); if ((g.mode === 'dmr' || g.mode === 'p25') && h.mode !== 'NFM') hamSetMode('NFM'); if (g.mode === 'wwv' && h.mode !== 'AM') hamSetMode('AM') /* FORK: WWV time code */; if ((g.mode === 'psk31' || g.mode === 'psk63' || g.mode === 'psk125' || g.mode === 'qpsk31' || g.mode === 'hell' || g.mode === 'olivia' || g.mode === 'contestia' || g.mode === 'mfsk16' || g.mode === 'mfsk32' || g.mode === 'dominoex' || g.mode === 'thor' || g.mode === 'packet' || g.mode === 'ale' || g.mode === 'selcall' || g.mode === 'horus' || g.mode === 'afsk' || g.mode === 'funcube' || g.mode === 'freedv' || g.mode === 'freedv700d' || g.mode === 'freedv700e' || g.mode === 'ardop' || g.mode === 'hamdrm' /* FORK */ || g.mode === 'rtty') && h.mode !== 'USB' && h.mode !== 'LSB') hamSetMode('USB'); if (g.mode === 'ft8') { const d = ft8DialFor(tunedHz()); if (tunedHz() !== d) hamTune(d); } digiSend(); });
+    qa<HTMLButtonElement>('[data-digi]', view).forEach(b => b.onclick = () => { g.mode = b.dataset.digi as typeof g.mode; if (g.mode === 'ft8') { if (h.mode !== 'USB') hamSetMode('USB'); const d = ft8DialFor(tunedHz()); if (tunedHz() !== d) hamTune(d); } if (g.mode === 'cw' && h.mode !== 'CW') hamSetMode('CW'); if ((g.mode === 'dmr' || g.mode === 'p25') && h.mode !== 'NFM') hamSetMode('NFM'); if ((g.mode === 'psk31' || g.mode === 'rtty') && h.mode !== 'USB' && h.mode !== 'LSB') hamSetMode('USB'); digiSend(); });
     qa<HTMLButtonElement>('[data-dmrslot]', view).forEach(b => b.onclick = () => { g.dmrSlot = Number(b.dataset.dmrslot); digiSend(); });
     bindWefax(view);   // FORK: WEFAX
     qa<HTMLButtonElement>('[data-sstvf]', view).forEach(b => b.onclick = () => { g.mode = 'sstv'; const md = b.dataset.sstvm as HamMode; if (h.mode !== md) hamSetMode(md); hamTune(Number(b.dataset.sstvf)); digiSend(); });
@@ -3582,16 +3584,11 @@ function pttStop(): void { const h = state.ham; releaseMic(); if (!h.ptt.on) ret
 /** The digital decoders as tiles, with what each one is for. */
 /** FORK: FT4's and WSPR's dial frequencies (USB), and the FT8/FT4/WSPR dial buttons */
 const FT4_DIALS: [string, number][] = [['80m', 3_575_000], ['40m', 7_047_500], ['30m', 10_140_000], ['20m', 14_080_000], ['17m', 18_104_000], ['15m', 21_140_000], ['12m', 24_919_000], ['10m', 28_180_000], ['6m', 50_318_000]];
-const FT8_DIALS: [string, number][] = [['160m', 1_840_000], ['80m', 3_573_000], ['40m', 7_074_000], ['30m', 10_136_000], ['20m', 14_074_000], ['17m', 18_100_000], ['15m', 21_074_000], ['12m', 24_915_000], ['10m', 28_074_000], ['6m', 50_313_000], ['2m', 144_174_000]];
+const FT8_DIAL_LIST: [string, number][] =   /* FORK: renamed so upstream's FT8_DIALS (by band id) stays as upstream has it */
+ [['160m', 1_840_000], ['80m', 3_573_000], ['40m', 7_074_000], ['30m', 10_136_000], ['20m', 14_074_000], ['17m', 18_100_000], ['15m', 21_074_000], ['12m', 24_915_000], ['10m', 28_074_000], ['6m', 50_313_000], ['2m', 144_174_000]];
 // WSPR's USB dials (WSJT-X's defaults): the beacons are 1400-1600 Hz above them
 const WSPR_DIALS: [string, number][] = [['160m', 1_836_600], ['80m', 3_568_600], ['60m', 5_287_200], ['40m', 7_038_600], ['30m', 10_138_700], ['20m', 14_095_600], ['17m', 18_104_600], ['15m', 21_094_600], ['12m', 24_924_600], ['10m', 28_124_600], ['6m', 50_293_000], ['2m', 144_489_000]];
-// FORK: WEFAX stations (USB dial = the published carrier − 1.9 kHz) and the lines-a-minute buttons
-const WEFAX_STATIONS: [string, number[]][] = [['NMF Boston', [4235, 6340.5, 9110, 12750]], ['NMG New Orleans', [4317.9, 8503.9, 12789.9, 17146.4]], ['NMC Pt Reyes', [4346, 8682, 12786, 17151.2, 22527]], ['DWD Hamburg', [3855, 7880, 13882.5]], ['JMH Tokyo', [3622.5, 7795, 13988.5]]];
-function wefaxTilesHtml(): string {
-  const lpm = `<div class="row" style="margin:6px 0"><span class="info">LPM</span>${[60, 90, 120, 240].map(n => `<button class="chip" data-wflpm="${n}">${n}</button>`).join('')}</div>`;
-  const tiles = WEFAX_STATIONS.flatMap(([st, ks]) => ks.map(k => `<button class="tl" data-wefaxf="${Math.round(k * 1000 - 1900)}"><b>${k}</b><small>${st} · kHz</small></button>`)).join('');
-  return `${lpm}${hsHtml(`<div class="tiles wide">${tiles}</div>`)}<div class="caption">Charts follow each station's published schedule (most at 120 LPM, IOC 576); a start tone begins a new chart, or tune in mid-chart and the lines run free. HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter.</div>`;
-}
+// FORK: WEFAX button bindings (the station tiles went with the Ham digital panel, which follows upstream)
 function bindWefax(root: HTMLElement): void {
   const g = state.ham.digi, h = state.ham;
   qa<HTMLButtonElement>('[data-wefaxf]', root).forEach(b => b.onclick = () => { g.mode = 'wefax'; if (h.mode !== 'USB') hamSetMode('USB'); hamTune(Number(b.dataset.wefaxf)); digiSend(); });
@@ -3632,7 +3629,7 @@ function ftOpts(): void {
 // FORK: end FST4
 // MSK144's meteor-scatter calling frequencies (USB)
 const MSK144_DIALS: [string, number][] = [['6m', 50_260_000], ['6m', 50_280_000], ['2m', 144_150_000], ['2m', 144_360_000]];
-function ftDialHtml(which: string): string { return (which === 'ft4' ? FT4_DIALS : which === 'wspr' ? WSPR_DIALS : which === 'msk144' ? MSK144_DIALS : which === 'fst4' ? FST4_DIALS : which === 'jt65' ? JT65_DIALS : FT8_DIALS).map(([l, f]) => `<button class="tl" data-ft8f="${f}"><b>${l}</b><small>${(f / 1e6).toFixed(f % 1000 ? 4 : 3)}</small></button>`).join(''); }
+function ftDialHtml(which: string): string { return (which === 'ft4' ? FT4_DIALS : which === 'wspr' ? WSPR_DIALS : which === 'msk144' ? MSK144_DIALS : which === 'fst4' ? FST4_DIALS : which === 'jt65' ? JT65_DIALS : FT8_DIAL_LIST).map(([l, f]) => `<button class="tl" data-ft8f="${f}"><b>${l}</b><small>${(f / 1e6).toFixed(f % 1000 ? 4 : 3)}</small></button>`).join(''); }
 function bindFtDials(root: HTMLElement): void {
   const g = state.ham.digi, h = state.ham;
   qa<HTMLButtonElement>('[data-ft8f]', root).forEach(b => b.onclick = () => { g.mode = g.mode === 'ft4' || g.mode === 'wspr' || g.mode === 'fst4w' || g.mode === 'fst4' || g.mode === 'jt65' || g.mode === 'jt9' || g.mode === 'q65' /* FORK */ || g.mode === 'msk144' ? g.mode : 'ft8'; if (h.mode !== 'USB') hamSetMode('USB'); hamTune(Number(b.dataset.ft8f)); digiSend(); });

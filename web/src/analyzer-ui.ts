@@ -15,7 +15,7 @@ import { analyze, carrierOf, noiseOf, FM_SCALE, bitsToAscii, bitsToHex, pulsesUs
 import { align, similar, type Alignment } from './dsp/analyzer/align.js';
 import { decodeBundle, encodeBundle, exportName, freqFromName, toCs8, toCu8, toSub } from './dsp/analyzer/files.js';
 import { checkHolds, dataStart, fieldValue, recognize, suggest, FIELD_KINDS, type CheckFound, type Field, type FieldKind, type Protocol } from './dsp/analyzer/fields.js';
-import { libraryJson, mergeProtocols, readLibrary } from './dsp/analyzer/library.js';   // FORK: protocol library export / import
+import { libraryJson } from './dsp/analyzer/library.js';   // FORK: protocol library export (import follows upstream's file opener, which has none)
 import { DEFAULT_FILTER, NO_FILTER, channelText, hasData, hiddenAt, hideChannel, normalizeLabel, passes, showChannel, uniqueLabels, type Burst, type CaptureFilter } from './dsp/analyzer/capture.js';
 import { groupPresses, informative, newestFirst, sameFrame, trimKept, type Transmission } from './dsp/analyzer/group.js';
 import { store, type StoredBurst } from './analyzer-store.js';
@@ -266,7 +266,7 @@ export class AnalyzerUi {
   /** The Analyzer's own part of the screen, under the waterfall and the band presets main.ts draws. */
   html(): string {
     return `
-      <div class="ctlrow an-ctlrow"><button id="an-full" class="tog">FULL LIST</button><button id="an-cap" class="tog">CAPTURE</button><button id="an-imp" class="tog">IMPORT</button><button id="an-filt" class="tog">FILTER</button><button id="an-star" class="tog">☆ STARRED</button><button id="an-sess" class="tog">EXPORT SESSION</button><button id="an-table" class="tog" title="every decoded frame as a table">FRAMES TABLE</button><button id="an-diff" class="tog" title="two protocols or two sessions side by side">DIFF</button><input id="an-file" type="file" multiple accept="${IMPORT_ACCEPT},.json" hidden>${'' /* FORK: + .json protocol library */}<input id="an-dfile" type="file" multiple accept=".mmanalyzer" hidden><button class="ib" id="an-clear" title="clear (starred bursts stay; tap twice to clear them too)" aria-label="clear">✕</button></div>
+      <div class="ctlrow an-ctlrow"><button id="an-full" class="tog">FULL LIST</button><button id="an-cap" class="tog">CAPTURE</button><button id="an-imp" class="tog">IMPORT</button><button id="an-filt" class="tog">FILTER</button><button id="an-star" class="tog">☆ STARRED</button><button id="an-sess" class="tog">EXPORT SESSION</button><button id="an-table" class="tog" title="every decoded frame as a table">FRAMES TABLE</button><button id="an-diff" class="tog" title="two protocols or two sessions side by side">DIFF</button><input id="an-file" type="file" multiple accept="${IMPORT_ACCEPT}" hidden><input id="an-dfile" type="file" multiple accept=".mmanalyzer" hidden><button class="ib" id="an-clear" title="clear (starred bursts stay; tap twice to clear them too)" aria-label="clear">✕</button></div>
       <div id="an-filter" class="an-filter" hidden></div>
       <div id="an-pop" class="an-filter" hidden></div>
       <div id="an-files" class="an-files" hidden></div>
@@ -1288,10 +1288,7 @@ export class AnalyzerUi {
 
   /** IMPORT or a drop: recordings to the files panel, sessions and Flipper files read as before. */
   private async importFiles(fs: File[]): Promise<void> {
-    // FORK: a .json is a protocol library (EXPORT PROTOCOLS), not a recording: read it here before the file opener sees it
-    for (const f of fs.filter(f => /\.json$/i.test(f.name))) this.importLibrary(await f.text(), f.name);
-    fs = fs.filter(f => !/\.json$/i.test(f.name));
-    if (!fs.length) { this.draw(); return; }
+    if (!fs.length) return;
     const rest = await this.files.open(fs);
     for (const f of rest) {
       this.flash(`READING ${f.name}…`);
@@ -1530,13 +1527,6 @@ export class AnalyzerUi {
     if (!this.protocols.length) { this.flash('NO PROTOCOLS TO EXPORT YET'); return; }
     const d = new Date();
     save(`analyzer_protocols_${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}.json`, new TextEncoder().encode(libraryJson(this.protocols, 'Mayhem Mobile Analyzer', d)));
-  }
-  private importLibrary(text: string, name: string): void {
-    const r = readLibrary(text);
-    if (r.error) { this.flash(`${name}: ${r.error.toUpperCase()}`); return; }
-    const m = mergeProtocols(this.protocols, r.protocols);
-    this.saveProtocols(); this.recognizeAll(); this.draw();
-    this.flash(`${m.added} PROTOCOL${m.added === 1 ? '' : 'S'} FROM ${name}${m.same ? ` · ${m.same} ALREADY SAVED` : ''}${m.renamed ? ` · ${m.renamed} RENAMED` : ''}${r.skipped ? ` · ${r.skipped} NOT READABLE` : ''}`);
   }
   // FORK: end of protocol library
 
