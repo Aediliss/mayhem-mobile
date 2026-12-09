@@ -14911,7 +14911,7 @@ function init(): void {
   initGlossary();   // FORK: beginner glossary (learn/)
   initQuiz();   // FORK: Technician practice quiz (learn/)
   initExplain();   // FORK: explain layer under each Ham control (learn/)
-  initAppHelp();   // FORK: "new here?" help in the ham apps (learn/)
+  initAppHelp({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: "new here?" help in the ham apps (learn/)
   initReference();   // FORK: reference cards, and LEARN in Settings (learn/)
   initFirstListens({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode), ham: state.ham });   // FORK: first-listens checklist on Home (learn/)
   $('mute').onclick = toggleMute;

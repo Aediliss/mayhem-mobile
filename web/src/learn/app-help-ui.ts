@@ -7,6 +7,9 @@
  */
 import { APP_HELP, RADIO_START, type AppHelp } from './app-help.js';
 
+/** What a help button needs from main.ts: open an app, set its mode, tune it. */
+export interface AppHelpDeps { open(app: string): void; tune(hz: number): void; setMode(mode: string): void }
+
 const KEY = 'mayhem-learn-apphelp-v1';          // apps whose box is shut
 const EXPLAIN_KEY = 'mayhem-learn-explain-v1';  // explain-ui.ts's switch
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -19,6 +22,8 @@ const CSS = `
 .ah-head button { font: inherit; font-size: 16px; line-height: 1; color: var(--muted); background: none; border: 0; cursor: pointer; padding: 0 4px; }
 .ah-box ul { margin: 6px 0 0; padding-left: 16px; }
 .ah-box li { margin: 3px 0; font-size: 11.5px; line-height: 1.45; color: color-mix(in srgb, var(--ink) 80%, var(--muted)); }
+.ah-go { margin: 6px 0 0; padding: 4px 9px; font: inherit; font-size: 10.5px; letter-spacing: 1px; color: var(--accent);
+  background: none; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line)); border-radius: var(--r); cursor: pointer; }
 .ah-chip { align-self: flex-start; margin: 0 0 6px; padding: 3px 8px; font: inherit; font-size: 10px; letter-spacing: 1px; color: var(--muted);
   background: none; border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; }
 .ah-radio { margin: 0 0 10px; padding: 7px 10px; font-size: 11.5px; line-height: 1.45; color: color-mix(in srgb, var(--ink) 80%, var(--muted));
@@ -33,7 +38,7 @@ function explainOn(): boolean { try { return localStorage.getItem(EXPLAIN_KEY) !
 
 export function boxHtml(h: AppHelp): string {
   return `<div class="ah-head"><b>New here? · ${esc(h.title)}</b><button data-ahshut="${h.app}" aria-label="close this help" title="close (ⓘ new here? brings it back)">×</button></div>
-    <ul>${h.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
+    <ul>${h.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>${h.go ? `<button class="ah-go" data-ahgo="${h.app}">${esc(h.go.label)}</button>` : ''}`;
 }
 
 function decorate(): void {
@@ -71,7 +76,7 @@ function decorate(): void {
 }
 
 /** Start the app help. Call once. */
-export function initAppHelp(): void {
+export function initAppHelp(deps?: AppHelpDeps): void {
   if (installed || typeof document === 'undefined') return;
   installed = true;
   const style = document.createElement('style');
@@ -84,6 +89,15 @@ export function initAppHelp(): void {
     if (!t) return;
     const s = t.closest<HTMLElement>('[data-ahshut]')?.dataset.ahshut;
     if (s) { setShut([...new Set([...shut(), s])]); decorate(); return; }
+    const goApp = t.closest<HTMLElement>('[data-ahgo]')?.dataset.ahgo;
+    const go = goApp ? APP_HELP.find(h => h.app === goApp)?.go : undefined;
+    if (go && deps) {
+      // same order as first listens: open, then the mode, then the frequency (a tune after open wins over the app's pick)
+      deps.open(go.app);
+      if (go.mode) deps.setMode(go.mode);
+      if (go.hz) deps.tune(go.hz);
+      return;
+    }
     const chip = t.closest<HTMLElement>('.ah-chip');
     if (chip?.dataset.ah) { setShut(shut().filter(a => a !== chip.dataset.ah)); decorate(); return; }
     if (t.closest('.xp-open')) queueMicrotask(decorate);   // the EXPLAIN switch flipped

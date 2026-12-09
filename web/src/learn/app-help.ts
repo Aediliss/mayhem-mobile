@@ -9,6 +9,8 @@ export interface AppHelp {
   title: string;
   /** Short lines, read top to bottom. */
   lines: string[];
+  /** A button under the lines: open an app, optionally tuned. */
+  go?: { label: string; app: string; mode?: string; hz?: number };
 }
 
 export const APP_HELP: AppHelp[] = [
@@ -47,6 +49,47 @@ export const APP_HELP: AppHelp[] = [
   ] },
   { app: 'gmrs', title: 'GMRS and FRS are not ham radio', lines: [
     'GMRS needs an FCC license but no exam (one license covers your family); FRS radios need neither. Neither counts toward the ham exam, and ham rules don\'t apply here.',
+  ] },
+  // ── the other apps: what each is, and where it touches the exam ──
+  { app: 'audio', title: 'Audio: AM, FM and SSB', lines: [
+    'WFM is broadcast FM, NFM is two-way FM (repeaters, weather, public safety), AM is airband and shortwave, USB and LSB are single sideband, which hams use for voice on HF (exam T8).',
+    'SQL (squelch) mutes the hiss until a signal is stronger than the setting. Raise it until the noise just goes quiet.',
+    'SCAN hops between your FAVES: star a few frequencies with ☆ first, and it stops on whichever one is busy.',
+  ], go: { label: 'NOAA WEATHER · 162.550 ›', app: 'audio', mode: 'NFM', hz: 162_550_000 } },
+  { app: 'spectrum', title: 'Spectrum: reading the trace', lines: [
+    'RBW (resolution bandwidth) is how finely the screen is cut: narrower shows two close signals apart but draws slower.',
+    'The noise floor is the flat bottom of the trace with nothing on the air. A signal is only as good as how far it stands above it.',
+    'MARKERS read the exact frequency and level of a point; NOISE measures the floor. Once licensed, this is how you check your own signal is clean and on frequency.',
+  ] },
+  { app: 'fleet', title: 'Dispatch is not ham radio', lines: [
+    'Police, fire and city services on trunked systems. Listening is legal in most places; nothing here is on the ham exam.',
+  ] },
+  { app: 'pager', title: 'Pagers are not ham radio', lines: [
+    'Hospital, fire and business pagers. Not on the ham exam, and in the US what you read here is private: don\'t repeat it.',
+  ] },
+  { app: 'adsb', title: 'Flights: range is line of sight', lines: [
+    'Planes are heard 200+ miles away because they are high up: VHF and UHF go about as far as you could see, so height beats power (exam T3). The same is why repeaters sit on hills.',
+  ] },
+  { app: 'uat', title: 'Flight UAT: range is line of sight', lines: [
+    'Small planes send position on 978 MHz. Like all VHF and UHF, it reaches about as far as a straight line can see: antenna height matters more than power (exam T3).',
+  ] },
+  { app: 'ais', title: 'Ships: what AIS is', lines: [
+    'Ships broadcast name, position and course on 161.975 and 162.025 MHz, the marine VHF band. Not ham radio.',
+  ] },
+  { app: 'dsc', title: 'Marine DSC: what it is', lines: [
+    'Digital calling on marine channel 70: a boat\'s radio sends distress alerts and calls other boats by number. Not ham radio.',
+  ] },
+  { app: 'navtex', title: 'NAVTEX: what it is', lines: [
+    'Coast stations send weather and navigation warnings to ships as text, on 518 kHz (English) and 490 kHz. Not ham radio.',
+  ] },
+  { app: 'beacons', title: 'Beacons: what they are', lines: [
+    'Emergency beacons on boats (EPIRB), people (PLB) and aircraft (ELT) send a 406 MHz burst to rescue satellites. Not ham radio, but hams help find lost ones with direction finding.',
+  ] },
+  { app: 'meteor', title: 'Meteor: catching a pass', lines: [
+    'Meteor-M weather satellites cross the sky a few times a day, about 15 minutes each. Satellites lists when they are up next (METEOR M2-3 and M2-4).',
+  ], go: { label: 'NEXT PASSES IN SATELLITES ›', app: 'sat' } },
+  { app: 'goes', title: 'GOES: a satellite that stays put', lines: [
+    'GOES is geostationary: it sits over the equator and never moves in your sky, so there are no passes to wait for. Aim the dish once.',
   ] },
 ];
 
