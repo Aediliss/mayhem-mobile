@@ -63,6 +63,7 @@ import { initTxLock } from './learn/tx-lock.js';   // FORK: transmit lock until 
 import { initGlossary } from './learn/glossary-ui.js';   // FORK: beginner glossary (learn/)
 import { initQuiz } from './learn/quiz-ui.js';   // FORK: Technician practice quiz (learn/)
 import { initExplain } from './learn/explain-ui.js';   // FORK: explain layer under each Ham control (learn/)
+import { initReference } from './learn/reference-ui.js';   // FORK: reference cards, and LEARN in Settings (learn/)
 import { syncRows } from './list-rows.js';
 import { r433Measure, r433Value } from './devices-fmt.js';
 import * as U from './units.js';
@@ -14908,6 +14909,7 @@ function init(): void {
   initGlossary();   // FORK: beginner glossary (learn/)
   initQuiz();   // FORK: Technician practice quiz (learn/)
   initExplain();   // FORK: explain layer under each Ham control (learn/)
+  initReference();   // FORK: reference cards, and LEARN in Settings (learn/)
   $('mute').onclick = toggleMute;
   $('home').onclick = () => { closeSettings(); if (state.app) open(null); };
   $('brand').onclick = () => { closeSettings(); if (state.app) open(null); };
