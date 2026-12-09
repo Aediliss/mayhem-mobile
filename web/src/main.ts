@@ -63,6 +63,7 @@ import { initTxLock } from './learn/tx-lock.js';   // FORK: transmit lock until 
 import { initGlossary } from './learn/glossary-ui.js';   // FORK: beginner glossary (learn/)
 import { initQuiz } from './learn/quiz-ui.js';   // FORK: Technician practice quiz (learn/)
 import { initExplain } from './learn/explain-ui.js';   // FORK: explain layer under each Ham control (learn/)
+import { initAppHelp } from './learn/app-help-ui.js';   // FORK: "new here?" help in the ham apps (learn/)
 import { initReference } from './learn/reference-ui.js';   // FORK: reference cards, and LEARN in Settings (learn/)
 import { initFirstListens } from './learn/first-listens-ui.js';   // FORK: first-listens checklist on Home (learn/)
 import { syncRows } from './list-rows.js';
@@ -14910,6 +14911,7 @@ function init(): void {
   initGlossary();   // FORK: beginner glossary (learn/)
   initQuiz();   // FORK: Technician practice quiz (learn/)
   initExplain();   // FORK: explain layer under each Ham control (learn/)
+  initAppHelp();   // FORK: "new here?" help in the ham apps (learn/)
   initReference();   // FORK: reference cards, and LEARN in Settings (learn/)
   initFirstListens({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode), ham: state.ham });   // FORK: first-listens checklist on Home (learn/)
   $('mute').onclick = toggleMute;
