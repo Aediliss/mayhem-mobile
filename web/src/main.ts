@@ -70,6 +70,7 @@ import { initLocalAirports } from './local/airports-ui.js';   // FORK: Wichita-a
 import { initBroadcast } from './local/broadcast-ui.js';   // FORK: Wichita-area FM and TV (local/)
 import { initAprsHeard, noteAprsHeard } from './local/aprs-heard-ui.js';   // FORK: APRS digipeaters heard here (local/)
 import { initGmrsHeard, noteGmrsSnap } from './local/gmrs-heard-ui.js';   // FORK: GMRS repeaters heard here (local/)
+import { initDispatchLocal } from './local/dispatch-ui.js';   // FORK: Wichita-area dispatch system (local/)
 import { initReference } from './learn/reference-ui.js';   // FORK: reference cards, and LEARN in Settings (learn/)
 import { initFirstListens } from './learn/first-listens-ui.js';   // FORK: first-listens checklist on Home (learn/)
 import { syncRows } from './list-rows.js';
@@ -14927,6 +14928,7 @@ function init(): void {
   initBroadcast({ tune: hz => tune(hz), setMode: m => setMode(m as Mode), atscHold: ch => atscHoldOn(ch) });   // FORK: Wichita-area FM and TV (local/)
   initAprsHeard();   // FORK: APRS digipeaters heard here (local/)
   initGmrsHeard();   // FORK: GMRS repeaters heard here (local/)
+  initDispatchLocal();   // FORK: Wichita-area dispatch system (local/)
   initReference();   // FORK: reference cards, and LEARN in Settings (learn/)
   initFirstListens({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode), ham: state.ham });   // FORK: first-listens checklist on Home (learn/)
   $('mute').onclick = toggleMute;
