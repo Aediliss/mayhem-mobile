@@ -1,7 +1,12 @@
 package com.rocketgod.mayhem.core
 
 import android.content.Context
+import com.rocketgod.mayhem.core.atlas.Atlas
+import com.rocketgod.mayhem.core.fleet.AUTO_HANG_MS
+import com.rocketgod.mayhem.core.fleet.Agencies
 import com.rocketgod.mayhem.core.fleet.AutoCall
+import com.rocketgod.mayhem.core.fleet.FollowChan
+import com.rocketgod.mayhem.core.fleet.followStays
 import com.rocketgod.mayhem.core.fleet.AutoSaved
 import com.rocketgod.mayhem.core.fleet.AutoView
 import com.rocketgod.mayhem.core.fleet.FleetAuto
@@ -40,8 +45,13 @@ object Dispatch {
     private const val K_AUDIO = "fleet.audio.v2"
     private const val K_AUTO = "fleet.auto"
     private const val K_KEYS = "fleet.keys"
+    private const val K_COLLAPSED = "fleet.agency.collapsed"
     private var ctx: Context? = null
     private var knownFile: File? = null
+    private var agenciesFile: File? = null
+    private val _collapsed = MutableStateFlow<Set<String>>(emptySet())
+    /** The agency headers folded shut in the systems list (by agency key), remembered. */
+    val collapsed: StateFlow<Set<String>> = _collapsed.asStateFlow()
 
     private val _prefs = MutableStateFlow(TgPrefs())
     /** Mute, hold and priority by talkgroup key ("sys/tg", "sys/uN" for a unit). */
@@ -54,12 +64,18 @@ object Dispatch {
     private val _gain = MutableStateFlow(0.8)
     val gain: StateFlow<Double> = _gain.asStateFlow()
 
-    /** A call followed outside the span, the center to come back to, and the last resort to come back by. */
-    data class Following(val key: String, val home: Long, val until: Long)
+    /**
+     * A call followed outside the span (its key, and its voice channel [hz]), the center to come back to, and the last
+     * resort to come back by. [chan] keeps when the channel went quiet ([followStays]).
+     */
+    data class Following(val key: String, val hz: Long, val home: Long, val until: Long) { val chan = FollowChan(hz) }
     private val _following = MutableStateFlow<Following?>(null)
     val following: StateFlow<Following?> = _following.asStateFlow()
     /** A short look at a band where a position-reporting system lives. */
-    data class Visit(val home: Long, val until: Long, val sys: String)
+    data class Visit(val home: Long, val until: Long, val sys: String) {
+        /** The last check the call heard was on the air here: the visit goes home [AUTO_HANG_MS] after it, not under it. */
+        var heardAt = 0L
+    }
     private val _visit = MutableStateFlow<Visit?>(null)
     val visit: StateFlow<Visit?> = _visit.asStateFlow()
     private var lastVisit = 0L
@@ -94,12 +110,37 @@ object Dispatch {
             val v = JSONObject(p.getString(K_AUDIO, null) ?: "")
             _audioOn.value = v.optBoolean("on", true); _gain.value = v.optDouble("gain", 0.8).takeIf { it.isFinite() && it > 0 } ?: 0.8
         }
+        _collapsed.value = p.getStringSet(K_COLLAPSED, null)?.toSet() ?: emptySet()
+        agenciesFile = File(c.filesDir, "fleet_agencies.json")
+        runCatching { agenciesFile?.takeIf { it.exists() }?.readText() }.getOrNull()?.let { Agencies.load(it) }
+        Agencies.onChange = { val f = agenciesFile; val t = Agencies.toJson(); if (f != null) Thread { runCatching { val tmp = File(f.path + ".tmp"); tmp.writeText(t); tmp.renameTo(f) } }.start() }
+        DispatchRec.init(c)
+    }
+    /** Folds an agency header shut, or open again. */
+    fun toggleCollapsed(key: String) {
+        val v = _collapsed.value.let { if (key in it) it - key else it + key }
+        _collapsed.value = v
+        ctx?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putStringSet(K_COLLAPSED, v)?.apply()
+    }
+    /** The listener's position for the agency lookups: the GPS fix, else the last one this device had (never a guess). */
+    fun agencyPos(): Pair<Double, Double>? = Geo.fix.value ?: Geo.lastKnownPos()
+    /** The agency name of a call's system now (its single frequency when it has no system), or "" (for RECORDED). */
+    fun agencyName(sys: String, hz: Long): String {
+        val pos = agencyPos(); val data = Atlas.data.value
+        val s = Apps.fleet.snap.value
+        val x = if (sys.isNotEmpty()) s?.systems?.firstOrNull { it.key == sys } else null
+        if (x != null) return Agencies.labels(listOf(x), data, pos)[x.key]?.name ?: ""
+        if (sys.isNotEmpty()) return Agencies.label(sys, emptyList())?.name ?: ""
+        if (pos == null || hz <= 0) return ""
+        return data.at(hz, pos.first, pos.second).firstOrNull()?.name ?: ""
     }
     private fun strs(a: JSONArray?): List<String> = if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }
     private fun put(k: String, v: String?) { ctx?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.apply { if (v == null) remove(k) else putString(k, v) }?.apply() }
 
     /** What the processor is told: the talkgroup preferences and the lock. */
-    private fun prefsMsg() = _prefs.value.copy(lock = _lock.value)
+    private fun prefsMsg() = _prefs.value.copy(lock = _lock.value, force = Apps.fleetForce.value)
+    /** ONE FREQ set or cleared: the processor is told. */
+    fun forceChanged() = pushPrefs(Apps.fleet)
     private fun pushPrefs(f: FleetProcessor) = f.setPrefs(prefsMsg())
 
     /** Toggles mute or priority on a talkgroup, or holds it (one at a time). */
@@ -161,7 +202,23 @@ object Dispatch {
         Apps.fleet.setAudio(on, _gain.value)
     }
     /** Plays a call's kept audio again. */
-    fun replay(key: String) { Thread { Apps.fleet.replay(key) { out.push(it) } }.start() }
+    fun replay(key: String) { Thread { Apps.fleet.callAudio(key)?.let { playPcm(it) } }.start() }
+    @Volatile private var playGen = 0
+    /**
+     * Plays 8 kHz audio (a kept call, a recorded one) on the speaker, paced to the speaker so a long call is heard whole
+     * rather than overrun the buffer; a newer replay stops this one, and so does a speaker that stopped taking audio.
+     * Runs on the caller's thread.
+     */
+    fun playPcm(pcm: FloatArray) = playBlocks(sequenceOf(pcm))
+    /** The same, for audio read a block at a time (a recording played from its file). */
+    fun playBlocks(blocks: Sequence<FloatArray>) {
+        val gen = ++playGen
+        Apps.fleet.replayBlocks(blocks) { b ->
+            var waited = 0
+            while (out.size() > 24_000 && gen == playGen && waited < 1_500) { Thread.sleep(20); waited += 20 }
+            if (gen != playGen || waited >= 1_500) false else { out.push(b); true }
+        }
+    }
 
     /** The short system title, the way its card names it. */
     fun sysTitle(x: SystemRow): String = when {
@@ -231,6 +288,13 @@ object Dispatch {
         f.setAudio(_audioOn.value, _gain.value)
         dwell()
     }
+    /** The ranges changed: the new windows, staying on the same window number where there still is one. */
+    fun rewindow(windows: List<FleetProcessor.Window>) {
+        val sc = _scan.value; val i = if (sc.idx < windows.size) sc.idx else 0
+        _scan.value = sc.copy(windows = windows, idx = i)
+        if (windows.isNotEmpty()) SdrEngine.tune(windows[i].hz)
+        dwell()
+    }
     /** Steps to window [idx] (a band picked anew starts at 0). */
     fun restart(windows: List<FleetProcessor.Window>) {
         _scan.value = Scan(windows, 0, System.currentTimeMillis() + 6_000, false)
@@ -270,7 +334,7 @@ object Dispatch {
     private fun visitDue(s: FleetSnap, now: Long): Boolean {
         // only AUTO leaves its band to check positions: a band the listener tapped holds, LOCK never leaves its system, and
         // a hand pause (manual control) never leaves at all
-        if (_lock.value != null || _scan.value.paused || Apps.fleetBand.value != "AUTO" || now - lastVisit < 120_000) return false
+        if (_lock.value != null || Apps.fleetForce.value != null || _scan.value.paused || Apps.fleetBand.value != "AUTO" || now - lastVisit < 120_000) return false
         if (_audioOn.value && s.calls.any { it.key == s.playing && it.onAir }) return false
         // a look away only when nothing clear has played for a while
         val a = auto; if (a != null && now - a.lastClear < 15_000) return false
@@ -286,8 +350,9 @@ object Dispatch {
     private fun follow(s: FleetSnap, now: Long) {
         val f = _following.value
         if (f != null) {
-            val c = s.calls.firstOrNull { it.key == f.key }
-            if (c == null || !c.onAir || now > f.until) { _following.value = null; tune(f.home) }
+            // the voice channel is followed, not the call row: a fade that ends the row, or the gap before a reply, keeps the
+            // radio there; 3 s with nothing on the air on it (FOLLOW_QUIET_MS) brings it home
+            if (!followStays(f.chan, s.calls, now) || now > f.until) { _following.value = null; tune(f.home) }
             return
         }
         val t = s.follow ?: return
@@ -295,9 +360,9 @@ object Dispatch {
         val span = s.spanHi - s.spanLo; val home = s.centerHz; val lk = _lock.value
         val cc = s.carriers.firstOrNull { it.role == "control" && it.hz > s.spanLo && it.hz < s.spanHi && (lk == null || it.sys == lk.sys) }
         val center = if (cc != null && abs(t.hz - cc.hz) < span * 0.8) (t.hz + cc.hz) / 2 else (t.hz + span * 0.2).roundToLong()
-        // the radio stays with the call as long as it is on the air (its own end of transmission brings it back), with ten
+        // the radio stays with the call's channel while anything is on the air there and through its quiet hang, with ten
         // minutes as a last resort
-        _following.value = Following(t.key, home, now + 600_000)
+        _following.value = Following(t.key, t.hz, home, now + 600_000)
         tune(center)
     }
 
@@ -310,10 +375,11 @@ object Dispatch {
         if (_following.value != null) { _scan.value = sc.copy(dwellEnd = max(sc.dwellEnd, now + 6_000)); return }
         // paused by hand (the ‹ ❚❚ › control): stay on this window until the scan is resumed, never leaving for a position
         // look or the band scan
-        if (sc.paused) { if (_visit.value != null) { _visit.value = null; lastVisit = now }; _scan.value = sc.copy(found = true, dwellEnd = now + 6_000); return }
+        // a pinned frequency (ONE FREQ) holds the same way
+        if (sc.paused || Apps.fleetForce.value != null) { if (_visit.value != null) { _visit.value = null; lastVisit = now }; _scan.value = sc.copy(found = true, dwellEnd = now + 6_000); return }
         // a look at a band where units report positions: back home when it is over
         val v = _visit.value
-        if (v != null) { if (now >= v.until) { tune(v.home); _visit.value = null; lastVisit = now; _scan.value = sc.copy(dwellEnd = max(sc.dwellEnd, now + 6_000)) }; return }
+        if (v != null) { if (s != null && _audioOn.value && s.calls.any { it.key == s.playing && it.onAir }) v.heardAt = now; if (now >= v.until && now - v.heardAt >= AUTO_HANG_MS) { tune(v.home); _visit.value = null; lastVisit = now; _scan.value = sc.copy(dwellEnd = max(sc.dwellEnd, now + 6_000)) }; return }
         if (s != null && visitDue(s, now)) return
         // locked: the receiver stays with the locked system (and goes back to it if something moved it)
         val lk = _lock.value
@@ -346,7 +412,9 @@ object Dispatch {
         val sc = _scan.value; val v = _visit.value; val a = auto
         fun left(t: Long) = max(0L, (t - now + 999) / 1000)
         val autoBand = Apps.fleetBand.value == "AUTO"
+        val force = Apps.fleetForce.value
         return when {
+            force != null -> "ONE FREQ · ${com.rocketgod.mayhem.core.fleet.FleetCustom.forceLabel(force.proto)}"
             v != null -> "CHECKING POSITIONS · BACK IN ${left(v.until)} s"
             _lock.value != null -> "LOCKED"
             sc.windows.size > 1 && sc.paused -> "PAUSED · ${sc.idx + 1}/${sc.windows.size}"
@@ -401,6 +469,7 @@ object Dispatch {
             n -= k; return k
         }
         @Synchronized fun clear() { r = 0; w = 0; n = 0 }
+        @Synchronized fun size(): Int = n
     }
     /** The processor the radio runs for Dispatch: the [FleetProcessor] with its audio on the speaker. */
     class WithSpeaker(private val f: FleetProcessor) : IqProcessor by f {

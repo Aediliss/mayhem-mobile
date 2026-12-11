@@ -11,7 +11,7 @@ export interface LaunchGroup { id: string; title: string; apps: string[] }
 export const LAUNCH_GROUPS: LaunchGroup[] = [
   { id: 'listen', title: 'Listen & Watch', apps: ['audio', 'hd', 'dab', 'drm', 'amhd', 'prowl', 'atsc', 'atsc3', 'atvx'] },
   { id: 'twoway', title: 'Scanner & Ham', apps: ['fleet', 'pager', 'ham', 'hamplus', 'cb', 'gmrs', 'js8', 'aprs'] },
-  { id: 'air', title: 'Aircraft', apps: ['adsb', 'uat', 'acars', 'adsl', 'navaid'] },
+  { id: 'air', title: 'Aircraft', apps: ['adsb', 'uat', 'airband', 'acars', 'adsl', 'navaid'] },
   { id: 'sea', title: 'Ships & Rescue', apps: ['ais', 'dsc', 'navtex', 'beacons'] },
   { id: 'space', title: 'Satellites & Weather', apps: ['sat', 'satcom', 'iridium', 'goes', 'meteor', 'sondes'] },
   { id: 'wireless', title: 'Phones & Wireless', apps: ['cell', 'gsm', 'nr', 'dect', 'btle', 'btbr', 'wlan', 'halow', 'nrf', 'lora', 'droneid', 'fpv'] },
@@ -26,7 +26,7 @@ const ALSO: Record<string, string> = {
   amhd: 'am digital', atsc: 'television tv', atsc3: 'television tv', atvx: 'television tv', prowl: 'voice scanner',
   fleet: 'police fire ems trunking scanner radio', pager: 'hospital', ham: 'amateur radio ft8 cw ssb digital modes freedv sstv rtty psk',
   hamplus: 'amateur ham', cb: 'citizens band', gmrs: 'frs murs family radio', js8: 'amateur ham chat', aprs: 'amateur ham map position',
-  adsb: 'planes aircraft airplanes mode s', uat: 'planes aircraft weather', acars: 'planes aircraft messages hfdl vdl2', adsl: 'planes flarm',
+  adsb: 'planes aircraft airplanes mode s', airband: 'tower atis ground approach aviation am planes', uat: 'planes aircraft weather', acars: 'planes aircraft messages hfdl vdl2', adsl: 'planes flarm',
   navaid: 'vor ils aviation', ais: 'boats vessels marine', dsc: 'boats marine distress', navtex: 'marine weather', beacons: 'distress sos',
   sat: 'noaa apt weather satellite iss', satcom: 'inmarsat', iridium: 'satellite phone', goes: 'weather satellite', meteor: 'weather satellite',
   sondes: 'balloon weather', cell: 'lte 4g phone', gsm: '2g phone', nr: '5g phone', dect: 'cordless phone', btle: 'bluetooth airtag tracker',

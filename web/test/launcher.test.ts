@@ -50,7 +50,7 @@ test('the bar: recent apps not already pinned, then the pinned ones; the starter
 });
 
 test('every fork app has a glyph of its own', () => {
-  const upstream = new Set(['audio', 'hd', 'fleet', 'pager', 'lora', 'adsb', 'uat', 'acars', 'trains', 'ais', 'cell', 'devices', 'js8', 'ham', 'hamplus', 'cb', 'gmrs', 'aprs', 'ert', 'btle', 'wlan', 'sat', 'satcom', 'sondes', 'atsc', 'prowl', 'spectrum', 'analyzer', 'lookingglass', 'search', 'capture', 'transmit', 'troll']);
+  const upstream = new Set(['audio', 'hd', 'fleet', 'pager', 'lora', 'adsb', 'uat', 'acars', 'trains', 'ais', 'cell', 'devices', 'js8', 'ham', 'hamplus', 'cb', 'gmrs', 'aprs', 'ert', 'btle', 'wlan', 'sat', 'satcom', 'sondes', 'atsc', 'prowl', 'spectrum', 'analyzer', 'lookingglass', 'search', 'capture', 'transmit', 'troll', 'airband']);
   for (const a of shown) if (!upstream.has(a.id)) assert.ok(FORK_GLYPHS[a.id], `${a.id} has no glyph`);
 });
 

@@ -76,6 +76,7 @@ import { COMB_TOP_HZ, CombNotch } from './dsp/hfcomb.js';
 import { BandMonitor } from './dsp/ham/monitor.js';
 import { HamPlusEngine } from './dsp/hamplus/engine.js';
 import { CbEngine } from './dsp/cb/engine.js';
+import { AirbandEngine, type AirChanInfo } from './dsp/airband/engine.js';
 import { GmrsEngine } from './dsp/gmrs/engine.js';
 import { Classifier } from './dsp/ham/classify.js';
 import { VoiceDetector } from './dsp/voice.js';
@@ -225,6 +226,8 @@ const trains = new TrainsProcessor(emit);
 const fleet = new FleetProcessor(emit);
 const fleetAudio = { on: false, gain: 0.8, vuAt: 0 };
 const fleetFader = new AudioFader();
+/** The fader of a recorded call replaying in parts (REC), between its parts. */
+let recReplay: AudioFader | null = null;
 /** Cell: LTE system information and emergency alerts (SI-RNTI only). What it heard is saved by the page. */
 const cell = new CellProcessor(emit);
 let cellSaved = -1;
@@ -308,6 +311,8 @@ fleet.calls.onAudio = (pcm, call) => {
   const t = Date.now();
   if (t - fleetAudio.vuAt > 80) { fleetAudio.vuAt = t; let e = 0; for (let i = 0; i < pcm.length; i++) e += pcm[i] * pcm[i]; emit({ type: 'fleetVu', key: call.key, db: Math.round(10 * Math.log10(MAKEUP * MAKEUP * e / Math.max(1, pcm.length) + 1e-9)) }); }
 };
+// REC: a call that ended goes to the page with its audio (moved, not copied), where it is written to storage
+fleet.calls.onDone = (call, pcm) => emit({ type: 'fleetRec', call, pcm }, pcm ? [pcm.buffer] : undefined);
 fleet.calls.onEnd = call => { if (fleetFader.current === call.key) { const t = fleetFader.tail(); if (t) toAudio(t); emit({ type: 'fleetVu', key: '', db: -90 }); } };
 const orbcomm = new OrbcommDecoder(emit);
 const satcom = new SatcomProcessor(emit);
@@ -316,6 +321,7 @@ const geoscan = new GeoscanDecoder(emit);
 const monitor = new BandMonitor(emit, toAudio);
 const hamplus = new HamPlusEngine(emit, toAudio);
 const cb = new CbEngine(emit, toAudio);
+const airband = new AirbandEngine(emit, toAudio);
 const gmrs = new GmrsEngine('gmrs', emit, toAudio), murs = new GmrsEngine('murs', emit, toAudio);
 const classifier = new Classifier();
 // digital decoders on the HAM audio; 'auto' runs the three audio modems together and shows whichever is making sense
@@ -650,9 +656,17 @@ self.onmessage = (e: MessageEvent) => {
       // a Type II channel plan entered (or forgotten) for a control channel: kept on the device at once
       else if (m.cmd === 'plan') { fleet.setOswPlan(Number(m.ccHz), (m.plan as OswCustom | null) ?? null); emit({ type: 'fleetKnown', known: fleet.known() }); }
       else if (m.cmd === 'audio') { if (!m.on && fleetAudio.on) { const t = fleetFader.tail(); if (t) toAudio(t); } fleetAudio.on = !!m.on; fleetAudio.gain = Math.max(0, Math.min(1.5, Number(m.gain ?? fleetAudio.gain))); }
+      else if (m.cmd === 'rec') fleet.calls.rec = !!m.on;
       else if (m.cmd === 'replay') {
-        const pcm = fleet.callAudio(m.key as string);
-        if (pcm) { const f = new AudioFader(); for (let i = 0; i < pcm.length; i += 1600) for (const b of f.push(pcm.subarray(i, i + 1600), 'replay', fleetAudio.gain)) toAudio(b); const t = f.tail(); if (t) toAudio(t); }
+        // a recorded call's audio comes from the page's storage in parts of a few seconds ([part] counts from 0, [more]
+        // while parts follow), through one fader so the joins never click; a recent call's audio is in memory
+        const pcm = m.pcm instanceof Float32Array ? m.pcm : fleet.callAudio(m.key as string);
+        if (pcm) {
+          const f = m.pcm instanceof Float32Array && Number(m.part) > 0 && recReplay ? recReplay : new AudioFader();
+          recReplay = m.more ? f : null;
+          for (let i = 0; i < pcm.length; i += 1600) for (const b of f.push(pcm.subarray(i, i + 1600), 'replay', fleetAudio.gain)) toAudio(b);
+          if (!m.more) { const t = f.tail(); if (t) toAudio(t); }
+        }
       }
       break;
     case 'btleChannel': btle.channel = m.ch as number; break;
@@ -718,10 +732,13 @@ self.onmessage = (e: MessageEvent) => {
     case 'monitorParams': monitor.set(m.params); break;
     case 'hamplus':
     case 'cb':
+    case 'airband':
     case 'gmrs': {
-      // Repeaters, CB and GMRS share the watcher and its commands; CB adds its modes and clarifiers, GMRS has a watcher a band
-      const w = m.type === 'cb' ? cb : m.type === 'gmrs' ? (m.band === 'murs' ? murs : gmrs) : hamplus, name = w.plan.name;
-      if (m.cmd === 'center') w.centerHz = m.hz as number;
+      // Repeaters, CB, Airband and GMRS share the watcher and its commands; CB adds its modes and clarifiers, Airband its
+      // channel list, GMRS has a watcher a band
+      const w = m.type === 'cb' ? cb : m.type === 'airband' ? airband : m.type === 'gmrs' ? (m.band === 'murs' ? murs : gmrs) : hamplus, name = w.plan.name;
+      if (m.cmd === 'chans') airband.setChannels(m.chans as AirChanInfo[], !!m.scan);
+      else if (m.cmd === 'center') w.centerHz = m.hz as number;
       else if (m.cmd === 'spurs') w.ownSpurStep = m.step as number;
       else if (m.cmd === 'params') w.setParams(m.params as Record<string, unknown>);
       else if (m.cmd === 'prefs') { w.setPrefs(m.prefs as never, m.labels as Record<string, string>); if (w === cb && m.cb) cb.setCbPrefs(m.cb as never); }
@@ -812,6 +829,7 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'monitor': return monitor;
     case 'hamplus': hamplus.centerHz = centreHz; return hamplus;
     case 'cb': cb.centerHz = centreHz; return cb;
+    case 'airband': airband.centerHz = centreHz; return airband;
     case 'gmrs': { const w = m.band === 'murs' ? murs : gmrs; w.centerHz = centreHz; return w; }
     default: return null;
   }
