@@ -37,3 +37,10 @@ test('the card folds the small fields and military UHF away', () => {
   const main = readFileSync('src/main.ts', 'utf8');
   for (const id of ['adsb', 'uat', 'audio']) assert.ok(main.includes(`id: '${id}'`), id);
 });
+
+test('the card shows in Flights, Flight UAT and Airband, all real apps', async () => {
+  const { CARD_APPS } = await import('../src/local/airports-ui.js');
+  const main = readFileSync('src/main.ts', 'utf8');
+  assert.deepEqual(CARD_APPS, ['adsb', 'uat', 'airband']);
+  for (const id of CARD_APPS) assert.ok(main.includes(`id: '${id}'`), id);
+});

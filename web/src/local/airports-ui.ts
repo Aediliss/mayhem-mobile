@@ -1,11 +1,14 @@
 /**
- * FORK (local): a WICHITA-AREA AIRPORTS card at the top of Flights and Flight UAT: what to listen to at each local
- * airport, with LISTEN (Audio, AM, tuned). The towered airports show; the rest and the military UHF fold out.
+ * FORK (local): a WICHITA-AREA AIRPORTS card at the top of Flights, Flight UAT and Airband: what to listen to at each
+ * local airport, with LISTEN (Audio, AM, tuned, for one channel; Airband itself hears the nearest airport's all at once). The towered airports show; the rest and the military UHF fold out.
  * Data in airports.ts.
  *
  * Attached from outside like learn/: main.ts has an import and an init line.
  */
 import { AIRPORTS, CHECKED, EFFECTIVE, airMhz, type Airport } from './airports.js';
+
+/** The apps whose controls get the card (airband: upstream's Airband app). */
+export const CARD_APPS = ['adsb', 'uat', 'airband'];
 
 export interface AirportsDeps { open(app: string): void; tune(hz: number): void; setMode(mode: string): void }
 
@@ -49,7 +52,7 @@ export function cardHtml(open: boolean): string {
 
 function decorate(): void {
   const view = document.getElementById('view');
-  const controls = view && (view.classList.contains('adsb') || view.classList.contains('uat')) ? view.querySelector<HTMLElement>('section.controls') : null;
+  const controls = view && CARD_APPS.some(a => view.classList.contains(a)) ? view.querySelector<HTMLElement>('section.controls') : null;
   document.querySelectorAll<HTMLElement>('.la-card').forEach(el => { if (!controls?.contains(el)) el.remove(); });
   if (!controls) return;
   let card = controls.querySelector<HTMLElement>('.la-card');
