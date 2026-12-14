@@ -78,6 +78,16 @@ data class Overrides(
     /** Dewhiten each frame from bit [whitenFrom] (or, unset, from after its training run and a 16-bit sync word). */
     val whiten: Whitening? = null,
     val whitenFrom: Int? = null,
+    /**
+     * The noise level in envelope units, when the caller measured it: a live stream (Live Eye) has no quiet look-back
+     * before the signal to take it from.
+     */
+    val noise: Double? = null,
+    /**
+     * The least shift between two tones that reads as FSK, discriminator units (default [MIN_FSK_SPREAD]). A caller
+     * that has already narrowed the channel to the signal (Live Eye) has a quieter discriminator and can go lower.
+     */
+    val fskMin: Double? = null,
 )
 
 class Analysis(
@@ -109,6 +119,11 @@ class Analysis(
     /** BPSK / DBPSK: the line sliced (the Costas loop's I arm), and the carrier offset it locked from (Hz). */
     val line: ShortArray? = null,
     val carrierHz: Double? = null,
+    /**
+     * Whether the discriminator showed two tones the way AUTO needs to call it FSK (far enough apart, each well clear of
+     * the other's spread, each held a tenth of the time or more), whatever was picked.
+     */
+    val fskLike: Boolean = false,
 )
 
 /** Two-means result: the two centers, the share in the upper one, and the spread within them. */
@@ -610,7 +625,7 @@ private fun f1(x: Double) = String.format(Locale.US, "%.1f", x)
  */
 fun analyze(env: ShortArray, fm: ShortArray, n: Int, rate: Double, o: Overrides = Overrides(), iq: ByteArray? = null): Analysis {
     val usPer = 1e6 / rate
-    val noise = noiseOf(env, n, rate)
+    val noise = o.noise ?: noiseOf(env, n, rate)
     val on = carrierOf(env, n, noise)
     var from = 0; var to = n
     while (from < n && !on[from]) from++
@@ -643,7 +658,7 @@ fun analyze(env: ShortArray, fm: ShortArray, n: Int, rate: Double, o: Overrides 
     val offFrac = offN.toDouble() / span
     val envT = twoMeans(envOn.a, envOn.size); val fmT = twoMeans(fmOn.a, fmOn.size)
     val fmSpread = fmT.b - fmT.a
-    val fskLike = fmOn.size >= 32 && fmSpread > MIN_FSK_SPREAD && fmSpread > 2 * fmT.sd && fmT.share > 0.1 && fmT.share < 0.9
+    val fskLike = fmOn.size >= 32 && fmSpread > (o.fskMin ?: MIN_FSK_SPREAD.toDouble()) && fmSpread > 2 * fmT.sd && fmT.share > 0.1 && fmT.share < 0.9
     val askLike = envOn.size >= 32 && envT.a > 0 && envT.a / envT.b > 0.15 && envT.a / envT.b < 0.75 && (envT.b - envT.a) > 3 * envT.sd && envT.share > 0.1 && envT.share < 0.9
     val ookLike = offFrac >= 0.1 && edges >= 3
     // FSK switches tones far more often than the carrier stops; an OOK burst does the opposite
@@ -724,7 +739,7 @@ fun analyze(env: ShortArray, fm: ShortArray, n: Int, rate: Double, o: Overrides 
     var mod = o.mod ?: modAuto
     if (isPsk(mod) && iq == null) mod = Mod.OOK
 
-    if (mod == Mod.FSK4) return read4(o, env, fm, n, rate, from, to, on, fmOn.toArray(), modAuto, why)
+    if (mod == Mod.FSK4) return read4(o, env, fm, n, rate, from, to, on, fmOn.toArray(), modAuto, why, fskLike)
 
     val sl = sliceAs(mod, o.thr)
     val lo = sl.lo; val hi = sl.hi; val thrAuto = sl.thrAuto; val thr = sl.thr; val cut = sl.cut; val runs = sl.runs
@@ -778,7 +793,7 @@ fun analyze(env: ShortArray, fm: ShortArray, n: Int, rate: Double, o: Overrides 
     val gauss = mod == Mod.FSK && gaussian(fm, innerAt, from, to, lo, hi, u)
     val psk = isPsk(mod) && line != null
     return Analysis(mod, modAuto, u * usPer, symAuto, thr, thrAuto, coding, codingAuto, o.invert, lo, hi, cut, from, to, runs, frames, baud, shiftHz, why,
-        gauss, null, if (psk) line else null, if (psk) hz(FM_SCALE * 2 * PI * pskOf()) else null)
+        gauss, null, if (psk) line else null, if (psk) hz(FM_SCALE * 2 * PI * pskOf()) else null, fskLike)
 }
 
 /** Every bit the other way up. */
@@ -857,7 +872,7 @@ private fun gaussian(fm: ShortArray, inner: BooleanArray, from: Int, to: Int, lo
  * whole numbers of symbols (the symbol as for two tones, see symbolOf), and the tones low to high are 00 01 10 11.
  * Frames split where the carrier rests 20 symbols or more.
  */
-private fun read4(o: Overrides, env: ShortArray, fm: ShortArray, n: Int, rate: Double, from: Int, to: Int, on: BooleanArray, fmOn: DoubleArray, modAuto: Mod, why: String): Analysis {
+private fun read4(o: Overrides, env: ShortArray, fm: ShortArray, n: Int, rate: Double, from: Int, to: Int, on: BooleanArray, fmOn: DoubleArray, modAuto: Mod, why: String, fskLike: Boolean = false): Analysis {
     val usPer = 1e6 / rate
     val lv = fourLevels(fmOn) ?: run { val t = twoMeans(fmOn); val d = (t.b - t.a) / 3; doubleArrayOf(t.a, t.a + d, t.a + 2 * d, t.b) }
     fun near(x: Double): Int { var k = 0; for (j in 1 until 4) if (abs(x - lv[j]) < abs(x - lv[k])) k = j; return k }
@@ -903,7 +918,7 @@ private fun read4(o: Overrides, env: ShortArray, fm: ShortArray, n: Int, rate: D
     close()
     val symUs = u * usPer
     return Analysis(Mod.FSK4, modAuto, symUs, uAuto * usPer, 0.5, 0.5, Coding.NRZ, Coding.NRZ, o.invert, lv[0], lv[3], (lv[1] + lv[2]) / 2, from, to, runs, frames,
-        rate / u * 2, abs(lv[3] - lv[0]) / FM_SCALE * rate / (2 * PI), why, false, lv)
+        rate / u * 2, abs(lv[3] - lv[0]) / FM_SCALE * rate / (2 * PI), why, false, lv, fskLike = fskLike)
 }
 
 /**

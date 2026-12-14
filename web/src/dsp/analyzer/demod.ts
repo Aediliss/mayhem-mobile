@@ -64,6 +64,16 @@ export interface Overrides {
   /** Dewhiten each frame from bit `whitenFrom` (or, unset, from after its training run and a 16-bit sync word). */
   whiten?: Whitening;
   whitenFrom?: number;
+  /**
+   * The noise level in envelope units, when the caller measured it: a live stream (Live Eye) has no quiet look-back
+   * before the signal to take it from.
+   */
+  noise?: number;
+  /**
+   * The least shift between two tones that reads as FSK, discriminator units (default `MIN_FSK_SPREAD`). A caller
+   * that has already narrowed the channel to the signal (Live Eye) has a quieter discriminator and can go lower.
+   */
+  fskMin?: number;
 }
 
 export interface Analysis {
@@ -92,6 +102,11 @@ export interface Analysis {
   gauss: boolean;
   /** 4FSK: the four tones, discriminator units, low to high. */
   levels4?: number[];
+  /**
+   * Whether the discriminator showed two tones the way AUTO needs to call it FSK (far enough apart, each well clear of
+   * the other's spread, each held a tenth of the time or more), whatever was picked.
+   */
+  fskLike?: boolean;
   /** BPSK / DBPSK: the line sliced (the Costas loop's I arm), and the carrier offset it locked from (Hz). */
   line?: Int16Array;
   carrierHz?: number;
@@ -541,7 +556,7 @@ export const signalOf = (mod: Mod, env: Int16Array, fm: Int16Array, line?: Int16
  */
 export function analyze(env: Int16Array, fm: Int16Array, n: number, rate: number, o: Overrides = {}, iq?: Int8Array): Analysis {
   const usPer = 1e6 / rate;
-  const noise = noiseOf(env, n, rate);
+  const noise = o.noise ?? noiseOf(env, n, rate);
   const on = carrierOf(env, n, noise);
   let from = 0, to = n;
   while (from < n && !on[from]) from++;
@@ -575,7 +590,7 @@ export function analyze(env: Int16Array, fm: Int16Array, n: number, rate: number
   const offFrac = offN / span;
   const envT = twoMeans(envOn), fmT = twoMeans(fmOn);
   const fmSpread = fmT.b - fmT.a;
-  const fskLike = fmOn.length >= 32 && fmSpread > MIN_FSK_SPREAD && fmSpread > 2 * fmT.sd && fmT.share > 0.1 && fmT.share < 0.9;
+  const fskLike = fmOn.length >= 32 && fmSpread > (o.fskMin ?? MIN_FSK_SPREAD) && fmSpread > 2 * fmT.sd && fmT.share > 0.1 && fmT.share < 0.9;
   const askLike = envOn.length >= 32 && envT.a > 0 && envT.a / envT.b > 0.15 && envT.a / envT.b < 0.75 && (envT.b - envT.a) > 3 * envT.sd && envT.share > 0.1 && envT.share < 0.9;
   const ookLike = offFrac >= 0.1 && edges >= 3;
   // FSK switches tones far more often than the carrier stops; an OOK burst does the opposite
@@ -655,7 +670,7 @@ export function analyze(env: Int16Array, fm: Int16Array, n: number, rate: number
   let mod = o.mod ?? modAuto;
   if ((mod === 'BPSK' || mod === 'DBPSK') && !iq) mod = 'OOK';
 
-  if (mod === '4FSK') return read4(o, { env, fm, n, rate, from, to, on, innerAt, fmOn, modAuto, why });
+  if (mod === '4FSK') return { ...read4(o, { env, fm, n, rate, from, to, on, innerAt, fmOn, modAuto, why }), fskLike };
 
   const { lo, hi, thrAuto, thr, cut, runs } = sliceAs(mod, o.thr);
 
@@ -705,7 +720,7 @@ export function analyze(env: Int16Array, fm: Int16Array, n: number, rate: number
   const baud = HALF_BIT_CODINGS.includes(coding) ? rate / (2 * u) : coding === 'NRZ' ? rate / u : rate / period;
   const shiftHz = mod === 'FSK' ? Math.abs(hi - lo) / FM_SCALE * rate / (2 * Math.PI) : 0;
   const gauss = mod === 'FSK' && gaussian(fm, innerAt, from, to, lo, hi, u);
-  const out: Analysis = { mod, modAuto, symUs: u * usPer, symAuto, thr, thrAuto, coding, codingAuto, invert: !!o.invert, lo, hi, cut, from, to, runs, frames, baud, shiftHz, why, gauss };
+  const out: Analysis = { mod, modAuto, symUs: u * usPer, symAuto, thr, thrAuto, coding, codingAuto, invert: !!o.invert, lo, hi, cut, from, to, runs, frames, baud, shiftHz, why, gauss, fskLike };
   if ((mod === 'BPSK' || mod === 'DBPSK') && line) { out.line = line; out.carrierHz = hz(FM_SCALE * 2 * Math.PI * pskOf()!.freq); }
   return out;
 }

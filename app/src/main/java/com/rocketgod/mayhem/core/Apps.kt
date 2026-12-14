@@ -32,9 +32,12 @@ enum class MayhemApp(val title: String, val blurb: String, val category: String)
     ADSB("Flights", "ADS-B · 1090 MHz", "Receive"),
     AIRBAND("Airband", "every tower channel at once", "Receive"),
     UAT("Flight UAT", "UAT 978 · weather · small planes", "Receive"),
-    ACARS("Flight Msgs", "ACARS · VDL2", "Receive"),
+    ACARS("Flight Msgs", "ACARS · VDL2 · HFDL", "Receive"),
+    MILITARY("Military", "HFGCS · ALE · UHF air", "Receive"),
     // no tile or bar key of its own: the 136.975 band of Flight Messages (see barKey)
     VDL2("Flight Msgs", "VDL Mode 2 · 136.975 MHz", "Receive"),
+    // no tile or bar key of its own either: the HF band of Flight Messages
+    HFDL("Flight Msgs", "HFDL · HF data link", "Receive"),
     TRAINS("Trains", "EOT · PTC", "Receive"),
     AIS("Ships", "AIS · 162 MHz", "Receive"),
     CELL("Cell", "LTE alerts · cell info", "Receive"),
@@ -54,6 +57,7 @@ enum class MayhemApp(val title: String, val blurb: String, val category: String)
     PROWL("Prowl", "hunts live voice", "Receive"),
     SPECTRUM("Spectrum", "analyzer, zero span", "Analyze"),
     ANALYZER("Analyzer", "bursts to bits", "Analyze"),
+    LIVE_EYE("Live Eye", "live eye diagram · I×Q", "Analyze"),
     LOOKING_GLASS("Looking Glass", "wideband sweep", "Analyze"),
     SEARCH("Search", "find active channels", "Analyze"),
     CAPTURE("Capture", "record raw IQ", "Tools"),
@@ -79,10 +83,12 @@ enum class MayhemApp(val title: String, val blurb: String, val category: String)
         PAGER -> "POCSAG · FLEX"
         LORA -> "LORA · MESHTASTIC · MESHCORE · LORAWAN"
         ADSB -> "ADS-B · MODE S · 1090 MHZ"
-        AIRBAND -> "AIRBAND · 118–137 MHZ · AM · EVERY CHANNEL IN THE SPAN"
+        AIRBAND -> "AIRBAND · 118–137 MHZ · 225–400 MHZ · AM · EVERY CHANNEL IN THE SPAN"
         UAT -> "UAT · FIS-B · 978 MHZ"
         ACARS -> "ACARS · VHF AIRBAND"
         VDL2 -> "VDL MODE 2 · 136.975 MHZ"
+        HFDL -> "HFDL · HF DATA LINK · 2.9–22 MHZ"
+        MILITARY -> "HFGCS USB · ALE 2G 8-FSK · UHF AM 225–400 MHZ"
         TRAINS -> "EOT · HOT · PTC 220 MHZ"
         AIS -> "AIS · 161.975 / 162.025 MHZ"
         CELL -> "LTE · SIB · WEA · ETWS"
@@ -103,17 +109,18 @@ enum class MayhemApp(val title: String, val blurb: String, val category: String)
         PROWL -> "NFM · VOICE ACTIVITY HUNT"
         SPECTRUM -> ""
         ANALYZER -> "OOK · FSK · BURST DEMOD"
+        LIVE_EYE -> "OOK · ASK · FSK · CLOCK RECOVERY"
         LOOKING_GLASS -> "WIDEBAND FFT SWEEP"
         SEARCH -> "SQUELCH SCAN · ACTIVITY SEARCH"
         CAPTURE -> "RAW IQ · SIGNED 8-BIT .C8"
-        // ADS-B transmit ships only in the sideload build (see TxScreen), so the Play build's line leaves it out
+        // ADS-B transmit is in every build (BuildConfig.INCLUDE_TROLL, see TxScreen)
         TRANSMIT -> "OOK · CW · POCSAG · APRS · RTTY" + if (com.rocketgod.mayhem.BuildConfig.INCLUDE_TROLL) " · ADS-B" else ""
         TROLL -> "OOK · FM · CW · .SUB REPLAY"
         SETTINGS -> ""
     }
 
-    /** The tile and bar key this app sits under: VDL2 is the second band of Flight Messages. */
-    fun barKey(): MayhemApp = if (this == VDL2) ACARS else this
+    /** The tile and bar key this app sits under: VDL2 and HFDL are the second and third bands of Flight Messages. */
+    fun barKey(): MayhemApp = if (this == VDL2 || this == HFDL) ACARS else this
 }
 
 /** Wires each app to its engine configuration and baseband processor (Mayhem's receiver_model per app). */
@@ -139,9 +146,13 @@ object Apps {
             com.rocketgod.mayhem.core.pager.PagerEngine.start()
         } else {
             com.rocketgod.mayhem.core.pager.PagerEngine.stop()
-            SdrEngine.configure(SdrEngine.Mode.NFM, 929_612_500L, r, 32, 32, false, pager)
+            // one channel: the radio sits pagerShift above it, clear of its spike, as AIS and APRS do
+            val s = pagerShift()
+            SdrEngine.configure(SdrEngine.Mode.NFM, 929_612_500L + s, r, 32, 32, false, pager); SdrEngine.setOffset(-s.toInt())
         }
     }
+    /** One-channel Pagers: how far above the channel the radio sits (the dial shift, bounded by the pager's span). */
+    fun pagerShift(): Long = DialShift.shift(SdrEngine.IQ_RATE, DialShift.bw(SdrEngine.Mode.NFM))
     /** AIS and APRS: how far above the channel the radio sits, clear of the DC spike at the center of the span. */
     const val NARROW_SHIFT = 250_000L
     /** A HackRF reads a 20 MHz LTE carrier at this rate (the Cell decoder resamples it to 30.72 MS/s). */
@@ -197,6 +208,14 @@ object Apps {
     fun vdl2Aircraft(): List<com.rocketgod.mayhem.core.apps.VdlAircraft> = synchronized(vdl2Planes) { vdl2Tracker.list().map { it.snapshot() } }
     fun vdl2Stations(): List<com.rocketgod.mayhem.core.apps.VdlStation> = synchronized(vdl2Planes) { vdl2Tracker.stationList().map { it.snapshot() } }
     fun vdl2Chans(): Map<Long, Int> = synchronized(vdl2Planes) { LinkedHashMap(vdl2Tracker.chans) }
+    /** HFDL: the HF band's ACARS messages grouped like ACARS's, apart from the other bands (the decoder and its plan are [Hfdl]). */
+    private val hfdlPlanes = AcarsPlanes()
+    private val hfdlStats = com.rocketgod.mayhem.core.apps.AcarsStats()
+    private val _hfdlTick = MutableStateFlow(0L)
+    val hfdlTick: StateFlow<Long> = _hfdlTick.asStateFlow()
+    fun hfdlPlaneList(): List<AcarsPlane> = synchronized(hfdlPlanes) { hfdlPlanes.list().map { it.snapshot() } }
+    fun hfdlStatsSnap(): com.rocketgod.mayhem.core.apps.AcarsStats = synchronized(hfdlPlanes) { hfdlStats.snapshot() }
+    fun hfdlClear() { synchronized(hfdlPlanes) { hfdlPlanes.clear(); hfdlStats.clear() }; Hfdl.log.clear(); Hfdl.clear(); _hfdlTick.value++ }
     /** An aircraft ADS-B should open on (ACARS's ADS-B button): ADS-B keeps what it has heard instead of starting clean. */
     @Volatile var adsbPick: String? = null
     init {
@@ -211,6 +230,10 @@ object Apps {
         vdl2Log.onAdd = { line ->
             val m = com.rocketgod.mayhem.core.apps.parseAcarsLine(line, System.currentTimeMillis())
             if (m != null) { synchronized(vdl2Planes) { val p = vdl2Planes.add(m); countMsg(vdl2Stats, m, p) }; _vdl2Tick.value++ }
+        }
+        Hfdl.log.onAdd = { line ->
+            val m = com.rocketgod.mayhem.core.apps.parseAcarsLine(line, System.currentTimeMillis())
+            if (m != null) { synchronized(hfdlPlanes) { val p = hfdlPlanes.add(m); countMsg(hfdlStats, m, p) }; _hfdlTick.value++ }
         }
         // every frame, ACARS or not: the aircraft and ground stations by address (the decoder's lines are unchanged)
         vdl2.onFrame = { f -> synchronized(vdl2Planes) { vdl2Tracker.add(f, System.currentTimeMillis()) }; _vdl2Tick.value++ }
@@ -527,6 +550,7 @@ object Apps {
         com.rocketgod.mayhem.core.hd.HdApp.init(ctx)
         com.rocketgod.mayhem.core.atsc.AtscApp.init(ctx)
         com.rocketgod.mayhem.core.wlan.Wlan.init(ctx)
+        DeviceId.load(ctx); DevIdAlerts.bind(ctx)
         cellPrefs = ctx.getSharedPreferences("mayhem", Context.MODE_PRIVATE)
         val r = cellWantRegion()
         com.rocketgod.mayhem.core.cell.cellRegion = r; _cellRegion.value = r
@@ -617,13 +641,13 @@ object Apps {
     fun settingsOver(): MayhemApp? = if (_current.value == MayhemApp.SETTINGS) under else null
 
     /** Open an app from its tile or bar key: Flight Messages opens on the band used last. */
-    fun openPicked(app: MayhemApp) = open(if (app == MayhemApp.ACARS && NavBar.flightBandVdl()) MayhemApp.VDL2 else app)
+    fun openPicked(app: MayhemApp) = open(if (app == MayhemApp.ACARS) NavBar.flightBand() else app)
 
     fun open(app: MayhemApp) {
         // an app this radio hides (TX and Troll on an RTL-SDR) is not opened by anything: a favorite, the last app,
         // SEND TO TX; Home instead
         if (AppVisibility.hidden(app)) { home(); return }
-        if (app == MayhemApp.ACARS || app == MayhemApp.VDL2) NavBar.setFlightBandVdl(app == MayhemApp.VDL2)
+        if (app == MayhemApp.ACARS || app == MayhemApp.VDL2 || app == MayhemApp.HFDL) NavBar.setFlightBand(app)
         if (app == MayhemApp.SETTINGS) {
             if (_current.value != MayhemApp.SETTINGS) under = _current.value
             _current.value = app
@@ -646,6 +670,10 @@ object Apps {
         SdrEngine.watchSignals = app != MayhemApp.LOOKING_GLASS && app != MayhemApp.SEARCH
         SdrEngine.deepQueue = app == MayhemApp.LORA
         SdrEngine.sameOn = app == MayhemApp.AUDIO
+        // a frequency dialed by hand in Audio (and Live Eye's channel) is heard off the radio's spike
+        SdrEngine.dialShiftOn = app == MayhemApp.AUDIO || app == MayhemApp.LIVE_EYE
+        // Live Eye reads one channel out of the span, tuned inside it as a plain receiver's is
+        SdrEngine.spanChannelBw = if (app == MayhemApp.LIVE_EYE) com.rocketgod.mayhem.core.liveeye.EYE_RATE.toLong() else 0L
         // MDC-1200 and FleetSync IDs ride the same NFM discriminator, read for Prowl and the Audio app
         SdrEngine.idsOn = app == MayhemApp.AUDIO || app == MayhemApp.PROWL
         cameFrom = _current.value
@@ -659,10 +687,11 @@ object Apps {
             MayhemApp.DEVICES -> com.rocketgod.mayhem.core.r433.Devices.open()
             // already listening (from the launcher, or back from Settings): carry on exactly where it is
             MayhemApp.AUDIO -> when {
-                SdrEngine.listening() -> {}
+                // (a channel the launcher left on the radio's spike goes beside it)
+                SdrEngine.listening() -> if (!AutoPick.picking()) SdrEngine.unSpike()
                 SdrEngine.plain() -> SdrEngine.setMode(SdrEngine.radioMode, silent = true)
                 // another app had the radio (ADS-B, AIS...): back on the dial, and onto the strongest station in view
-                else -> { SdrEngine.configure(SdrEngine.radioMode, SdrEngine.radioFreqHz, SdrEngine.RX_RATE, 24, 24, false, null); AutoPick.armBand() }
+                else -> { SdrEngine.configure(SdrEngine.radioMode, SdrEngine.radioFreqHz, SdrEngine.RX_RATE, 24, 24, false, null); SdrEngine.placeDial(); AutoPick.armBand() }
             }
             MayhemApp.HD -> com.rocketgod.mayhem.core.hd.HdApp.start()
             MayhemApp.UAT -> SdrEngine.configure(SdrEngine.Mode.NONE, 978_000_000L, 2_000_000, 32, 32, true, uat)
@@ -747,6 +776,7 @@ object Apps {
                 vdl2.centerOf = { SdrEngine.freqHz.value }
                 vdl2.onNote = { com.rocketgod.mayhem.Diag.log(it) }
             }
+            MayhemApp.HFDL -> Hfdl.open()
             MayhemApp.ACARS -> {
                 SdrEngine.configure(SdrEngine.Mode.AM, 131_550_000L + AcarsDecoder.LO_SHIFT, r, 32, 32, false, acars)
                 SdrEngine.setOffset(-AcarsDecoder.LO_SHIFT.toInt())
@@ -759,6 +789,7 @@ object Apps {
             MayhemApp.HAMPLUS -> HamPlus.open()
             MayhemApp.CB -> Cb.open()
             MayhemApp.AIRBAND -> Airband.open()
+            MayhemApp.MILITARY -> Military.open()
             MayhemApp.GMRS -> Gmrs.open()
             MayhemApp.CELL -> startCell()
             MayhemApp.ATSC -> com.rocketgod.mayhem.core.atsc.AtscApp.start()
@@ -767,6 +798,12 @@ object Apps {
             MayhemApp.LOOKING_GLASS -> startSweep(88_000_000L, 108_000_000L)
             MayhemApp.SEARCH -> startSweep(400_000_000L, 470_000_000L)
             MayhemApp.ANALYZER -> com.rocketgod.mayhem.core.analyzer.Analyzer.open()
+            // the same bands and gains as the Analyzer (433.92 MHz, or the frequency Spectrum handed over), the channel
+            // heard off the radio's spike as Audio hears a dial: the processor mixes it back down through the offset
+            MayhemApp.LIVE_EYE -> {
+                SdrEngine.configure(SdrEngine.Mode.NONE, takeHandoff() ?: com.rocketgod.mayhem.core.analyzer.Analyzer.BANDS[0].second, r, 32, 40, true, com.rocketgod.mayhem.core.liveeye.LiveEyeApp.proc)
+                SdrEngine.placeDial()
+            }
             // the processor starts on the span and plan the settings call for (Spectrum.restart)
             MayhemApp.SPECTRUM -> com.rocketgod.mayhem.core.spectrum.Spectrum.open()
             MayhemApp.CAPTURE -> SdrEngine.configure(SdrEngine.Mode.NONE, SdrEngine.radioFreqHz, SdrEngine.RX_RATE, 24, 24, false, recorder)
@@ -808,6 +845,8 @@ object Apps {
         SdrEngine.deepQueue = false
         SdrEngine.sameOn = true
         SdrEngine.idsOn = true
+        SdrEngine.dialShiftOn = false
+        SdrEngine.spanChannelBw = 0L
         _current.value = null
         _sweep.value = null
         // Back from an app that moved the radio (ADS-B, AIS...): the launcher listens again, and lands on the
@@ -825,8 +864,11 @@ object Apps {
         SdrEngine.deepQueue = false
         SdrEngine.sameOn = true
         SdrEngine.idsOn = true
+        SdrEngine.dialShiftOn = true
+        SdrEngine.spanChannelBw = 0L
         _current.value = MayhemApp.AUDIO
         SdrEngine.configure(mode, freqHz, SdrEngine.RX_RATE, 24, 24, false, null)
+        SdrEngine.placeDial()
         SdrEngine.setDial(freqHz, mode)
     }
 }

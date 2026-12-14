@@ -4,6 +4,8 @@ import android.content.Context
 import com.rocketgod.mayhem.core.atlas.Atlas
 import com.rocketgod.mayhem.core.fleet.AUTO_HANG_MS
 import com.rocketgod.mayhem.core.fleet.Agencies
+import com.rocketgod.mayhem.core.fleet.DispatchWho
+import com.rocketgod.mayhem.core.atlas.atlasModeOf
 import com.rocketgod.mayhem.core.fleet.AutoCall
 import com.rocketgod.mayhem.core.fleet.FollowChan
 import com.rocketgod.mayhem.core.fleet.followStays
@@ -71,6 +73,9 @@ object Dispatch {
     data class Following(val key: String, val hz: Long, val home: Long, val until: Long) { val chan = FollowChan(hz) }
     private val _following = MutableStateFlow<Following?>(null)
     val following: StateFlow<Following?> = _following.asStateFlow()
+    /** A frequency put in by hand (0: none): the radio sits [DialShift.fleetShift] above it, off its spike, and the card shows it. */
+    private val _dial = MutableStateFlow(0L)
+    val dial: StateFlow<Long> = _dial.asStateFlow()
     /** A short look at a band where a position-reporting system lives. */
     data class Visit(val home: Long, val until: Long, val sys: String) {
         /** The last check the call heard was on the air here: the visit goes home [AUTO_HANG_MS] after it, not under it. */
@@ -124,15 +129,18 @@ object Dispatch {
     }
     /** The listener's position for the agency lookups: the GPS fix, else the last one this device had (never a guess). */
     fun agencyPos(): Pair<Double, Double>? = Geo.fix.value ?: Geo.lastKnownPos()
-    /** The agency name of a call's system now (its single frequency when it has no system), or "" (for RECORDED). */
+    /**
+     * The agency name of a call's system now (its single frequency when it has no system), or "" (for RECORDED): the
+     * atlas as true data, the listener's own name for it only when the atlas has none.
+     */
     fun agencyName(sys: String, hz: Long): String {
         val pos = agencyPos(); val data = Atlas.data.value
         val s = Apps.fleet.snap.value
         val x = if (sys.isNotEmpty()) s?.systems?.firstOrNull { it.key == sys } else null
-        if (x != null) return Agencies.labels(listOf(x), data, pos)[x.key]?.name ?: ""
-        if (sys.isNotEmpty()) return Agencies.label(sys, emptyList())?.name ?: ""
-        if (pos == null || hz <= 0) return ""
-        return data.at(hz, pos.first, pos.second).firstOrNull()?.name ?: ""
+        val who = DispatchWho(s, { k -> if (x == null || k != x.key || pos == null || data.empty) emptyList() else data.forSystem(Agencies.freqsOf(x), atlasModeOf(x.proto), pos.first, pos.second) },
+            { f -> if (pos == null || data.empty) emptyList() else data.at(f, pos.first, pos.second) }, { Agencies.pin(it) }, { Agencies.name(it) })
+        val a = who.agency(sys, hz) ?: return ""
+        return a.name.ifEmpty { a.own }
     }
     private fun strs(a: JSONArray?): List<String> = if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }
     private fun put(k: String, v: String?) { ctx?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.apply { if (v == null) remove(k) else putString(k, v) }?.apply() }
@@ -277,13 +285,13 @@ object Dispatch {
     fun open(windows: List<FleetProcessor.Window>, rate: Int, restore: Boolean) {
         val f = Apps.fleet
         _scan.value = Scan(windows, 0, System.currentTimeMillis() + 6_000, false)
-        _following.value = null
+        _following.value = null; _dial.value = 0L
         pushPrefs(f)
         if (restore) loadKnown()?.let { f.restore(it) }
         _visit.value = null; lastVisit = System.currentTimeMillis() - 60_000
         // a saved lock starts on the window holding the locked system's control channel
         val lk = _lock.value
-        if (lk != null && lk.hz != 0L) { val half = rate * 0.4; val i = windows.indexOfFirst { abs(it.hz - lk.hz) < half }; if (i > 0) { _scan.value = _scan.value.copy(idx = i); SdrEngine.tune(windows[i].hz) } }
+        if (lk != null && lk.hz != 0L) { val half = rate * 0.4; val i = windows.indexOfFirst { abs(it.hz - lk.hz) < half }; if (i > 0) { _scan.value = _scan.value.copy(idx = i); tune(windows[i].hz) } }
         f.audioOut = { out.push(it) }
         f.setAudio(_audioOn.value, _gain.value)
         dwell()
@@ -298,7 +306,7 @@ object Dispatch {
     /** Steps to window [idx] (a band picked anew starts at 0). */
     fun restart(windows: List<FleetProcessor.Window>) {
         _scan.value = Scan(windows, 0, System.currentTimeMillis() + 6_000, false)
-        if (windows.isNotEmpty()) SdrEngine.tune(windows[0].hz)
+        if (windows.isNotEmpty()) tune(windows[0].hz)
         dwell()
     }
     private fun sig(windows: List<FleetProcessor.Window>) = "${Apps.fleetBand.value}|${windows.joinToString(",") { "${it.hz}" }}"
@@ -312,10 +320,22 @@ object Dispatch {
             autoSig = sig
             val na = FleetAuto(sc.windows.size, now, sc.idx, loadAuto(sig)); auto = na
             // a reload with a known best band starts on it
-            if (_lock.value == null && na.idx != sc.idx && na.idx in sc.windows.indices) { _scan.value = _scan.value.copy(idx = na.idx); SdrEngine.tune(sc.windows[na.idx].hz) }
+            if (_lock.value == null && na.idx != sc.idx && na.idx in sc.windows.indices) { _scan.value = _scan.value.copy(idx = na.idx); tune(sc.windows[na.idx].hz) }
         } else a.moved(sc.idx, now)
     }
-    private fun tune(hz: Long) = SdrEngine.tune(hz)
+    /** The scan, a look, a follow: the radio moves for the app, and a frequency put in by hand is no longer what it shows. */
+    private fun tune(hz: Long) { _dial.value = 0L; SdrEngine.tune(hz) }
+    /**
+     * One frequency put in by hand (a digit, the keypad, a tap on the waterfall, a favorite, the lock's control channel):
+     * the radio goes [DialShift.fleetShift] above it, clear of its spike, and the card shows the frequency itself. [hold]
+     * pauses the scan so the receiver stays where it was put (the ‹ ❚❚ › control resumes it).
+     */
+    fun dialTo(hz: Long, hold: Boolean = true) {
+        val lo = DialShift.loFor(hz, DialShift.fleetShift(SdrEngine.rateHz.value), SdrEngine.FREQ_MIN_HZ, minOf(SdrEngine.FREQ_MAX_HZ, Radio.limits.maxHz))
+        if (hold && !_scan.value.paused) _scan.value = _scan.value.copy(paused = true)
+        SdrEngine.tune(lo)
+        _dial.value = hz
+    }
     /** Brings the locked system's control channel into the span, if it is not there. */
     private fun tuneLock() {
         val l = _lock.value ?: return; if (l.hz == 0L) return
@@ -324,7 +344,9 @@ object Dispatch {
         val half = Apps.fleetRate() * 0.4; val sc = _scan.value
         val w = sc.windows.withIndex().map { it.index to abs(it.value.hz - l.hz) }.filter { it.second < half }.minByOrNull { it.second }
         _following.value = null
-        if (w != null) { _scan.value = sc.copy(idx = w.first); tune(sc.windows[w.first].hz) } else tune(l.hz)
+        // the window only when it holds the control channel clear of the spike; else the control channel itself, dialed
+        val win = w?.let { DialShift.lockWindow(l.hz, sc.windows[it.first].hz) }
+        if (w != null && win != null) { _scan.value = sc.copy(idx = w.first); tune(win) } else dialTo(l.hz, hold = false)
     }
     /**
      * Every two minutes in AUTO, a look of 18 s at a band where a system with unit positions was heard and the span does
@@ -359,7 +381,7 @@ object Dispatch {
         if (!_audioOn.value) return
         val span = s.spanHi - s.spanLo; val home = s.centerHz; val lk = _lock.value
         val cc = s.carriers.firstOrNull { it.role == "control" && it.hz > s.spanLo && it.hz < s.spanHi && (lk == null || it.sys == lk.sys) }
-        val center = if (cc != null && abs(t.hz - cc.hz) < span * 0.8) (t.hz + cc.hz) / 2 else (t.hz + span * 0.2).roundToLong()
+        val center = DialShift.followCenter(t.hz, cc?.hz, span, DialShift.fleetShift(SdrEngine.rateHz.value))
         // the radio stays with the call's channel while anything is on the air there and through its quiet hang, with ten
         // minutes as a last resort
         _following.value = Following(t.key, t.hz, home, now + 600_000)

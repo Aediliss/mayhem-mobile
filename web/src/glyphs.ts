@@ -59,21 +59,28 @@ const PATHS: Record<string, { d: string; circles?: [number, number, number][]; d
   fleet: { d: 'M30 32 H54 Q60 32 60 38 V86 Q60 92 54 92 H30 Q24 92 24 86 V38 Q24 32 30 32 Z M32 32 V8 M32 50 H52 M32 62 H52 M32 74 H52 ' + arc(60, 52, 16, -40, 40, 10) + arc(60, 52, 30, -40, 40, 10) },
   // Airband: a control tower, its cab and the call going out from its mast
   airband: { d: 'M42 92 L45 50 M58 92 L55 50 M34 92 H66 M30 50 H70 L64 32 H36 Z M40 41 H60 M50 32 V16 ' + arc(50, 16, 12, -60, 0, 10) + arc(50, 16, 12, 180, 240, 10) + arc(50, 16, 22, -55, -5, 10) + arc(50, 16, 22, 185, 235, 10) },
+  // Military: three rank chevrons under the call going out
+  military: { d: 'M18 50 L50 32 L82 50 M18 68 L50 50 L82 68 M18 86 L50 68 L82 86 ' + arc(50, 26, 12, 200, 340, 14) + arc(50, 26, 24, 210, 330, 12) },
   // CB: the same handheld radio, a transceiver on a channel
   cb: { d: 'M30 32 H54 Q60 32 60 38 V86 Q60 92 54 92 H30 Q24 92 24 86 V38 Q24 32 30 32 Z M32 32 V8 M32 50 H52 M32 62 H52 M32 74 H52 ' + arc(60, 52, 16, -40, 40, 10) + arc(60, 52, 30, -40, 40, 10) },
   // GMRS: a family handheld, its stubby antenna and a channel readout over the speaker
   gmrs: { d: 'M30 30 H62 Q68 30 68 36 V86 Q68 92 62 92 H30 Q24 92 24 86 V36 Q24 30 30 30 Z M34 30 V14 M32 40 H60 V52 H32 Z M34 64 H58 M34 74 H58 M34 84 H58 ' + arc(68, 44, 14, -40, 40, 10) },
   vdl2: { d: 'M16 30 H84 Q90 30 90 36 V72 Q90 78 84 78 H16 Q10 78 10 72 V36 Q10 30 16 30 Z M22 66 L36 44 L50 60 L64 40 L78 56 M50 6 L50 20 M38 14 L62 14' },
+  hfdl: { d: 'M16 30 H84 Q90 30 90 36 V72 Q90 78 84 78 H16 Q10 78 10 72 V36 Q10 30 16 30 Z M22 66 L36 44 L50 60 L64 40 L78 56 M50 6 L50 20 M38 14 L62 14' },
   acars: { d: 'M16 30 H84 Q90 30 90 36 V72 Q90 78 84 78 H16 Q10 78 10 72 V36 Q10 30 16 30 Z M10 32 L50 56 L90 32 M50 6 L50 20 M38 14 L62 14' },
   // a spectrum peak over a baseline, a marker chevron over it: a bench analyzer's screen
   spectrum: { d: 'M8 86 H92 M8 78 L26 76 L34 72 L40 60 L46 28 L50 18 L54 28 L60 60 L66 72 L74 76 L92 78 M42 4 L50 11 L58 4' },
   // a pulse train over a baseline: what a captured burst looks like once it is sliced
   analyzer: { d: 'M8 70 H22 V32 H36 V70 H46 V32 H54 V70 H66 V32 H84 V70 H92 M8 86 H92' },
+  // an eye diagram: the traces crossing at the two symbol edges, open between them, the sample point in the middle
+  liveeye: { d: 'M18 50 Q26 24 40 24 H60 Q74 24 82 50 M18 50 Q26 76 40 76 H60 Q74 76 82 50 M4 24 Q12 24 18 50 M4 76 Q12 76 18 50 M96 24 Q88 24 82 50 M96 76 Q88 76 82 50', dot: [50, 50, 5] },
   lookingglass: { d: 'M61 61 L90 90 ' + wave(28, 56, 42, -12, 10, 1.1), circles: [[42, 42, 26]] },
   search: { d: 'M50 8 L50 30 M50 70 L50 92 M8 50 L30 50 M70 50 L92 50', circles: [[50, 50, 30]], dot: [50, 50, 5] },
   capture: { d: '', circles: [[50, 50, 36]], dot: [50, 50, 20] },
   troll: { d: 'M20 76 H80 M24 76 L18 40 L34 58 L50 34 L66 58 L82 40 L76 76', circles: [[18, 40, 4], [50, 34, 4], [82, 40, 4]] },
   transmit: { d: 'M50 58 L50 92 M30 92 H70 ' + arc(50, 42, 16, -140, -40) + arc(50, 42, 28, -150, -30) + arc(50, 42, 40, -155, -25), dot: [50, 42, 4] },
+  // a chip with its pins and a down arrow: firmware going onto the flash
+  firmware: { d: 'M28 28 H72 V72 H28 Z M38 18 V28 M50 18 V28 M62 18 V28 M38 72 V82 M50 72 V82 M62 72 V82 M18 38 H28 M18 50 H28 M18 62 H28 M72 38 H82 M72 50 H82 M72 62 H82 M50 38 V60 M42 52 L50 60 L58 52' },
   settings: { d: Array.from({ length: 8 }, (_, k) => { const a = k * 45 * Math.PI / 180; return `M${(50 + 28 * Math.cos(a)).toFixed(1)} ${(50 + 28 * Math.sin(a)).toFixed(1)} L${(50 + 40 * Math.cos(a)).toFixed(1)} ${(50 + 40 * Math.sin(a)).toFixed(1)}`; }).join(' '), circles: [[50, 50, 16], [50, 50, 28]] },
 };
 

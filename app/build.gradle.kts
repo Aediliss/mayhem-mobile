@@ -17,13 +17,13 @@ android {
         // sideload APK and a Play build always has the higher code; Play's is also kept above anything it
         // already has. BASE_VERSION_CODE only applies to local builds.
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: BASE_VERSION_CODE
-        versionName = "0.9.95"
+        versionName = "0.9.98"
         vectorDrawables { useSupportLibrary = true }
         // Short commit hash stamped by CI (GITHUB_SHA) so the APK and the web app can prove they are the same build.
         buildConfigField("String", "GIT_SHA", "\"${System.getenv("GITHUB_SHA")?.take(7) ?: "local"}\"")
-        // The Troll app (novelty transmitters) ships only in the sideload APK, never the Play build.
-        // release.yml passes -PincludeTroll=true for the APK; android-play.yml leaves it unset → false.
-        buildConfigField("boolean", "INCLUDE_TROLL", (project.findProperty("includeTroll") ?: "false").toString())
+        // Every build is a full build (owner, 2026-12-12): the Troll app and ADS-B transmit ship in the Play build
+        // and the sideload APK alike. -PincludeTroll=false still builds one without them.
+        buildConfigField("boolean", "INCLUDE_TROLL", (project.findProperty("includeTroll") ?: "true").toString())
     }
 
     signingConfigs {
@@ -87,6 +87,13 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("org.osmdroid:osmdroid-android:6.1.20")
+    // Chat sign-in: Google through Credential Manager, Apple in a Custom Tab (REST to Firebase, no Firebase SDK)
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
+    implementation("androidx.browser:browser:1.10.0")
+    // Foldables: the fold's position, orientation and state for the window (book and tabletop layouts)
+    implementation("androidx.window:window:1.5.0")
 
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)

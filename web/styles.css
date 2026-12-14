@@ -615,7 +615,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   body { box-sizing: border-box; min-height: 0; display: flex; flex-direction: column; overflow: hidden; height: 100dvh; }
   header.bar, #hint, #unsupported, #log-panel { flex: none; }
   main#view { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; margin: 0; padding: 10px 10px 6px; }
-  .view.launcher, .view.audio, .view.prowl, .view.sat, .view.ham, .view.adsb, .view.sat, .view.ais, .view.aprs, .view.pager, .view.ert, .view.lora, .view.sondes, .view.uat, .view.btle, .view.wlan, .view.droneid, .view.fpv /* FORK: Drones, FPV */, .view.iridium /* FORK: Iridium */, .view.navaid /* FORK: Navaids */, .view.tpms, .view.acars, .view.vdl2, .view.hfdl /* FORK: HFDL */, .view.subghz, .view.devices, .view.lookingglass, .view.search, .view.capture, .view.trains, .view.satcom, .view.fleet, .view.hd, .view.cell, .view.atsc, .view.wfapp /* FORK: every fork app with a waterfall (main.ts FORK_WF_APPS) */ {
+  .view.launcher, .view.audio, .view.prowl, .view.sat, .view.ham, .view.adsb, .view.sat, .view.ais, .view.aprs, .view.pager, .view.ert, .view.lora, .view.sondes, .view.uat, .view.btle, .view.wlan, .view.tpms, .view.acars, .view.vdl2, .view.subghz, .view.devices, .view.lookingglass, .view.search, .view.capture, .view.trains, .view.satcom, .view.fleet, .view.hd, .view.cell, .view.atsc, .view.airband, .view.military, .view.hfdl, .view.droneid, .view.fpv /* FORK: Drones, FPV */, .view.iridium /* FORK: Iridium */, .view.navaid /* FORK: Navaids */, .view.wfapp /* FORK: every fork app with a waterfall (main.ts FORK_WF_APPS) */ {
     display: flex; flex-direction: column; overflow: hidden;
   }
   .visual { flex: 1 0 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -708,7 +708,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   #hint, #unsupported, #log-panel { flex: none; }
   /* main#view IS the .view.* element, so its display comes from the per-app rules below; it just flexes to fill. */
   main#view { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 8px 12px 6px; }
-  .view.audio, .view.prowl, .view.sat, .view.ham, .view.adsb, .view.sat, .view.ais, .view.aprs, .view.pager, .view.ert, .view.lora, .view.sondes, .view.uat, .view.btle, .view.wlan, .view.droneid, .view.fpv /* FORK: Drones, FPV */, .view.iridium /* FORK: Iridium */, .view.navaid /* FORK: Navaids */, .view.tpms, .view.acars, .view.vdl2, .view.hfdl /* FORK: HFDL */, .view.subghz, .view.devices, .view.lookingglass, .view.search, .view.capture, .view.trains, .view.satcom, .view.fleet, .view.hd, .view.cell, .view.atsc, .view.wfapp /* FORK */ {
+  .view.audio, .view.prowl, .view.sat, .view.ham, .view.adsb, .view.sat, .view.ais, .view.aprs, .view.pager, .view.ert, .view.lora, .view.sondes, .view.uat, .view.btle, .view.wlan, .view.tpms, .view.acars, .view.vdl2, .view.subghz, .view.devices, .view.lookingglass, .view.search, .view.capture, .view.trains, .view.satcom, .view.fleet, .view.hd, .view.cell, .view.atsc, .view.airband, .view.military, .view.hfdl, .view.droneid, .view.fpv /* FORK: Drones, FPV */, .view.iridium /* FORK: Iridium */, .view.navaid /* FORK: Navaids */, .view.wfapp /* FORK */ {
     display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); gap: 12px; flex: 1; min-height: 0; align-items: stretch;
   }
   .visual { display: flex; flex-direction: column; min-height: 0; }
@@ -770,7 +770,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   .chip { font-size: 13px; }
   .view.launcher { grid-template-columns: minmax(0, 1fr) minmax(330px, 500px); }
   /* Controls stop growing past ~560 px so an ultra-wide monitor turns into waterfall, not a wall of chips. */
-  .view.audio, .view.prowl, .view.sat, .view.ham, .view.adsb, .view.sat, .view.ais, .view.aprs, .view.pager, .view.ert, .view.lora, .view.sondes, .view.uat, .view.btle, .view.wlan, .view.droneid, .view.fpv /* FORK: Drones, FPV */, .view.iridium /* FORK: Iridium */, .view.navaid /* FORK: Navaids */, .view.tpms, .view.acars, .view.vdl2, .view.hfdl /* FORK: HFDL */, .view.subghz, .view.devices, .view.lookingglass, .view.search, .view.capture, .view.trains, .view.satcom, .view.fleet, .view.hd, .view.cell, .view.atsc, .view.wfapp /* FORK */ {
+  .view.audio, .view.prowl, .view.sat, .view.ham, .view.adsb, .view.sat, .view.ais, .view.aprs, .view.pager, .view.ert, .view.lora, .view.sondes, .view.uat, .view.btle, .view.wlan, .view.tpms, .view.acars, .view.vdl2, .view.subghz, .view.devices, .view.lookingglass, .view.search, .view.capture, .view.trains, .view.satcom, .view.fleet, .view.hd, .view.cell, .view.atsc, .view.airband, .view.military, .view.hfdl, .view.droneid, .view.fpv /* FORK: Drones, FPV */, .view.iridium /* FORK: Iridium */, .view.navaid /* FORK: Navaids */, .view.wfapp /* FORK */ {
     grid-template-columns: minmax(0, 1fr) minmax(360px, 560px);
   }
   .view.transmit { grid-template-columns: minmax(0, 820px); }
@@ -2199,6 +2199,13 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .ble-warn { font-size: 10px; font-weight: 700; letter-spacing: 1px; color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); border-radius: var(--r); padding: 5px 8px; }
 .ble-warn.big { font-size: 11px; padding: 8px 10px; border: 1px solid var(--danger); }
 .ble-warn[hidden] { display: none; }
+/* notable Bluetooth and Wi-Fi devices (devid.ts): the category color rides in on --nc, as for notable aircraft */
+.mt-card.notable { border-left: 3px solid var(--nc); background: linear-gradient(135deg, color-mix(in srgb, var(--nc) 12%, var(--surface)), var(--surface)); }
+.mt-card.notable.sel { border: 2px solid var(--accent); border-left: 4px solid var(--nc); }
+.dv-note { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 10px; font-weight: 700; letter-spacing: .5px; color: var(--nc); }
+.dv-note .acnote { margin-left: 0; flex: none; }
+.dv-note > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acbanner .acb-ico .glyph { display: block; }
 .ble-raw { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; font-size: 9px; }
 .ble-raw > div { display: grid; grid-template-columns: 70px 40px 44px 110px minmax(0, 1fr); gap: 6px; color: var(--muted); }
 .ble-raw code { color: var(--ink); overflow-wrap: anywhere; user-select: text; }
@@ -2258,6 +2265,21 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .ac-ev { display: flex; gap: 8px; align-items: baseline; font-size: 10px; padding: 2px 0; min-width: 0; }
 .ac-ev b { color: var(--accent); flex: none; }
 .ac-ev span { color: var(--ink); overflow-wrap: anywhere; }
+/* HFDL (Flight Msgs, HF band): a card a watched frequency, wrapping, nothing cut off */
+.hf-panel { margin: 4px 0 6px; min-width: 0; }
+.hf-watch { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+.hf-ch { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px 8px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); font-size: 10px; }
+.hf-ch b { font-size: 14px; color: var(--ink); }
+.hf-ch span { color: var(--ink); overflow-wrap: anywhere; }
+.hf-ch em { font-style: normal; color: var(--muted); overflow-wrap: anywhere; }
+.hf-ch small { font-size: 9px; letter-spacing: 1px; color: var(--accent); overflow-wrap: anywhere; }
+.hf-ch.heard { border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, var(--surface)), var(--surface)); }
+.hf-ch.heard em { color: var(--accent); }
+.hf-quiet { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 8px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); font-size: 11px; color: var(--muted); }
+.hf-qh { flex-basis: 100%; font-size: 9px; letter-spacing: 1px; }
+.hf-q b { color: var(--ink); font-weight: 600; }
+.hf-q.listed b { color: var(--accent); }
+.hf-panel .caption { white-space: normal; }
 /* STATS: tiles, the messages-a-minute spark, bars by channel, airline and kind */
 .ac-stats { max-height: 60vh; overflow-y: auto; padding: 2px 0 6px; display: flex; flex-direction: column; gap: 6px; }
 .ac-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; }
@@ -2343,6 +2365,17 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 /* the gain chip: in full where there is room, in short on a phone ("AGC 46 dB"), never cut off */
 .fgain .gs { display: none; }
 @media (max-width: 480px) { .fgain .gl { display: none; } .fgain .gs { display: inline; } }
+/* a card narrower than its whole header (a foldable open or a tablet in split view, the card beside the controls): laid
+ * out as a phone's, the gain chip short and taking what is left, the lamp whole, the subtitle on its own row (Android's
+ * and Apple's same 560 width) */
+@media (min-width: 480.02px) {
+  @container (max-width: 560px) {
+    .fhead { flex-wrap: wrap; row-gap: 4px; }
+    .fhead .ftitle { order: 99; flex: 1 0 100%; padding: 0 2px; }
+    .fhead .fgain { flex: 0 1 auto; min-width: 0; max-width: none; margin-right: auto; }
+    .fgain .gl { display: none; } .fgain .gs { display: inline; }
+  }
+}
 /* the Analyzer's toolbar wraps on a phone; the clear button ends the row */
 .an-ctlrow #an-clear { margin-left: auto; }
 
@@ -3617,7 +3650,33 @@ main#view.view.js8.j8wide { display: grid; grid-template-columns: minmax(0, 1fr)
   border-radius: var(--r); background: color-mix(in srgb, var(--surface) 35%, transparent); }
 .view.fleet.flwide .fl-onair[hidden] { display: flex; }
 .view.fleet.flwide .fl-onair .fl-idle { margin: auto; font-size: 10px; color: var(--muted); }
-.view.fleet.flwide .fl-bottom { flex: none; height: var(--fl-wf); min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.view.fleet.flwide .fl-bottom { flex: none; height: var(--fl-bot, var(--fl-wf)); min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+/* the bar between the calls and the tabs: drag it to give the tabs more room, double-click to put it back */
+.view.fleet.flwide .fl-split { flex: none; height: 10px; margin: -5px 0; cursor: row-resize; touch-action: none; position: relative; z-index: 3; }
+.view.fleet.flwide .fl-split::after { content: ''; position: absolute; left: 50%; top: 3px; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: var(--line); }
+.view.fleet.flwide .fl-split:hover::after, .view.fleet.flwide .fl-split.drag::after { background: var(--accent); }
+/* the tabs filling the whole column: the calls step aside until the button brings them back */
+.view.fleet.flwide .fl-lower.bfull > .fl-onair, .view.fleet.flwide .fl-lower.bfull > .fl-split { display: none; }
+.view.fleet.flwide .fl-lower.bfull > .fl-bottom { flex: 1; height: auto; }
+.view.fleet.flwide .fl-bottom .fl-tabs { display: flex; align-items: center; gap: 6px; }
+.view.fleet.flwide .fl-bottom .fl-tabs .seg { flex: 1; min-width: 0; }
+/* the calls that ended, one line each under the ones on the air */
+.fl-rech2 { display: flex; align-items: baseline; gap: 8px; margin: 8px 2px 4px; font-size: 9px; font-weight: 800; letter-spacing: 1.5px; color: var(--muted); }
+.fl-rech2 small { font-size: 9px; font-weight: 600; letter-spacing: 0.5px; }
+.fl-rcall { --sys: var(--muted); display: flex; align-items: center; gap: 8px; min-width: 0; height: 30px; padding: 0 8px 0 10px; margin-bottom: 3px; border-radius: 8px; cursor: pointer; white-space: nowrap;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: inset 3px 0 0 var(--sys); font-size: 11px; }
+.fl-rcall:hover { border-color: color-mix(in srgb, var(--sys) 60%, var(--line)); }
+.fl-rcall.emerg { box-shadow: inset 3px 0 0 var(--danger); }
+.fl-rcall .fl-gt { color: var(--muted); font-size: 10px; flex: none; }
+.fl-rcall .fl-proto { font-size: 8px; padding: 1px 5px; flex: none; }
+.fl-rcall b { color: var(--ink); font-weight: 800; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 40px; }
+.fl-rcall .fl-rag { color: var(--accent); overflow: hidden; text-overflow: ellipsis; flex: 0 2 auto; min-width: 0; }
+.fl-rcall .fl-rsrc { color: var(--muted); overflow: hidden; text-overflow: ellipsis; flex: 0 3 auto; min-width: 0; }
+.fl-rcall .fl-rd { margin-left: auto; color: var(--muted); font-size: 10px; flex: none; }
+.fl-rcall .chip { flex: none; padding: 2px 8px; font-size: 9px; }
+.fl-rcall .fl-rrec i { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--danger); vertical-align: 1px; }
+.view.fleet.flwide .fl-onair .fl-idle + .fl-rech2 { margin-top: 4px; }
+.view.fleet.flwide .fl-onair:has(.fl-rech2) .fl-idle { margin: 6px auto 0; flex: none; }
 .view.fleet.flwide .fl-bottom .fl-tabs { position: static; padding: 0; margin: 0; flex: none; }
 .view.fleet.flwide .fl-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .view.fleet.flwide .fl-scroll .fl-stage { margin-top: 0; }
@@ -4520,7 +4579,6 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 @media (max-width: 719.98px) {
   :where(.glass) .fl-now { border-radius: 14px; border-color: var(--glass-line); background: var(--raise); }
 }
-@media (max-width: 719.98px) { .appbar .hs-in button.cut .al { visibility: hidden; } }
 /* Talkgroup tiles on a phone: the system's name wraps under its badge instead of ending in an ellipsis */
 @media (max-width: 719.98px) { .fl-tile small { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.5; overflow-wrap: anywhere; } }
 /* Phones: no control hides options off its edge. Chip and tile strips, segment bars and the section chips wrap onto
@@ -4633,8 +4691,6 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 }
 /* the top bar: an icon never shrinks to a sliver when the names are tight */
 .tnb svg { flex: none; }
-/* the bottom app bar: a key the edge cuts shows its glyph in the part of the key that can be seen */
-@media (max-width: 719.98px) { .appbar .hs-in button.cut .ag { transform: translateX(var(--cutx, 0px)); } .appbar .hs-in button.cut.gone .ag { visibility: hidden; } }
 .fl-call .fl-gf { align-items: center; }
 @media (max-width: 719.98px) { .fl-rsys { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; } }
 /* the Dispatch live bar on wide screens: the who line wraps to a second line rather than losing its end */
@@ -4656,3 +4712,146 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 .view.fleet.flwide .fl-air-lv > .fl-air-f > small { flex: 0 1 auto; }
 /* phones: the live bar holds the talker, the agency and where on up to three lines, at one fixed height */
 @media (max-width: 719.98px) { #fl-now { height: 84px; } #fl-now .fl-np-r2 .fl-np-t { -webkit-line-clamp: 3; } }
+
+/* Airband's band (CIVIL VHF or MILITARY UHF) and the UHF scan's window line */
+.ab-bandrow { gap: 8px; flex-wrap: wrap; }
+.ab-band { flex-wrap: wrap; }
+.ab-scan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 4px 0; font-size: 11px; color: var(--muted); }
+.ab-scan > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#ab-scan[hidden] { display: none; }
+
+/* Military: the bands picked together, the HFGCS frequencies, where the radio is, transmissions and ALE calls */
+.ml-bands { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
+.ml-band { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; }
+.ml-band b { font-size: 12px; letter-spacing: 1px; }
+.ml-band small { font-size: 9px; letter-spacing: .5px; opacity: .75; }
+.ml-band.off { opacity: .5; }
+.ml-why p { margin: 0 0 4px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.ml-hfs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.ml-hf { font-variant-numeric: tabular-nums; }
+.ml-hf.on.live { box-shadow: inset 0 -3px 0 var(--ok); }
+.ml-note { font-size: 11px; color: var(--muted); margin: 2px 2px 6px; overflow-wrap: anywhere; }
+.ml-watch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.ml-watch b { font-size: 12px; letter-spacing: .5px; color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ml-watch span { flex: 1 1 160px; min-width: 0; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.ml-txs, .ml-ales { display: flex; flex-direction: column; gap: 4px; }
+.ml-tx { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); font-size: 11px; }
+.ml-tx.live { border-color: var(--ok); }
+.ml-tx b { flex: 1 1 140px; min-width: 0; font-size: 12px; color: var(--ink); overflow-wrap: anywhere; }
+.ml-t, .ml-d, .ml-f { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ml-tx.live .ml-d { color: var(--ok); font-weight: 700; }
+.ml-na { font-size: 9px; letter-spacing: 1px; color: var(--muted); }
+.ml-ale { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); font-size: 11px; }
+.ml-ale.live { border-color: var(--ok); }
+.ml-ale em { font-style: normal; font-size: 9px; font-weight: 800; letter-spacing: 1px; color: var(--accent); }
+.ml-ale.live em { color: var(--ok); }
+.ml-ale.enc em { color: var(--danger); }
+.ml-ale b { flex: 1 1 100%; min-width: 0; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+.ml-ale small { flex: 1 1 100%; font-size: 10px; color: var(--muted); overflow-wrap: anywhere; }
+#ml-sec-hfgcs[hidden], #ml-sec-ale[hidden], #ml-sec-uhf[hidden] { display: none; }
+/* ---- Firmware tool (firmware-ui.ts) ---- */
+#fwmodal .setcard { border-color: color-mix(in srgb, var(--accent2) 60%, var(--line)); }
+.fw .fw-dev.bad { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--surface)); }
+.fw .fw-dev.bad b { color: var(--danger); }
+.fw .fw-dev small { white-space: normal; line-height: 1.4; }
+.fw .sset { margin-top: 12px; }
+.fw .sset-h { display: flex; align-items: center; gap: 8px; }
+.fw .fw-back { margin-left: auto; padding: 5px 10px; }
+.fw-acts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 6px; }
+.fw-act { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 11px 12px; border-radius: var(--r); cursor: pointer;
+  background: var(--surface); color: var(--ink); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+.fw-act b { font-size: 12px; letter-spacing: 1.5px; }
+.fw-act small { color: var(--muted); font-size: 10px; line-height: 1.35; }
+.fw-act.primary { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); border-color: var(--accent); }
+.fw-act.warn { border-color: var(--accent2); }
+.fw-act:disabled { opacity: 0.4; cursor: default; }
+.fw-act:not(:disabled):hover { border-color: var(--accent); }
+.fw-netrf { border: 1px solid color-mix(in srgb, #ff3fd0 55%, var(--line)); border-radius: var(--r); padding: 10px 12px 12px; background: color-mix(in srgb, #ff3fd0 6%, var(--surface)); }
+.fw-netrf .sset-h { color: #ff6be0; }
+.fw-netrf .fw-act.primary { background: color-mix(in srgb, #ff3fd0 18%, var(--surface)); border-color: #ff3fd0; }
+.fw-stage { display: grid; grid-template-columns: 130px 1fr 46px; align-items: center; gap: 10px; padding: 6px 2px; font-size: 11px; letter-spacing: 1px; color: var(--muted); }
+.fw-stage i { display: block; height: 8px; border-radius: 4px; background: var(--panel); overflow: hidden; }
+.fw-stage em { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.fw-stage b { text-align: right; color: var(--ink); }
+.fw-stage.run span { color: var(--ink); }
+.fw-stage.done em { background: var(--ok); } .fw-stage.done b { color: var(--ok); }
+.fw-stage.err em { background: var(--danger); } .fw-stage.err b, .fw-stage.err span { color: var(--danger); }
+.fw-stage.skip { opacity: .45; }
+.fw-stat { color: var(--muted); font-size: 10px; min-height: 14px; margin: 4px 2px 8px; white-space: normal; }
+.fw-result { margin-top: 8px; padding: 10px 12px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); font-size: 12px; line-height: 1.5; }
+.fw-result.ok { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 9%, var(--surface)); }
+.fw-result.ok > b { color: var(--ok); }
+.fw-result.bad { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, var(--surface)); }
+.fw-result.bad > b { color: var(--danger); }
+.fw-banner { position: sticky; top: 0; z-index: 2; margin-bottom: 10px; padding: 10px 12px; border-radius: var(--r); background: var(--danger); color: #fff; font-weight: 900; letter-spacing: 1px; font-size: 12px; animation: fwpulse 1.6s ease-in-out infinite; }
+@keyframes fwpulse { 50% { opacity: .75; } }
+@media (prefers-reduced-motion: reduce) { .fw-banner { animation: none; } .fw-stage em { transition: none; } }
+.fw-help { margin-top: 10px; padding: 10px 12px; border-radius: var(--r); border: 1px dashed var(--accent2); font-size: 11px; line-height: 1.5; color: var(--ink); }
+.fw-help b { color: var(--accent2); }
+.fw-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.fw-row .chip { padding: 8px 12px; }
+.fw-bk { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-top: 6px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.fw-bk div { flex: 1; min-width: 0; } .fw-bk b { display: block; font-size: 11px; } .fw-bk small { color: var(--muted); font-size: 10px; }
+.fw-bk .chip { padding: 7px 10px; }
+.fw-steps { margin: 8px 0; padding-left: 20px; font-size: 12px; line-height: 1.6; }
+.fw-log { max-height: 180px; overflow: auto; margin: 6px 0 0; padding: 8px; font-size: 10px; line-height: 1.45; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); white-space: pre-wrap; word-break: break-word; }
+.fw-links { display: flex; flex-wrap: wrap; gap: 14px; margin: 12px 2px 4px; font-size: 11px; }
+.fw-confirm { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.65); }
+.fw-confirm-card { width: min(520px, 100%); max-height: 90vh; overflow: auto; padding: 18px; border-radius: var(--r); background: var(--surface); border: 2px solid var(--accent2); box-shadow: 0 12px 50px rgba(0,0,0,.6); font-size: 12px; line-height: 1.5; }
+.fw-confirm-card h3 { margin: 0 0 10px; color: var(--accent2); font-size: 14px; letter-spacing: 2px; }
+.fw-confirm-card .kv { font-size: 11px; }
+.fw-confirm-card .fw-row { justify-content: flex-end; margin-top: 14px; }
+.fw-warn { color: var(--danger); font-weight: 700; }
+@media (max-width: 560px) { .fw-stage { grid-template-columns: 96px 1fr 40px; } .fw-bk { flex-wrap: wrap; } }
+/* phone: the firmware sheet keeps a 12 px gutter (the phone .controls rule zeroes its side padding) */
+@media (max-width: 719.98px) { #fwview > .controls.fw { padding-left: 12px; padding-right: 12px; } }
+/* the firmware sheet scrolls inside its card like Settings does (it grew past the card and the card clipped it) */
+#fwview { flex: 1; min-height: 0; overflow-y: auto; margin: 0; display: block; }
+#fwview > .controls.fw { max-height: none; overflow: visible; flex: none; }
+
+/* an encrypted call's message indicator and privacy header, as the air sent them */
+.fl-call .fl-cmi, .fl-rcall .fl-rmi { font-size: 9px; color: var(--accent2); letter-spacing: 0.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fl-rcall .fl-rmi { flex: 0 4 auto; }
+.fl-rcall.nosel { cursor: default; }
+
+/* Live Eye: the lock and what was read, then the eye and the I×Q view side by side (stacked on a phone) */
+.le-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; min-height: 22px; }
+.le-pill { flex: none; padding: 3px 9px; border-radius: var(--r); font-size: 11px; font-weight: 700; letter-spacing: 1.5px; border: 1px solid var(--line); color: var(--muted); background: var(--surface); }
+.le-pill.le-locked { color: #05080a; background: var(--ok); border-color: var(--ok); }
+.le-pill.le-holding { color: var(--accent2); border-color: var(--accent2); }
+.le-pill.le-frozen { color: var(--accent); border-color: var(--accent); }
+.le-read { font-size: 12px; color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.le-why { flex: 1 1 100%; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.le-views { display: flex; gap: 8px; margin-top: 8px; }
+.le-eye { flex: 2 1 0; min-width: 0; }
+.le-iq { flex: 1 1 0; min-width: 0; }
+.le-views canvas { display: block; width: 100%; height: clamp(220px, 34vh, 420px); border-radius: var(--r); border: 1px solid var(--line); }
+.le-rate { flex: 1; min-width: 0; width: auto; }
+/* DEMOD, RATE and TRAIL read the same way: each label beside its row, the labels one width so the rows line up */
+.ctlrow.le-row > .rl { width: 44px; }
+/* a controls pane under 420 px (a foldable open, a tablet in split view): FREEZE and CLEAR take a row of their own under
+ * TRAIL, so SHORT and LONG keep their room (Android's and Apple's same width) */
+.le-controls { container-type: inline-size; }
+@container (max-width: 420px) {
+  .ctlrow.le-trail { flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
+  .ctlrow.le-trail > .seg { flex: 1 1 calc(100% - 50px); }
+  .ctlrow.le-trail > #le-freeze { margin-left: 50px; }
+  .ctlrow.le-trail > #le-freeze, .ctlrow.le-trail > #le-clear { flex: 1 1 0; }
+}
+/* Live Eye is laid out like the other receivers, as it is on Android and Apple: on a phone the waterfall keeps the
+ * Analyzer's height so the eye below it is on screen; wider, the readout and waterfall on the left and the controls,
+ * with the eye and I×Q side by side, in the pane beside them. */
+.view.liveeye .visual { flex: none; }
+.view.liveeye .visual > .scope, .view.liveeye .visual > .scope.short { flex: none; height: clamp(200px, 34vh, 420px); min-height: 200px; }
+@media (min-width: 720px) {
+  .view.liveeye { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr); gap: 12px; flex: 1; min-height: 0; align-items: stretch; }
+  .view.liveeye .visual { flex: 1; min-height: 0; }
+  .view.liveeye .visual > .scope, .view.liveeye .visual > .scope.short { flex: 1; height: auto; min-height: 200px; }
+}
+@media (max-width: 719.98px) {
+  .ctlrow.le-row:has(> .seg > button:nth-child(4)) { flex-wrap: nowrap; }
+  .ctlrow.le-row:has(> .seg > button:nth-child(4)) > .seg { flex: 1 1 auto; min-width: 0; }
+  .le-views { flex-direction: column; }
+  .le-views canvas { height: max(200px, 30vh); }
+  .le-iq canvas { height: min(80vw, 320px); }
+}

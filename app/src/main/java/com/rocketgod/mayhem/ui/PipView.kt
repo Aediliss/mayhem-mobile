@@ -103,6 +103,7 @@ private fun pipLine(app: MayhemApp?): String = when (app) {
     MayhemApp.BTLE -> lastLine(Apps.btleLog)
     MayhemApp.WLAN -> com.rocketgod.mayhem.core.wlan.Wlan.census.snap.collectAsState().value.log.firstOrNull()?.substringAfter(' ') ?: "listening…"
     MayhemApp.VDL2 -> lastLine(Apps.vdl2Log)
+    MayhemApp.HFDL -> lastLine(com.rocketgod.mayhem.core.Hfdl.log)
     MayhemApp.ACARS -> lastLine(Apps.acarsLog)
     MayhemApp.TRAINS -> lastLine(Apps.trainsLog)
     MayhemApp.SATCOM -> Apps.satcom.snap.collectAsState().value?.messages?.firstOrNull()?.let { "${it.priorityName} · ${it.serviceName}" } ?: lastLine(Apps.satcomLog)
@@ -116,5 +117,8 @@ private fun pipLine(app: MayhemApp?): String = when (app) {
         val bursts by com.rocketgod.mayhem.core.analyzer.Analyzer.bursts.collectAsState()
         bursts.lastOrNull()?.let { "${it.auto.mod} · ${it.auto.coding} · ${it.best.length} bits · ${bursts.size} captured" } ?: "${bursts.size} captured"
     }
+    MayhemApp.LIVE_EYE -> com.rocketgod.mayhem.core.liveeye.LiveEyeApp.frame.collectAsState().value?.let { s ->
+        listOf(eyeStateWord(s.state), readingOf(s)).filter { it.isNotEmpty() }.joinToString(" · ")
+    } ?: "listening…"
     else -> app?.blurb ?: ""
 }

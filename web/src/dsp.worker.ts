@@ -5,7 +5,6 @@
  */
 import { DroneIdProcessor } from './dsp/droneid.js';   // FORK: DJI DroneID
 import { FpvProcessor } from './dsp/fpv.js';   // FORK: analog FPV video
-import { HfdlDecoder } from './dsp/hfdl/hfdl.js';   // FORK: HFDL
 import { IridiumDecoder } from './dsp/iridium/iridium.js';   // FORK: Iridium
 import { NavaidProcessor } from './dsp/navaid.js';   // FORK: Navaids
 import { AdslDecoder } from './dsp/adsl/adsl.js';   // FORK: ADS-L
@@ -49,6 +48,7 @@ import { SweepProcessor } from './dsp/sweep.js';
 import { TpmsDecoder } from './dsp/tpms.js';
 import { AcarsDecoder } from './dsp/acars.js';
 import { Vdl2Decoder } from './dsp/vdl2.js';
+import { HfdlDecoder } from './dsp/hfdl/decoder.js';
 import { TrainsProcessor } from './dsp/trains.js';
 import { FleetProcessor, type TgPrefs, type KnownState } from './dsp/fleet/fleet.js';
 import type { OswCustom } from './dsp/fleet/smartnet.js';
@@ -69,6 +69,8 @@ import { blobReader, openFile, openPcm, type OpenOpts, type Source } from './dsp
 import { renderView, type ViewReq } from './dsp/analyzer/fileview.js';
 import { convert, type Target } from './dsp/analyzer/convert.js';
 import { SpectrumProcessor, type SpecConfig } from './dsp/spectrum/processor.js';
+import { LiveEyeProcessor } from './dsp/liveeye/processor.js';
+import type { EyeDemod } from './dsp/liveeye/engine.js';
 import { fromIqFile, parseSub, rateFromName, synthesize } from './dsp/analyzer/files.js';
 import { IqRecorder } from './dsp/capture.js';
 import { HamDemod } from './dsp/ham/demod.js';
@@ -77,6 +79,7 @@ import { BandMonitor } from './dsp/ham/monitor.js';
 import { HamPlusEngine } from './dsp/hamplus/engine.js';
 import { CbEngine } from './dsp/cb/engine.js';
 import { AirbandEngine, type AirChanInfo } from './dsp/airband/engine.js';
+import { MilitaryEngine, type MilBand } from './dsp/military/engine.js';
 import { GmrsEngine } from './dsp/gmrs/engine.js';
 import { Classifier } from './dsp/ham/classify.js';
 import { VoiceDetector } from './dsp/voice.js';
@@ -190,7 +193,6 @@ const btle = new BtleDecoder(emit);
 const bleWide = new BleWide(emit);   // FORK: BLE long range (channel 37 + the AUX packets it points to)
 const droneid = new DroneIdProcessor(emit);   // FORK: DJI DroneID (dsp/droneid.ts)
 const fpv = new FpvProcessor(emit);   // FORK: analog FPV video (dsp/fpv.ts)
-const hfdl = new HfdlDecoder(emit);   // FORK: HFDL (dsp/hfdl/)
 const iridium = new IridiumDecoder(emit);   // FORK: Iridium (dsp/iridium/)
 const navaid = new NavaidProcessor(emit);   // FORK: Navaids (dsp/navaid.ts)
 const adsl = new AdslDecoder(emit);   // FORK: ADS-L (dsp/adsl/)
@@ -221,6 +223,8 @@ const acars = new AcarsDecoder(emit);
 const vdl2 = new Vdl2Decoder(emit);
 // every frame, ACARS or not, for the per-address aircraft and ground stations (posted before the frame's ACARS line)
 vdl2.onFrame = f => emit({ type: 'vdl2frame', f });
+/** HFDL: every HFDL channel in the span (the HF band of Flight Msgs). */
+const hfdl = new HfdlDecoder(emit);
 const trains = new TrainsProcessor(emit);
 /** Dispatch: P25 and DMR trunking control channels and the calls they grant, across the span. */
 const fleet = new FleetProcessor(emit);
@@ -270,6 +274,8 @@ const ism = new IsmDecoder(emit);
 const r433 = new R433Processor(emit);
 /** The Analyzer: the same burst front end, every burst kept whole for the interface to read. */
 const analyzer = new AnalyzerProcessor(emit);
+/** Live Eye: the tuned channel (the span center plus the offset) folded into a live eye diagram. */
+const liveEye = new LiveEyeProcessor(emit, () => offsetHz, () => centreHz);
 // RDS rides the WFM composite: it is not a `processor`, it taps the discriminator output in the audio path when a
 // broadcast station is tuned, so the audio app can show a station-name / RadioText ticker without a mode of its own.
 const rds = new RdsDecoder(st => post({ type: 'rds', ps: st.ps, rt: st.rt, pty: st.pty, ptyName: st.ptyName, pi: st.pi, tp: st.tp, ta: st.ta, af: st.af, synced: st.synced }));
@@ -322,6 +328,7 @@ const monitor = new BandMonitor(emit, toAudio);
 const hamplus = new HamPlusEngine(emit, toAudio);
 const cb = new CbEngine(emit, toAudio);
 const airband = new AirbandEngine(emit, toAudio);
+const military = new MilitaryEngine(emit, toAudio);
 const gmrs = new GmrsEngine('gmrs', emit, toAudio), murs = new GmrsEngine('murs', emit, toAudio);
 const classifier = new Classifier();
 // digital decoders on the HAM audio; 'auto' runs the three audio modems together and shows whichever is making sense
@@ -722,6 +729,10 @@ self.onmessage = (e: MessageEvent) => {
     case 'spectrum':
       if (processor instanceof SpectrumProcessor) { if (m.cmd === 'set') processor.set(m.cfg as SpecConfig); else if (m.cmd === 'rearm') processor.rearm(); }
       break;
+    case 'liveeye':
+      if (m.cmd === 'set') liveEye.set({ demod: m.demod as EyeDemod, symRate: Number(m.symRate) || 0 });
+      else if (m.cmd === 'clear') liveEye.clear();
+      break;
     case 'analyzer':
       if (m.cmd === 'pause') analyzer.capture.paused = !!m.on;
       else if (m.cmd === 'import') analyzerImport(m.name as string, new Uint8Array(m.bytes as ArrayBuffer));
@@ -737,7 +748,7 @@ self.onmessage = (e: MessageEvent) => {
       // Repeaters, CB, Airband and GMRS share the watcher and its commands; CB adds its modes and clarifiers, Airband its
       // channel list, GMRS has a watcher a band
       const w = m.type === 'cb' ? cb : m.type === 'airband' ? airband : m.type === 'gmrs' ? (m.band === 'murs' ? murs : gmrs) : hamplus, name = w.plan.name;
-      if (m.cmd === 'chans') airband.setChannels(m.chans as AirChanInfo[], !!m.scan);
+      if (m.cmd === 'chans') airband.setChannels(m.chans as AirChanInfo[], !!m.scan, m.band === 'uhf' ? 'uhf' : 'vhf');
       else if (m.cmd === 'labels') airband.setLabels(m.chans as AirChanInfo[]);
       else if (m.cmd === 'center') w.centerHz = m.hz as number;
       else if (m.cmd === 'spurs') w.ownSpurStep = m.step as number;
@@ -750,6 +761,21 @@ self.onmessage = (e: MessageEvent) => {
       else if (m.cmd === 'stop') w.stopReplay();
       else if (m.cmd === 'next') w.skipCurrent();
       else if (m.cmd === 'clear') w.clear();
+      break;
+    }
+    case 'military': {
+      // the Military app: HFGCS voice and military air UHF share the watcher's commands (m.eng picks which), ALE has its own
+      const w = m.eng === 'uhf' ? military.uhf : military.hf, name = w.plan.name;
+      if (m.cmd === 'center') military.centerHz = m.hz as number;
+      else if (m.cmd === 'bands') { for (const b of ['hfgcs', 'ale', 'uhf'] as MilBand[]) military.on[b] = !!(m.on as Record<string, boolean>)[b]; }
+      else if (m.cmd === 'hfChans') military.hf.setChannels(m.hzs as number[]);
+      else if (m.cmd === 'uhfChans') military.uhf.setChannels(m.chans as AirChanInfo[], !!m.scan, 'uhf');
+      else if (m.cmd === 'uhfLabels') military.uhf.setLabels(m.chans as AirChanInfo[]);
+      else if (m.cmd === 'params') { military.hf.setParams(m.params as Record<string, unknown>); military.uhf.setParams(m.params as Record<string, unknown>); }
+      else if (m.cmd === 'prefs') w.setPrefs(m.prefs as never, m.labels as Record<string, string>);
+      else if (m.cmd === 'replay') { if (!w.replayTx(m.ids as number[], m.label as string, m.kind as string)) { emit({ type: 'log', line: `${name}: that audio is no longer in the time machine` }); post({ type: 'militaryNote', text: 'That audio is no longer kept' }); } }
+      else if (m.cmd === 'stop') { military.hf.stopReplay(); military.uhf.stopReplay(); }
+      else if (m.cmd === 'clearAle') military.ale.clear();
       break;
     }
     case 'digital': setDigital(m.mode as string, m); break;
@@ -778,7 +804,7 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'tpms': return tpms;
     case 'acars': return acars;
     case 'vdl2': vdl2.centerHz = centreHz; return vdl2;
-    case 'hfdl': hfdl.centerHz = centreHz; return hfdl;   // FORK: HFDL
+    case 'hfdl': hfdl.centerHz = centreHz; if (Array.isArray(m.khz)) hfdl.setChannels(m.khz as number[]); return hfdl;
     case 'iridium': iridium.centerHz = centreHz; return iridium;   // FORK: Iridium
     case 'adsl': adsl.centerHz = centreHz; return adsl;   // FORK: ADS-L
     case 'dsc': return dsc;   // FORK: marine DSC
@@ -815,6 +841,7 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'subghz': return ism;
     case 'r433': r433.centerHz = centreHz; return r433;
     case 'analyzer': return analyzer;
+    case 'liveeye': return liveEye;
     case 'spectrum': return new SpectrumProcessor(m.cfg as SpecConfig, emit);
     case 'sweep': return new SweepProcessor(m.start as number, m.end as number, m.slice as number, emit);
     case 'capture': return recorder;
@@ -831,6 +858,7 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'hamplus': hamplus.centerHz = centreHz; return hamplus;
     case 'cb': cb.centerHz = centreHz; return cb;
     case 'airband': airband.centerHz = centreHz; return airband;
+    case 'military': military.centerHz = centreHz; return military;
     case 'gmrs': { const w = m.band === 'murs' ? murs : gmrs; w.centerHz = centreHz; return w; }
     default: return null;
   }
@@ -1070,7 +1098,7 @@ function process(iq: Int8Array): void {
   if (p === acars) { acars.centerHz = centreHz; acars.tunedHz = centreHz + offsetHz; }
   if (p === navaid) { navaid.centerHz = centreHz; navaid.tunedHz = centreHz + offsetHz; }   // FORK: Navaids
   if (p === vdl2) vdl2.centerHz = centreHz;
-  if (p === hfdl) hfdl.centerHz = centreHz;   // FORK: HFDL
+  if (p === hfdl) hfdl.centerHz = centreHz;
   if (p === iridium) iridium.centerHz = centreHz;   // FORK: Iridium
   if (p === adsl) adsl.centerHz = centreHz;   // FORK: ADS-L
   if (p === beacon406) beacon406.centerHz = centreHz;   // FORK: 406 MHz beacons
