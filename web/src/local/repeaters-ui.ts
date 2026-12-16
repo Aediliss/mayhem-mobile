@@ -5,7 +5,7 @@
  *
  * Attached from outside like learn/: main.ts has an import and an init line.
  */
-import { REPEATERS, CALLING, CALLING_SOURCE, EXAMS, CHECKED, SKYWARN, SKYWARN_INFO, upcomingNets, whenText, offsetText, type Repeater } from './repeaters.js';
+import { REPEATERS, CALLING, CALLING_SOURCE, CHECKED, SKYWARN, SKYWARN_INFO, upcomingNets, whenText, offsetText, type Repeater } from './repeaters.js';
 
 export interface RepeatersDeps { open(app: string): void; tune(hz: number): void; setMode(mode: string): void }
 
@@ -29,7 +29,6 @@ const CSS = `
 .lc-sky small { display: block; color: var(--muted); font-size: 10px; }
 .lc-sky .lc-sl { margin-top: 5px; color: var(--muted); font-size: 10px; line-height: 1.4; }
 .lc-sky a { color: var(--accent); }
-.lc-exam { margin-top: 7px; color: var(--muted); font-size: 10.5px; line-height: 1.4; }
 .lc-list { margin-top: 6px; border-top: 1px solid var(--line); }
 .lc-rp { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
 .lc-rp b { min-width: 62px; font-variant-numeric: tabular-nums; }
@@ -73,7 +72,6 @@ export function cardHtml(now: Date, open: boolean): string {
   return `<div class="lc-h"><b>WICHITA-AREA REPEATERS &amp; NETS</b><span>${REPEATERS.length} REPEATERS</span></div>
     ${netRows}
     ${skywarnHtml()}
-    <div class="lc-exam">Exam: ${esc(EXAMS.text)}</div>
     <button class="lc-more" data-lcmore="1">${open ? 'HIDE THE LIST ▴' : `ALL ${REPEATERS.length} REPEATERS, OFFSETS AND TONES ▾`}</button>${rows}`;
 }
 

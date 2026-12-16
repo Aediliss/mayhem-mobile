@@ -64,12 +64,7 @@ import type { WsCtor } from './export/sinks.js';   // FORK
 import { MqttSink } from './export/mqtt.js';   // FORK
 import { captureNamed, captureStarting, downloadSigmf, removeCaptureMeta } from './capture-sigmf.js';   // FORK: SigMF in Capture
 import { FORK_NAME, FORK_WORDMARK, FORK_REPO, FORK_REPO_LABEL } from './fork.js';   // FORK: build identity
-import { initBandPlanPrivileges } from './learn/bandplan-privileges.js';   // FORK: license-aware band plan (learn/)
 import { initTxLock } from './learn/tx-lock.js';   // FORK: transmit lock until licensed (learn/)
-import { initGlossary } from './learn/glossary-ui.js';   // FORK: beginner glossary (learn/)
-import { initQuiz } from './learn/quiz-ui.js';   // FORK: Technician practice quiz (learn/)
-import { initExplain } from './learn/explain-ui.js';   // FORK: explain layer under each Ham control (learn/)
-import { initAppHelp } from './learn/app-help-ui.js';   // FORK: "new here?" help in the ham apps (learn/)
 import { initWeatherRadio, localSameTag } from './local/weather-radio-ui.js';   // FORK: Wichita-area weather radio (local/)
 import { initLocalRepeaters } from './local/repeaters-ui.js';   // FORK: Wichita-area repeaters and nets (local/)
 import { initLocalAirports } from './local/airports-ui.js';   // FORK: Wichita-area airports (local/)
@@ -77,8 +72,7 @@ import { initBroadcast } from './local/broadcast-ui.js';   // FORK: Wichita-area
 import { initAprsHeard, noteAprsHeard } from './local/aprs-heard-ui.js';   // FORK: APRS digipeaters heard here (local/)
 import { initGmrsHeard, noteGmrsSnap } from './local/gmrs-heard-ui.js';   // FORK: GMRS repeaters heard here (local/)
 import { initDispatchLocal } from './local/dispatch-ui.js';   // FORK: Wichita-area dispatch system (local/)
-import { initReference } from './learn/reference-ui.js';   // FORK: reference cards, and LEARN in Settings (learn/)
-import { initFirstListens } from './learn/first-listens-ui.js';   // FORK: first-listens checklist on Home (learn/)
+import { initLocalFold } from './local/fold.js';   // FORK: the local cards start folded (local/)
 import { syncRows } from './list-rows.js';
 import { r433Measure, r433Value } from './devices-fmt.js';
 import * as U from './units.js';
@@ -16507,12 +16501,7 @@ function init(): void {
   $('connect').onclick = () => connect();
   $('rm-openrec').onclick = () => void openRecording();   // FORK: play a recording
   $('rm-audioin').onclick = () => void openAudioIn();     // FORK: audio in
-  initBandPlanPrivileges({ freq: () => state.ham.freq, license: () => state.ham.station.license });   // FORK: license-aware band plan (learn/)
   initTxLock({ tx, call: () => state.ham.station.call, license: () => state.ham.station.license });   // FORK: transmit lock until licensed (learn/)
-  initGlossary();   // FORK: beginner glossary (learn/)
-  initQuiz();   // FORK: Technician practice quiz (learn/)
-  initExplain();   // FORK: explain layer under each Ham control (learn/)
-  initAppHelp({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: "new here?" help in the ham apps (learn/)
   initWeatherRadio({ tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: Wichita-area weather radio (local/)
   initLocalRepeaters({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: Wichita-area repeaters and nets (local/)
   initLocalAirports({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: Wichita-area airports (local/)
@@ -16520,8 +16509,7 @@ function init(): void {
   initAprsHeard();   // FORK: APRS digipeaters heard here (local/)
   initGmrsHeard();   // FORK: GMRS repeaters heard here (local/)
   initDispatchLocal();   // FORK: Wichita-area dispatch system (local/)
-  initReference();   // FORK: reference cards, and LEARN in Settings (learn/)
-  initFirstListens({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode), ham: state.ham });   // FORK: first-listens checklist on Home (learn/)
+  initLocalFold();   // FORK: the local cards start folded (local/)
   $('mute').onclick = toggleMute;
   $('home').onclick = () => { closeSettings(); if (state.app) open(null); };
   $('brand').onclick = () => { closeSettings(); if (state.app) open(null); };

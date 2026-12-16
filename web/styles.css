@@ -4989,3 +4989,9 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 .dx-wfp > canvas { display: block; width: 100%; height: 100%; min-height: 200px; flex: 1; }
 .view.duplex .visual > .dx-wfp { flex: 1; min-height: 200px; }
 @media (max-width: 719.98px) { .view.duplex .visual > .dx-wfp { flex: none; height: clamp(200px, 30vh, 320px); } }
+/* FORK: the no-radio line keeps to one line with the fork's AUDIO and REC beside CONNECT: the message shortens
+ * before it wraps, and the fork's two buttons stay small */
+#radiomiss { flex-wrap: nowrap; }
+#radiomiss > span { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#radiomiss > .tog { flex: none; }
+#radiomiss > #rm-audioin, #radiomiss > #rm-openrec { flex: none; min-height: 0; padding: 6px 10px; font-size: 10px; letter-spacing: 1px; }

@@ -24,7 +24,7 @@ const CSS = `
 `;
 
 let installed = false;
-let folded = false;
+let folded = true;   // starts folded to its header, like the other local cards (fold.ts)
 
 /** The card's HTML; exported for the test. */
 export function cardHtml(fold: boolean): string {
@@ -60,7 +60,7 @@ function decorate(): void {
 export function initDispatchLocal(): void {
   if (installed || typeof document === 'undefined') return;
   installed = true;
-  try { folded = localStorage.getItem(KEY) === '1'; } catch { /* storage off */ }
+  try { folded = localStorage.getItem(KEY) !== '0'; } catch { /* storage off */ }
   const style = document.createElement('style');
   style.dataset.fork = 'local-dispatch';
   style.textContent = CSS;
