@@ -16,7 +16,7 @@ export const LAUNCH_GROUPS: LaunchGroup[] = [
   { id: 'space', title: 'Satellites & Weather', apps: ['sat', 'satcom', 'iridium', 'goes', 'meteor', 'sondes'] },
   { id: 'wireless', title: 'Phones & Wireless', apps: ['cell', 'gsm', 'nr', 'dect', 'btle', 'btbr', 'wlan', 'halow', 'nrf', 'lora', 'droneid', 'fpv'] },
   { id: 'around', title: 'Around You', apps: ['devices', 'ert', 'trains'] },
-  { id: 'analyze', title: 'Find & Analyze', apps: ['spectrum', 'search', 'lookingglass', 'analyzer', 'liveeye', 'capture', 'fox', 'jam', 'gps', 'survey', 'firmware'] },
+  { id: 'analyze', title: 'Find & Analyze', apps: ['spectrum', 'search', 'lookingglass', 'analyzer', 'liveeye', 'capture', 'fox', 'jam', 'gps', 'survey', 'duplex', 'doppler', 'firmware'] },
   { id: 'transmit', title: 'Transmit', apps: ['transmit', 'troll'] },
 ];
 
@@ -26,7 +26,7 @@ const ALSO: Record<string, string> = {
   amhd: 'am digital', atsc: 'television tv', atsc3: 'television tv', atvx: 'television tv', prowl: 'voice scanner',
   fleet: 'police fire ems trunking scanner radio', pager: 'hospital', ham: 'amateur radio ft8 cw ssb digital modes freedv sstv rtty psk',
   hamplus: 'amateur ham', cb: 'citizens band', gmrs: 'frs murs family radio', js8: 'amateur ham chat', aprs: 'amateur ham map position',
-  adsb: 'planes aircraft airplanes mode s', airband: 'tower atis ground approach aviation am planes', military: 'air force navy hf skyking eam uhf aircraft', liveeye: 'eye diagram symbol fsk modulation digital constellation', uat: 'planes aircraft weather', acars: 'planes aircraft messages hfdl vdl2', adsl: 'planes flarm',
+  adsb: 'planes aircraft airplanes mode s', airband: 'tower atis ground approach aviation am planes', duplex: 'antenna swr vswr filter cable loss sweep pluto', doppler: 'radar doppler motion pluto', military: 'air force navy hf skyking eam uhf aircraft', liveeye: 'eye diagram symbol fsk modulation digital constellation', uat: 'planes aircraft weather', acars: 'planes aircraft messages hfdl vdl2', adsl: 'planes flarm',
   navaid: 'vor ils aviation', ais: 'boats vessels marine', dsc: 'boats marine distress', navtex: 'marine weather', beacons: 'distress sos',
   sat: 'noaa apt weather satellite iss', satcom: 'inmarsat', iridium: 'satellite phone', goes: 'weather satellite', meteor: 'weather satellite',
   sondes: 'balloon weather', cell: 'lte 4g phone', gsm: '2g phone', nr: '5g phone', dect: 'cordless phone', btle: 'bluetooth airtag tracker',
