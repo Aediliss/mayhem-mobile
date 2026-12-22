@@ -96,16 +96,34 @@ function forBand(mhz: number): AntennaTip {
 
 /** An antenna you own: a telescopic whip (its length collapsed and extended, tip to the base of the connector) or a
  *  fixed antenna made for a range (an ADS-B whip, a discone, a patch). */
-export type MyAntenna =
-  | { name: string; kind: 'whip'; minCm: number; maxCm: number }
-  | { name: string; kind: 'fixed'; loMhz: number; hiMhz: number };
+export type MyAntenna = (
+  | { name: string; kind: 'whip'; minCm: number; maxCm: number; /** what the maker rates it for, if known */ loMhz?: number; hiMhz?: number }
+  | { name: string; kind: 'fixed'; loMhz: number; hiMhz: number }
+) & { /** the one you use most: picked first wherever it works */ main?: boolean };
 
 /** The two telescopic whips that come with a PortaPack H4M Pro, as measured: the silver one and the black one (ANT500
  *  type, rated 75 MHz–1 GHz). */
-export const STARTER_ANTENNAS: MyAntenna[] = [
+export const H4M_WHIPS: MyAntenna[] = [
   { name: 'Silver whip', kind: 'whip', minCm: 14.5, maxCm: 47 },
   { name: 'Black whip', kind: 'whip', minCm: 20, maxCm: 88 },
 ];
+
+/** Comet SMA-W100RX2: a receive-only telescopic scanner whip, SMA, rated 25–1300 MHz, about 20 cm collapsed and 99 cm
+ *  out (maker's figures; measure yours tip to connector base and fix the numbers if they differ). */
+export const COMET_W100RX2: MyAntenna = { name: 'Comet W100RX2', kind: 'whip', minCm: 20.5, maxCm: 99, loMhz: 25, hiMhz: 1300, main: true };
+
+/** What a new install starts with: the Comet as the main antenna, then the H4M Pro's two whips. */
+export const STARTER_ANTENNAS: MyAntenna[] = [COMET_W100RX2, ...H4M_WHIPS];
+
+/** A list from before the Comet existed gets it once, at the front, as the main antenna (unless one is already main). */
+export function addComet(ants: MyAntenna[]): MyAntenna[] {
+  if (ants.some(a => /comet/i.test(a.name))) return ants;
+  const hasMain = ants.some(a => a.main);
+  return [{ ...COMET_W100RX2, main: !hasMain }, ...ants];
+}
+
+/** Is `mhz` inside what the maker rates this antenna for (a whip with no rating: anywhere)? */
+const rated = (a: MyAntenna, mhz: number) => a.loMhz === undefined || a.hiMhz === undefined || (mhz >= a.loMhz && mhz <= a.hiMhz);
 
 /** The list from storage; anything malformed is dropped, nothing stored gives the starter pair. */
 export function loadAntennas(raw: string | null): MyAntenna[] {
@@ -115,8 +133,12 @@ export function loadAntennas(raw: string | null): MyAntenna[] {
   const num = (x: unknown) => typeof x === 'number' && isFinite(x) && x > 0;
   return v.flatMap((a): MyAntenna[] => {
     if (!a || typeof a.name !== 'string') return [];
-    if (a.kind === 'whip' && num(a.minCm) && num(a.maxCm) && a.maxCm >= a.minCm) return [{ name: a.name, kind: 'whip', minCm: a.minCm, maxCm: a.maxCm }];
-    if (a.kind === 'fixed' && num(a.loMhz) && num(a.hiMhz) && a.hiMhz >= a.loMhz) return [{ name: a.name, kind: 'fixed', loMhz: a.loMhz, hiMhz: a.hiMhz }];
+    const main = a.main === true ? { main: true } : {};
+    if (a.kind === 'whip' && num(a.minCm) && num(a.maxCm) && a.maxCm >= a.minCm) {
+      const r = num(a.loMhz) && num(a.hiMhz) && a.hiMhz >= a.loMhz ? { loMhz: a.loMhz, hiMhz: a.hiMhz } : {};
+      return [{ name: a.name, kind: 'whip', minCm: a.minCm, maxCm: a.maxCm, ...r, ...main }];
+    }
+    if (a.kind === 'fixed' && num(a.loMhz) && num(a.hiMhz) && a.hiMhz >= a.loMhz) return [{ name: a.name, kind: 'fixed', loMhz: a.loMhz, hiMhz: a.hiMhz, ...main }];
     return [];
   });
 }
@@ -139,6 +161,17 @@ export interface Pick {
  *  at three or five quarters (a whip collapsed to that length is resonant too), then the longest whip fully out
  *  when the frequency is too low for any of them. Null with nothing in the list. */
 export function pickAntenna(mhz: number, ants: MyAntenna[]): Pick | null {
+  // Your main antenna first, wherever it is rated for and can be set to a quarter wave (or 3 or 5 quarters): one antenna
+  // to leave on the radio is easier than swapping. Below its quarter wave it still beats nothing, but another may beat it.
+  // A fixed antenna made for a narrower range than the main one still goes first (an ADS-B whip beats the Comet at 1090;
+  // a discone covering as much as the Comet does not).
+  const main = ants.find(a => a.main && rated(a, mhz));
+  const span = (a: MyAntenna) => a.loMhz !== undefined && a.hiMhz !== undefined ? a.hiMhz / a.loMhz : Infinity;
+  const special = main && ants.find(a => a !== main && a.kind === 'fixed' && mhz >= a.loMhz && mhz <= a.hiMhz && span(a) < span(main));
+  if (main && !special) { const p = pickFrom(mhz, [main]); if (p && p.quarters !== 0) return p; }
+  return pickFrom(mhz, ants.filter(a => rated(a, mhz)).length ? ants.filter(a => rated(a, mhz)) : ants);
+}
+function pickFrom(mhz: number, ants: MyAntenna[]): Pick | null {
   const fixed = ants.filter((a): a is Extract<MyAntenna, { kind: 'fixed' }> => a.kind === 'fixed' && mhz >= a.loMhz && mhz <= a.hiMhz)
     .sort((a, b) => (a.hiMhz / a.loMhz) - (b.hiMhz / b.loMhz))[0];   // the narrowest one made for it
   if (fixed) return { ant: fixed };
@@ -174,7 +207,8 @@ export function antennaFor(hz: number, app?: string | null, radio?: Radio, mine?
       const what = p.quarters === 0 ? `fully out (${len}): still short of a quarter wave here, so it hears less than a long wire would`
         : p.quarters === 1 ? `pulled out to ${len}: a quarter wave`
         : `at ${len}: ${p.quarters === 3 ? 'three' : 'five'} quarter waves, resonant like a quarter wave`;
-      const note = p.quarters! >= 5 ? ' It works, but an antenna made for this band does better.' : '';
+      const note = (p.quarters! >= 5 ? ' It works, but an antenna made for this band does better.' : '')
+        + (!rated(p.ant, mhz) ? ` This is outside the ${p.ant.loMhz}–${p.ant.hiMhz} MHz it is made for, so expect weaker signals.` : '');
       base = { short: `your ${p.ant.name} at ${p.quarters === 0 ? 'full length' : len}, ${way}`,
         detail: `Your ${p.ant.name}, ${what}, measured from the tip to the base of the connector, held ${way}.${note} ${base.detail}` };
     }

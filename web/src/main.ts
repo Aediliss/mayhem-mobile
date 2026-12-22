@@ -21,7 +21,7 @@ import { glyph } from './glyphs.js';
 import { loadLaunch, saveLaunch, noteRecent, barKeys, BAR_STARTER } from './ui/launcher.js';   // FORK: the grouped Home
 import { HOME_AREA, homeOr } from './home-area.js';   // FORK: Wichita: Home's order, US defaults, satellite passes
 import { skyList, skyText, type SkyRow } from './sat-sky.js';   // FORK: Satellites' UP NOW & NEXT
-import { antennaFor, loadAntennas, STARTER_ANTENNAS, type MyAntenna } from './antenna.js';   // FORK: the antenna strip
+import { antennaFor, loadAntennas, addComet, STARTER_ANTENNAS, type MyAntenna } from './antenna.js';   // FORK: the antenna strip
 import { launcherHtml, mountLauncher } from './ui/launcher-view.js';   // FORK: the grouped Home
 import { digiGroupsHtml } from './ui/digi-groups.js';   // FORK: Ham Radio → DIGITAL under headings
 import { Scope, WF_ICON, centredLabels, rangeLabels, rowToSpec, setWaterfallLut } from './scope.js';
@@ -214,7 +214,12 @@ const RX_RATE = 1_920_000;
 const scanOffByHand = new Set<string>();
 /** FORK: your antennas (antenna.ts), kept on this device; the antenna strip picks from them. */
 const ANT_KEY = 'mm.antennas';
-let myAntennas: MyAntenna[] = (() => { try { return loadAntennas(localStorage.getItem(ANT_KEY)); } catch { return loadAntennas(null); } })();
+let myAntennas: MyAntenna[] = (() => { try {
+  const raw = localStorage.getItem(ANT_KEY), list = loadAntennas(raw);
+  // FORK: a list saved before the Comet SMA-W100RX2 was added gets it once, as the main antenna
+  if (raw !== null && !localStorage.getItem(ANT_KEY + '.comet')) { localStorage.setItem(ANT_KEY + '.comet', '1'); const l = addComet(list); localStorage.setItem(ANT_KEY, JSON.stringify(l)); return l; }
+  return list;
+} catch { return loadAntennas(null); } })();
 type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'airband' | 'military' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'liveeye' | 'duplex' | 'doppler' | 'lookingglass' | 'search' | 'capture' | 'firmware' | 'settings' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' | 'drm' | 'amhd' | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' | 'halow';   // FORK: + droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, jam, gps, survey, fox, nrf, atvx, dab, drm, amhd, atsc3, btbr, dect, gsm, nr, goes, meteor, halow
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
@@ -14334,27 +14339,28 @@ function refreshAntenna(): void {
   const b = el.querySelector('summary b'), p = el.querySelector('p');
   if (b) b.textContent = t.short; if (p) p.textContent = t.detail;
 }
-// Your antennas (antenna.ts MyAntenna), kept on this device; the strip picks from them. Starts with the H4M Pro's two whips.
+// Your antennas (antenna.ts MyAntenna), kept on this device; the strip picks from them. Starts with the Comet SMA-W100RX2 (main) and the H4M Pro's two whips.
 function antMineSave(): void { try { localStorage.setItem(ANT_KEY, JSON.stringify(myAntennas)); } catch { /* storage blocked */ } antShown = ''; refreshAntenna(); }
 function antMineDraw(box: HTMLElement): void {
   const num = (v: number) => String(Math.round(v * 10) / 10);
-  box.innerHTML = `<div class="ant-h">YOUR ANTENNAS · whip: collapsed / extended cm, tip to connector base · fixed: MHz from / to</div>`
-    + myAntennas.map((a, i) => `<div class="ant-row" data-i="${i}"><input data-f="name" value="${esc(a.name)}" aria-label="name">`
+  box.innerHTML = `<div class="ant-h">YOUR ANTENNAS · ★ = the one you use most, picked first · whip: collapsed / extended cm, tip to connector base · fixed: MHz from / to</div>`
+    + myAntennas.map((a, i) => `<div class="ant-row" data-i="${i}"><button class="chip${a.main ? ' on' : ''}" data-main title="${a.main ? 'your main antenna' : 'make this your main antenna'}" aria-label="main antenna">${a.main ? '★' : '☆'}</button><input data-f="name" value="${esc(a.name)}" aria-label="name">`
       + `<select data-f="kind"><option value="whip"${a.kind === 'whip' ? ' selected' : ''}>whip</option><option value="fixed"${a.kind === 'fixed' ? ' selected' : ''}>fixed</option></select>`
       + (a.kind === 'whip' ? `<input data-f="minCm" type="number" step="0.5" min="1" value="${num(a.minCm)}" aria-label="collapsed cm"><input data-f="maxCm" type="number" step="0.5" min="1" value="${num(a.maxCm)}" aria-label="extended cm"><i>cm</i>`
         : `<input data-f="loMhz" type="number" step="any" min="0.01" value="${num(a.loMhz)}" aria-label="from MHz"><input data-f="hiMhz" type="number" step="any" min="0.01" value="${num(a.hiMhz)}" aria-label="to MHz"><i>MHz</i>`)
       + `<button class="chip" data-del title="remove">×</button></div>`).join('')
-    + `<div class="ant-acts"><button class="chip" data-add>+ ADD</button><button class="chip" data-reset title="back to the two whips that came with the H4M Pro">RESET</button></div>`;
+    + `<div class="ant-acts"><button class="chip" data-add>+ ADD</button><button class="chip" data-reset title="back to the Comet SMA-W100RX2 and the two whips that came with the H4M Pro">RESET</button></div>`;
   box.querySelectorAll<HTMLElement>('.ant-row').forEach(row => {
     const i = Number(row.dataset.i);
     row.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-f]').forEach(inp => inp.onchange = () => {
       const a = myAntennas[i], f = inp.dataset.f!;
       if (f === 'name') a.name = inp.value.trim() || 'Antenna';
-      else if (f === 'kind') myAntennas[i] = inp.value === 'whip' ? { name: a.name, kind: 'whip', minCm: 15, maxCm: 50 } : { name: a.name, kind: 'fixed', loMhz: 1000, hiMhz: 1100 };
+      else if (f === 'kind') myAntennas[i] = { ...(inp.value === 'whip' ? { name: a.name, kind: 'whip' as const, minCm: 15, maxCm: 50 } : { name: a.name, kind: 'fixed' as const, loMhz: 1000, hiMhz: 1100 }), ...(a.main ? { main: true } : {}) };   // FORK: keeps the ★
       else { const v = Number(inp.value); if (v > 0) (a as unknown as Record<string, number>)[f] = v; }
       antMineSave(); if (f === 'kind') antMineDraw(box);
     });
     row.querySelector<HTMLButtonElement>('[data-del]')!.onclick = () => { myAntennas.splice(i, 1); antMineSave(); antMineDraw(box); };
+    row.querySelector<HTMLButtonElement>('[data-main]')!.onclick = () => { const was = myAntennas[i].main; myAntennas.forEach(a => delete a.main); if (!was) myAntennas[i].main = true; antMineSave(); antMineDraw(box); };   // FORK: main antenna
   });
   box.querySelector<HTMLButtonElement>('[data-add]')!.onclick = () => { myAntennas.push({ name: 'New antenna', kind: 'fixed', loMhz: 1080, hiMhz: 1100 }); antMineSave(); antMineDraw(box); };
   box.querySelector<HTMLButtonElement>('[data-reset]')!.onclick = () => { myAntennas = STARTER_ANTENNAS.map(a => ({ ...a })); antMineSave(); antMineDraw(box); };
