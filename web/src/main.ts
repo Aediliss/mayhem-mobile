@@ -21,7 +21,8 @@ import { glyph } from './glyphs.js';
 import { loadLaunch, saveLaunch, noteRecent, barKeys, BAR_STARTER } from './ui/launcher.js';   // FORK: the grouped Home
 import { HOME_AREA, homeOr } from './home-area.js';   // FORK: Wichita: Home's order, US defaults, satellite passes
 import { skyList, skyText, type SkyRow } from './sat-sky.js';   // FORK: Satellites' UP NOW & NEXT
-import { antennaFor, loadAntennas, addComet, STARTER_ANTENNAS, type MyAntenna } from './antenna.js';   // FORK: the antenna strip
+import { antennaFor, loadAntennas, addComet, STARTER_ANTENNAS, type MyAntenna } from './antenna.js';
+import { startHereHtml, wireStartHere, setStartHere } from './ui/start-here.js';   // FORK: Start here card on Home   // FORK: the antenna strip
 import { launcherHtml, mountLauncher } from './ui/launcher-view.js';   // FORK: the grouped Home
 import { digiGroupsHtml } from './ui/digi-groups.js';   // FORK: Ham Radio → DIGITAL under headings
 import { Scope, WF_ICON, centredLabels, rangeLabels, rowToSpec, setWaterfallLut } from './scope.js';
@@ -2525,8 +2526,8 @@ function renderLauncher(view: HTMLElement): void {
     <section class="visual launch-visual">${readoutHtml()}<div id="launch-scope" class="launch-scope"></div><div id="launch-line" class="launch-line"></div>
     ${volCardHtml('home', 'home-vol')}
     <div class="launch-radio"><div class="caption">BANDS</div>${hsHtml(`<div class="row wrap bandrow">${bandChipsHtml()}</div>`, 'bandhs')}<div class="launch-gain"></div></div></section>
-    <section class="controls launch-side fl-side">${launcherHtml(APPS.filter(a => a.id !== 'settings' && !MERGED_INTO[a.id]).length) /* FORK: the grouped Home (ui/launcher-view.ts) replaces the four headings' tile rows */}
-    <div class="foot"><span id="version">${versionText}</span> · <a id="release-link" href="${releaseUrl}">release</a> · ${'' /* FORK: this build's source */}<a href="${FORK_REPO}">source</a> · GPL-3.0 · a port of <a href="https://github.com/portapack-mayhem/mayhem-firmware">PortaPack Mayhem</a><br>made by <a href="https://rocketgod.dev">RocketGod</a> · The Pirates' Plunder · <a href="https://discord.gg/thepirates">discord.gg/thepirates</a></div></section>`;
+    <section class="controls launch-side fl-side">${startHereHtml(!!radio) /* FORK: Start here */}${launcherHtml(APPS.filter(a => a.id !== 'settings' && !MERGED_INTO[a.id]).length) /* FORK: the grouped Home (ui/launcher-view.ts) replaces the four headings' tile rows */}
+    <div class="foot"><span id="version">${versionText}</span> · <a id="release-link" href="${releaseUrl}">release</a> · ${'' /* FORK: this build's source */}<a href="${FORK_REPO}">source</a> · <a href="#" id="sh-again">start here</a> · GPL-3.0 · a port of <a href="https://github.com/portapack-mayhem/mayhem-firmware">PortaPack Mayhem</a><br>made by <a href="https://rocketgod.dev">RocketGod</a> · The Pirates' Plunder · <a href="https://discord.gg/thepirates">discord.gg/thepirates</a></div></section>`;
   scope = attach(tunableScope('launch-scope', 70, 90));
   scope.setLabels(centredLabels(state.freq, state.rate));
   wireVolCard(view, 'home');
@@ -2542,6 +2543,10 @@ function renderLauncher(view: HTMLElement): void {
     restore(); requestAnimationFrame(restore);
     strip.addEventListener('scroll', () => { launchScroll.x = strip.scrollLeft; if (!phone) launchScroll.y = strip.scrollTop; }, { passive: true });
   }
+  // FORK: Start here (ui/start-here.ts): its app buttons, GOT IT, and the footer link that brings it back
+  wireStartHere(view, id => { if (phone) launchScroll.y = view.scrollTop; openPicked(id as AppId); }, () => render(null));
+  const again = view.querySelector<HTMLAnchorElement>('#sh-again');
+  if (again) again.onclick = e => { e.preventDefault(); setStartHere(true); render(null); };
   refreshLauncherLimits();
 }
 

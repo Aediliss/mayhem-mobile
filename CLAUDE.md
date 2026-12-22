@@ -20,7 +20,7 @@ All three of check / build / test must pass before an item is marked done. CI: `
 
 ## Architecture in one screen
 
-- `src/main.ts` (~10.5k lines): launcher, every app screen, WebUSB connect, the worker bridge. UI thread.
+- `src/main.ts` (~14.5k lines): launcher, every app screen, WebUSB connect, the worker bridge. UI thread.
 - `src/dsp.worker.ts`: owns the active `IqProcessor`, the FFT waterfall, audio demod, capture. Receives
   `{type:'iq', buf}` from the radio driver, posts results back with `emit(...)`.
 - `src/radio.ts`: the `Radio` interface (`open/run/stop/setGain`, `limits`, `caps`, `targetFreqHz/targetRateHz`,
