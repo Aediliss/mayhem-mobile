@@ -23,7 +23,7 @@ import { HOME_AREA, homeOr } from './home-area.js';   // FORK: Wichita: Home's o
 import { skyList, skyText, type SkyRow } from './sat-sky.js';   // FORK: Satellites' UP NOW & NEXT
 import { antennaFor, loadAntennas, addComet, STARTER_ANTENNAS, type MyAntenna } from './antenna.js';   // FORK: the antenna strip
 import { drawWhip, whipLine, WHIP_MINI, WHIP_BOX } from './ui/whip-picture.js';   // FORK: your antenna, drawn at the length to set it to
-import { startHereHtml, wireStartHere, setStartHere } from './ui/start-here.js';   // FORK: Start here card on Home
+import { startHereHtml, wireStartHere, setStartHere, tickStartHere } from './ui/start-here.js';   // FORK: Start here card on Home
 import { launcherHtml, mountLauncher } from './ui/launcher-view.js';   // FORK: the grouped Home
 import { digiGroupsHtml } from './ui/digi-groups.js';   // FORK: Ham Radio → DIGITAL under headings
 import { Scope, WF_ICON, centredLabels, rangeLabels, rowToSpec, setWaterfallLut } from './scope.js';
@@ -2534,7 +2534,7 @@ function renderLauncher(view: HTMLElement): void {
     <section class="visual launch-visual">${readoutHtml()}<div id="launch-scope" class="launch-scope"></div><div id="launch-line" class="launch-line"></div>
     ${volCardHtml('home', 'home-vol')}
     <div class="launch-radio"><div class="caption">BANDS</div>${hsHtml(`<div class="row wrap bandrow">${bandChipsHtml()}</div>`, 'bandhs')}<div class="launch-gain"></div></div></section>
-    <section class="controls launch-side fl-side">${startHereHtml(!!radio) /* FORK: Start here */}${launcherHtml(APPS.filter(a => a.id !== 'settings' && !MERGED_INTO[a.id]).length) /* FORK: the grouped Home (ui/launcher-view.ts) replaces the four headings' tile rows */}
+    <section class="controls launch-side fl-side">${startHereHtml(realRadio()) /* FORK: Start here */}${launcherHtml(APPS.filter(a => a.id !== 'settings' && !MERGED_INTO[a.id]).length) /* FORK: the grouped Home (ui/launcher-view.ts) replaces the four headings' tile rows */}
     <div class="foot"><span id="version">${versionText}</span> · <a id="release-link" href="${releaseUrl}">release</a> · ${'' /* FORK: this build's source */}<a href="${FORK_REPO}">source</a> · <a href="#" id="sh-again">start here</a> · GPL-3.0 · a port of <a href="https://github.com/portapack-mayhem/mayhem-firmware">PortaPack Mayhem</a><br>made by <a href="https://rocketgod.dev">RocketGod</a> · The Pirates' Plunder · <a href="https://discord.gg/thepirates">discord.gg/thepirates</a></div></section>`;
   scope = attach(tunableScope('launch-scope', 70, 90));
   scope.setLabels(centredLabels(state.freq, state.rate));
@@ -14334,6 +14334,8 @@ function refreshReadout(): void {
   refreshAntenna();   // FORK
 }
 // FORK: the antenna strip under the top bar (antenna.ts): what to put on the radio for this frequency and app.
+/** A radio is connected; a recording or a sound file playing in its place does not count. */
+const realRadio = (): boolean => state.connected && !!radio && radio.kind !== 'file' && radio.kind !== 'audio';
 let antShown = '', antMidHz = 0;   // antMidHz: the middle of what is being swept, 0 when nothing is
 function refreshAntenna(): void {
   let el = document.getElementById('antline');
@@ -16500,7 +16502,7 @@ function refreshShell(): void {
     ? 'M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z'
     : 'M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z');
   $('mute-ico').setAttribute('d', $('nav-mute-ico').getAttribute('d')!);
-  $('nav-dot').classList.toggle('on', state.connected);
+  $('nav-dot').classList.toggle('on', state.connected); tickStartHere(realRadio());   // FORK: + Start here's step 1
   const act = (a: string) => q<HTMLElement>(`[data-act="${a}"]`);
   act('settings')?.classList.toggle('on', setOn);
   act('settings')?.querySelector('.adot')?.classList.toggle('on', state.connected);

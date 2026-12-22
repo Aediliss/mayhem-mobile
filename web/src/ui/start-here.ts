@@ -30,11 +30,11 @@ export function startHereHtml(connected: boolean): string {
     <div class="sh-top"><b>START HERE</b><button class="chip" data-sh-close>GOT IT</button></div>
     <ol class="sh-steps">
       ${step(1, connected, 'Plug in your radio, then tap CONNECT', 'A HackRF, a PortaPack H4M (it switches itself to HackRF mode) or an RTL-SDR, by USB. Use Chrome or Edge; Safari and Firefox cannot talk to USB radios.')}
-      ${step(2, false, 'Put the antenna on', 'The ANTENNA line under the top bar says which of your antennas to use for what you are tuned to, and how far to pull it out. Tap it for the why. Your main antenna (★) is picked first.')}
+      ${step(2, false, 'Put the antenna on', 'The ANTENNA line under the top bar shows which of your antennas to use for what you are tuned to, and how far to pull it out. Tap it for a big picture. Have a different one? List it there, under YOUR ANTENNAS.')}
       ${step(3, false, 'Try one of these first', 'They hear something almost anywhere, indoors:')}
     </ol>
     <div class="sh-try">${TRY.map(t => `<button class="sh-app" data-sh-app="${t.app}"><b>${t.title}</b><span>${t.what}</span></button>`).join('')}</div>
-    <p class="sh-foot">Hearing nothing? Each app's empty screen has tips. Most signals come in better at a window or outdoors. Apps here only listen unless they say they transmit, and those ask before sending.</p>
+    <p class="sh-foot">Hearing nothing? Each app's empty screen has tips. Most signals come in better at a window or outdoors. Nothing is transmitted until you add a callsign and license class in Settings.</p>
   </section>`;
 }
 
@@ -44,4 +44,11 @@ export function wireStartHere(root: HTMLElement, open: (app: string) => void, re
   if (!card) return;
   card.querySelector<HTMLButtonElement>('[data-sh-close]')!.onclick = () => { setStartHere(false); card.remove(); redraw(); };
   card.querySelectorAll<HTMLButtonElement>('[data-sh-app]').forEach(b => b.onclick = () => open(b.dataset.shApp!));
+}
+
+/** Step 1 follows the radio while Home is on screen: ticked when one connects, a 1 again when it goes. */
+export function tickStartHere(connected: boolean): void {
+  const li = document.querySelector('#start-here .sh-step');
+  if (!li || li.classList.contains('done') === connected) return;
+  li.classList.toggle('done', connected); li.querySelector('.sh-n')!.textContent = connected ? '✓' : '1';
 }
