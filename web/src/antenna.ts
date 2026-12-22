@@ -5,12 +5,18 @@
  * and every tip names the polarization, because a whip turned the wrong way loses more than a short one. Then what the
  * connected radio adds: out of range, bias tee for an active antenna, the strong-FM filter. No DOM.
  */
+import { chartOf, inches, markFor, type Whip, type WhipMark } from './whip-chart.js';
+export { inches };
 
 export interface AntennaTip {
   /** One line: what to use. */
   short: string;
   /** How and why, plus the extras (LNA, filter, bias tee, where to put it). */
   detail: string;
+  /** The antenna of yours the two lines above are about, and how far out: what the picture draws (ui/whip-picture.ts). */
+  pick?: Pick;
+  /** Held level (FM and TV are sent that way) rather than upright. */
+  level?: boolean;
 }
 
 /** A quarter wave at `mhz`, as cut (0.95 velocity factor), in plain units. */
@@ -41,7 +47,7 @@ function forApp(app: string, mhz: number): AntennaTip | null {
     case 'fpv': return tip('a 5.8 GHz cloverleaf or patch (circular)',
       'Analog FPV is circular polarized (usually RHCP): a cloverleaf / pagoda for all around, or a patch aimed at the flying area. Match the drone\'s hand (RHCP or LHCP); a linear whip loses 3 dB or more.');
     case 'sat':
-      if (mhz >= 137 && mhz <= 138) return tip(`a V-dipole: two ${dipoleArm(137.5)} arms at 120°, flat`,
+      if (mhz >= 137 && mhz <= 138) return tip(`a V-dipole: two ${dipoleArm(137.5)} arms at 120°, horizontal`,
         `Weather satellites at 137 MHz: a V-dipole laid horizontal, arms ${dipoleArm(137.5)} each at 120°, the V's opening pointing north or south. A QFH (quadrifilar helix) does better; a vertical whip only hears high passes.`);
       if (mhz >= 144 && mhz <= 148) return tip('a handheld 2 m / 70 cm Yagi (Arrow-type), or a turnstile',
         'Amateur satellites: a dual-band handheld Yagi pointed at the satellite and turned as it goes (that handles the polarization). For a fixed antenna, an eggbeater or turnstile for circular polarization. The pass list shows where it rises.');
@@ -52,6 +58,7 @@ function forApp(app: string, mhz: number): AntennaTip | null {
       `Aircraft at ${app === 'adsb' ? '1090' : '978'} MHz: a quarter-wave vertical (${quarterWave(app === 'adsb' ? 1090 : 978)}) with 4 radials, or a 1090 collinear, as high and clear as you can, with short coax. A ${app === 'adsb' ? '1090' : '978'} MHz filtered LNA (FlightAware-style) at the antenna roughly doubles the range. Height beats everything here.`);
     case 'atsc': case 'atsc3': case 'atvx': return tip('a TV antenna (VHF + UHF), horizontal, aimed at the towers',
       'Broadcast TV is horizontal: an outdoor or attic antenna that covers VHF-high and UHF (most US stations are on UHF channels 14–36 since the repack, a few on VHF 7–13), aimed at the towers. rabbitears.info shows where they are. Indoors, a window facing them. A preamp at the antenna helps on long runs of coax.');
+    case 'cell': return mhz >= 608 && mhz < 700 ? tip(`a ${quarterWave(mhz)} vertical whip`, `600 MHz (LTE and 5G band 71): quarter-wave vertical, ${quarterWave(mhz)}.`) : null;
     case 'devices': case 'ert': case 'lora': case 'halow': return null;   // the band decides (315 / 433 / 915)
   }
   return null;
@@ -66,6 +73,7 @@ function forBand(mhz: number): AntennaTip {
   if (mhz < 50) return tip(`the telescopic whip fully out (¼ wave is ${q})`, 'Low VHF (CB at 27 MHz is HF): the longest whip you have, vertical. A full quarter wave is long; a loaded mobile whip or a wire works.');
   if (mhz < 88) return tip(`a ${q} vertical whip`, `Low VHF: quarter-wave vertical, extended telescopic whip (${q}). TV channels 2–6 (54–88 MHz) are horizontal: a TV antenna with long VHF elements.`);
   if (mhz < 108) return tip(`a dipole, two ${dipoleArm(mhz)} arms, horizontal (or the whip)`, `FM broadcast is mostly horizontal: a dipole of two ${dipoleArm(mhz)} arms, flat, broadside to the station, or a telescopic whip around ${q}. FM stations are strong; a short whip is fine nearby.`);
+  if (mhz < 118) return tip(`a ${q} whip, horizontal (VOR and ILS)`, `VOR and ILS beacons are sent horizontal: a whip of ${q} held level, side-on to the beacon.`);
   if (mhz < 137) return tip(`a ${q} vertical whip (airband)`, `Airband (AM, vertical): a quarter-wave whip of ${q} on a ground plane, or an airband discone outdoors. Strong FM stations nearby overload the radio here: an FM band-stop filter (88–108 MHz) helps a lot.`);
   if (mhz < 144) return tip(`a ${q} vertical whip`, 'VHF: quarter-wave vertical. Strong FM nearby? Add an FM band-stop filter.');
   if (mhz < 148) return tip(`a ${q} vertical whip (2 m)`, `2 m ham band, vertical: quarter-wave whip of ${q} on a magnet mount on metal, or a dual-band 2 m / 70 cm vertical or J-pole outdoors.`);
@@ -73,6 +81,7 @@ function forBand(mhz: number): AntennaTip {
   if (mhz < 163) return tip(`a ${q} vertical whip (weather radio)`, `NOAA Weather Radio 162.400–162.550 MHz: vertical quarter wave of ${q}. In Kansas, a window facing the transmitter is often enough; outdoors for alerts you rely on.`);
   if (mhz < 174) return tip(`a ${q} vertical whip`, `VHF high band: quarter-wave vertical, ${q}.`);
   if (mhz < 216) return tip(`a TV antenna, or a ${dipoleArm(mhz)}-arm dipole, horizontal`, 'VHF-high TV (channels 7–13) is horizontal: an outdoor or attic TV antenna that covers VHF, or a dipole flat and broadside to the towers.');
+  if (mhz >= 328.6 && mhz <= 335.4) return tip(`a ${q} whip, horizontal (ILS glide path)`, `The ILS glide path is sent horizontal: a whip of ${q} held level, side-on to the runway.`);
   if (mhz < 400) return tip(`a ${q} vertical whip`, `Military aviation and miscellaneous VHF/UHF: quarter-wave vertical, ${q}, or a discone for the whole range.`);
   if (mhz < 406.1) return tip(`a ${q} ground-plane, vertical (radiosondes)`, `Weather balloons at 400–406 MHz: a quarter-wave ground plane (${q}, 4 radials) outdoors. A 400 MHz LNA helps catch them as they fall below the horizon.`);
   if (mhz < 420) return tip(`a ${q} vertical whip`, `UHF: quarter-wave vertical, ${q}.`);
@@ -97,7 +106,7 @@ function forBand(mhz: number): AntennaTip {
 /** An antenna you own: a telescopic whip (its length collapsed and extended, tip to the base of the connector) or a
  *  fixed antenna made for a range (an ADS-B whip, a discone, a patch). */
 export type MyAntenna = (
-  | { name: string; kind: 'whip'; minCm: number; maxCm: number; /** what the maker rates it for, if known */ loMhz?: number; hiMhz?: number }
+  | Whip
   | { name: string; kind: 'fixed'; loMhz: number; hiMhz: number }
 ) & { /** the one you use most: picked first wherever it works */ main?: boolean };
 
@@ -108,9 +117,9 @@ export const H4M_WHIPS: MyAntenna[] = [
   { name: 'Black whip', kind: 'whip', minCm: 20, maxCm: 88 },
 ];
 
-/** Comet SMA-W100RX2: a receive-only telescopic scanner whip, SMA, rated 25–1300 MHz, about 20 cm collapsed and 99 cm
- *  out (maker's figures; measure yours tip to connector base and fix the numbers if they differ). */
-export const COMET_W100RX2: MyAntenna = { name: 'Comet W100RX2', kind: 'whip', minCm: 20.5, maxCm: 99, loMhz: 25, hiMhz: 1300, main: true };
+/** Comet SMA-W100RX2: a receive-only telescopic scanner whip, SMA, rated 25–1300 MHz. Lengths from the maker's sheet,
+ *  tip to the base of the connector; its sections and printed marks are in whip-chart.ts. */
+export const COMET_W100RX2: MyAntenna = { name: 'Comet W100RX2', kind: 'whip', minCm: 21.6, maxCm: 100.2, loMhz: 25, hiMhz: 1300, main: true };
 
 /** What a new install starts with: the Comet as the main antenna, then the H4M Pro's two whips. */
 export const STARTER_ANTENNAS: MyAntenna[] = [COMET_W100RX2, ...H4M_WHIPS];
@@ -134,19 +143,15 @@ export function loadAntennas(raw: string | null): MyAntenna[] {
   return v.flatMap((a): MyAntenna[] => {
     if (!a || typeof a.name !== 'string') return [];
     const main = a.main === true ? { main: true } : {};
-    if (a.kind === 'whip' && num(a.minCm) && num(a.maxCm) && a.maxCm >= a.minCm) {
+    if (a.kind === 'whip' && num(a.minCm) && num(a.maxCm)) {
       const r = num(a.loMhz) && num(a.hiMhz) && a.hiMhz >= a.loMhz ? { loMhz: a.loMhz, hiMhz: a.hiMhz } : {};
-      return [{ name: a.name, kind: 'whip', minCm: a.minCm, maxCm: a.maxCm, ...r, ...main }];
+      // a Comet saved with the shop's round figures (20.5 / 99, the default for a day) gets the maker's; your own stay
+      const shop = /w100rx/i.test(a.name) && a.minCm === 20.5 && a.maxCm === 99 && COMET_W100RX2.kind === 'whip' ? { minCm: COMET_W100RX2.minCm, maxCm: COMET_W100RX2.maxCm } : {};
+      return [{ name: a.name, kind: 'whip', minCm: Math.min(a.minCm, a.maxCm), maxCm: Math.max(a.minCm, a.maxCm), ...shop, ...r, ...main }];
     }
     if (a.kind === 'fixed' && num(a.loMhz) && num(a.hiMhz) && a.hiMhz >= a.loMhz) return [{ name: a.name, kind: 'fixed', loMhz: a.loMhz, hiMhz: a.hiMhz, ...main }];
     return [];
   });
-}
-
-/** cm as inches to the nearest quarter: "19¼". */
-export function inches(cm: number): string {
-  const q = Math.round(cm / 2.54 * 4), whole = Math.floor(q / 4), frac = ['', '¼', '½', '¾'][q % 4];
-  return `${whole || (frac ? '' : '0')}${frac}`;
 }
 
 export interface Pick {
@@ -155,12 +160,21 @@ export interface Pick {
   cm?: number;
   /** For a whip: the length in quarter waves (1, 3, 5); 0 when even fully out it is short of a quarter wave. */
   quarters?: number;
+  /** For a whip: the mark printed on it that this length is (whip-chart.ts), instead of one worked out. */
+  mark?: WhipMark;
 }
 
-/** Which of your antennas to use at `mhz`: a fixed antenna made for it first, then a whip at a quarter wave, then
- *  at three or five quarters (a whip collapsed to that length is resonant too), then the longest whip fully out
- *  when the frequency is too low for any of them. Null with nothing in the list. */
-export function pickAntenna(mhz: number, ants: MyAntenna[]): Pick | null {
+/** Screens that work by transmitting (the last two on a PlutoSDR): an antenna made for receiving is no use there. */
+const TRANSMITS = new Set(['transmit', 'troll', 'duplex', 'doppler']);
+/** Screens where you can listen and transmit. */
+const TALKS = new Set(['ham', 'js8', 'lora', 'sat']);
+const receiveOnly = (a: MyAntenna) => /w100rx/i.test(a.name) || (a.kind === 'whip' && !!chartOf(a)?.receiveOnly);   // by name too: whatever lengths were typed
+
+/** Which of your antennas to use at `mhz`: a fixed antenna made for it first, then a whip at its own printed mark for the
+ *  band or at a quarter wave, then at three or five quarters (a whip collapsed to that length is resonant too), then the
+ *  longest whip fully out when the frequency is too low for any of them. Null with nothing in the list. */
+export function pickAntenna(mhz: number, ants: MyAntenna[], app?: string | null): Pick | null {
+  if (TRANSMITS.has(app ?? '')) ants = ants.filter(a => !receiveOnly(a));
   // Your main antenna first, wherever it is rated for and can be set to a quarter wave (or 3 or 5 quarters): one antenna
   // to leave on the radio is easier than swapping. Below its quarter wave it still beats nothing, but another may beat it.
   // A fixed antenna made for a narrower range than the main one still goes first (an ADS-B whip beats the Comet at 1090;
@@ -168,24 +182,30 @@ export function pickAntenna(mhz: number, ants: MyAntenna[]): Pick | null {
   const main = ants.find(a => a.main && rated(a, mhz));
   const span = (a: MyAntenna) => a.loMhz !== undefined && a.hiMhz !== undefined ? a.hiMhz / a.loMhz : Infinity;
   const special = main && ants.find(a => a !== main && a.kind === 'fixed' && mhz >= a.loMhz && mhz <= a.hiMhz && span(a) < span(main));
-  if (main && !special) { const p = pickFrom(mhz, [main]); if (p && p.quarters !== 0) return p; }
-  return pickFrom(mhz, ants.filter(a => rated(a, mhz)).length ? ants.filter(a => rated(a, mhz)) : ants);
+  if (main && !special) { const p = pickFrom(mhz, [main], app); if (p && p.quarters !== 0) return p; }
+  return pickFrom(mhz, ants.filter(a => rated(a, mhz)).length ? ants.filter(a => rated(a, mhz)) : ants, app);
 }
-function pickFrom(mhz: number, ants: MyAntenna[]): Pick | null {
+function pickFrom(mhz: number, ants: MyAntenna[], app?: string | null): Pick | null {
   const fixed = ants.filter((a): a is Extract<MyAntenna, { kind: 'fixed' }> => a.kind === 'fixed' && mhz >= a.loMhz && mhz <= a.hiMhz)
     .sort((a, b) => (a.hiMhz / a.loMhz) - (b.hiMhz / b.loMhz))[0];   // the narrowest one made for it
   if (fixed) return { ant: fixed };
   const whips = ants.filter((a): a is Extract<MyAntenna, { kind: 'whip' }> => a.kind === 'whip');
   if (!whips.length) return null;
-  const qw = 7494.8 / mhz * 0.95, SLACK = 1;   // a centimeter either way is well inside a whip's bandwidth
+  const SLACK = 1;   // a centimeter either way is well inside a whip's bandwidth
+  /** `n` quarter waves on this whip, as cut, plus the part of its length that is connector where that is known */
+  const waves = (w: Whip, n: number) => 7494.8 / mhz * 0.95 * n + (chartOf(w)?.connectorCm ?? 0);
+  const outside = (x: { w: Whip; cm: number }) => Number(x.cm < x.w.minCm || x.cm > x.w.maxCm);
   for (const n of [1, 3, 5]) {
-    const cm = qw * n;
-    const fit = whips.filter(w => cm >= w.minCm - SLACK && cm <= w.maxCm + SLACK)
-      .sort((a, b) => (Number(cm < b.minCm || cm > b.maxCm) - Number(cm < a.minCm || cm > a.maxCm)) || (a.maxCm - a.minCm) - (b.maxCm - b.minCm))[0];
-    if (fit) return { ant: fit, cm: Math.min(fit.maxCm, Math.max(fit.minCm, cm)), quarters: n };
+    const fit = whips.map(w => {
+      const mark = n === 1 ? markFor(w, mhz, app) : undefined, closed = n === 1 && mhz <= (chartOf(w)?.closedToMhz ?? 0) ? w.minCm : 0;
+      return { w, mark, cm: mark ? Math.min(mark.cm, w.maxCm) : Math.max(waves(w, n), closed) };
+    })
+      .filter(x => x.cm >= x.w.minCm - SLACK && x.cm <= x.w.maxCm + SLACK)
+      .sort((a, b) => (outside(a) - outside(b)) || (a.w.maxCm - a.w.minCm) - (b.w.maxCm - b.w.minCm))[0];
+    if (fit) return { ant: fit.w, cm: Math.min(fit.w.maxCm, Math.max(fit.w.minCm, fit.cm)), quarters: n, ...(fit.mark ? { mark: fit.mark } : {}) };
   }
   const longest = whips.reduce((a, b) => b.maxCm > a.maxCm ? b : a);
-  if (qw > longest.maxCm) return { ant: longest, cm: longest.maxCm, quarters: 0 };
+  if (waves(longest, 1) > longest.maxCm) return { ant: longest, cm: longest.maxCm, quarters: 0 };
   return null;
 }
 
@@ -197,25 +217,30 @@ export function antennaFor(hz: number, app?: string | null, radio?: Radio, mine?
   const mhz = hz / 1e6;
   let base = (app && forApp(app, mhz)) || forBand(mhz);
   if (mine) {
-    const p = NEEDS_SPECIAL.has(app ?? '') ? null : pickAntenna(mhz, mine);
+    const p = NEEDS_SPECIAL.has(app ?? '') ? null : pickAntenna(mhz, mine, app);
     const way = /horizontal/.test(base.short) ? 'horizontal' : /circular|Yagi|turnstile|eggbeater/i.test(base.short) ? 'vertical (a circular or beam antenna does better)' : 'vertical';
     if (NEEDS_SPECIAL.has(app ?? '') && !mine.some(a => a.kind === 'fixed' && mhz >= a.loMhz && mhz <= a.hiMhz))
       base = { short: `none of yours: ${base.short}`, detail: `None of your antennas will hear this. ${base.detail}` };
     else if (p && p.ant.kind === 'fixed') base = { short: `your ${p.ant.name}`, detail: `Use your ${p.ant.name} (made for ${p.ant.loMhz}–${p.ant.hiMhz} MHz). ${base.detail}` };
     else if (p && p.cm !== undefined) {
-      const len = `${Math.round(p.cm)} cm (${inches(p.cm)} in)`;
-      const what = p.quarters === 0 ? `fully out (${len}): still short of a quarter wave here, so it hears less than a long wire would`
-        : p.quarters === 1 ? `pulled out to ${len}: a quarter wave`
-        : `at ${len}: ${p.quarters === 3 ? 'three' : 'five'} quarter waves, resonant like a quarter wave`;
+      const len = `${Math.round(p.cm)} cm (${inches(p.cm)} in)`, c = p.ant.kind === 'whip' ? chartOf(p.ant)?.connectorCm : 0, conn = c ? ` plus ${c} cm of connector` : '';
+      const what = p.quarters === 0 ? `fully out, ${len}: still short of a quarter wave here, so it hears less than a long wire would`
+        : p.mark ? `at ${len}: its own ${p.mark.label} mark`
+        : p.quarters === 1 && p.ant.kind === 'whip' && p.cm <= p.ant.minCm ? `pushed all the way in, ${len}: near enough to a quarter wave`
+        : p.quarters === 1 ? `pulled out to ${len}: a quarter wave${conn}`
+        : `at ${len}: ${p.quarters === 3 ? 'three' : 'five'} quarter waves${conn}, resonant like a quarter wave`;
       const note = (p.quarters! >= 5 ? ' It works, but an antenna made for this band does better.' : '')
-        + (!rated(p.ant, mhz) ? ` This is outside the ${p.ant.loMhz}–${p.ant.hiMhz} MHz it is made for, so expect weaker signals.` : '');
+        + (!rated(p.ant, mhz) ? ` This is outside the ${p.ant.loMhz}–${p.ant.hiMhz} MHz it is made for, so expect weaker signals.` : '')
+        + (receiveOnly(p.ant) && TALKS.has(app ?? '') ? ' It only receives: put on another antenna before you transmit.' : '');
       base = { short: `your ${p.ant.name} at ${p.quarters === 0 ? 'full length' : len}, ${way}`,
-        detail: `Your ${p.ant.name}, ${what}, measured from the tip to the base of the connector, held ${way}.${note} ${base.detail}` };
+        detail: `Your ${p.ant.name}, ${what}, measured from the tip to the base of the connector, held ${way}.${note}\nOther antennas and tips: ${base.detail}`, pick: p, level: way === 'horizontal' };
     }
   }
+  const off = mine && TRANSMITS.has(app ?? '') ? mine.find(receiveOnly) : undefined;
+  if (off) base = { ...base, detail: `If your ${off.name} is on the radio, take it off first: it only receives.\n${base.detail}` };
   const extra: string[] = [];
   if (radio === 'rtlsdr' && (mhz < 24 || mhz > 1766)) extra.push(`An RTL-SDR does not reach ${mhz < 24 ? 'below 24 MHz without direct sampling (V3) or an upconverter' : 'above about 1766 MHz'}: this needs a HackRF.`);
   if (radio === 'hackrf' && mhz < 1) extra.push('A HackRF starts at 1 MHz.');
   if (/LNA|active|bias tee/i.test(base.detail) && radio) extra.push('The bias tee is in RADIO (top bar); switch it on only with an antenna or LNA that wants power.');
-  return extra.length ? { short: base.short, detail: `${base.detail} ${extra.join(' ')}` } : base;
+  return extra.length ? { ...base, detail: `${base.detail} ${extra.join(' ')}` } : base;
 }

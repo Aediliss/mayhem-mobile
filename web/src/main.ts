@@ -21,8 +21,9 @@ import { glyph } from './glyphs.js';
 import { loadLaunch, saveLaunch, noteRecent, barKeys, BAR_STARTER } from './ui/launcher.js';   // FORK: the grouped Home
 import { HOME_AREA, homeOr } from './home-area.js';   // FORK: Wichita: Home's order, US defaults, satellite passes
 import { skyList, skyText, type SkyRow } from './sat-sky.js';   // FORK: Satellites' UP NOW & NEXT
-import { antennaFor, loadAntennas, addComet, STARTER_ANTENNAS, type MyAntenna } from './antenna.js';
-import { startHereHtml, wireStartHere, setStartHere } from './ui/start-here.js';   // FORK: Start here card on Home   // FORK: the antenna strip
+import { antennaFor, loadAntennas, addComet, STARTER_ANTENNAS, type MyAntenna } from './antenna.js';   // FORK: the antenna strip
+import { drawWhip, whipLine, WHIP_MINI, WHIP_BOX } from './ui/whip-picture.js';   // FORK: your antenna, drawn at the length to set it to
+import { startHereHtml, wireStartHere, setStartHere } from './ui/start-here.js';   // FORK: Start here card on Home
 import { launcherHtml, mountLauncher } from './ui/launcher-view.js';   // FORK: the grouped Home
 import { digiGroupsHtml } from './ui/digi-groups.js';   // FORK: Ham Radio → DIGITAL under headings
 import { Scope, WF_ICON, centredLabels, rangeLabels, rowToSpec, setWaterfallLut } from './scope.js';
@@ -217,9 +218,12 @@ const scanOffByHand = new Set<string>();
 const ANT_KEY = 'mm.antennas';
 let myAntennas: MyAntenna[] = (() => { try {
   const raw = localStorage.getItem(ANT_KEY), list = loadAntennas(raw);
-  // FORK: a list saved before the Comet SMA-W100RX2 was added gets it once, as the main antenna
-  if (raw !== null && !localStorage.getItem(ANT_KEY + '.comet')) { localStorage.setItem(ANT_KEY + '.comet', '1'); const l = addComet(list); localStorage.setItem(ANT_KEY, JSON.stringify(l)); return l; }
-  return list;
+  // FORK: a list saved before the Comet SMA-W100RX2 was added gets it once, as the main antenna. Once: a new visitor's list
+  // starts with it, so that counts too, and a Comet they take out stays out
+  if (localStorage.getItem(ANT_KEY + '.comet')) return list;
+  localStorage.setItem(ANT_KEY + '.comet', '1');
+  if (raw === null) return list;
+  const l = addComet(list); localStorage.setItem(ANT_KEY, JSON.stringify(l)); return l;
 } catch { return loadAntennas(null); } })();
 type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'airband' | 'military' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'liveeye' | 'duplex' | 'doppler' | 'lookingglass' | 'search' | 'capture' | 'firmware' | 'settings' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' | 'drm' | 'amhd' | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' | 'halow';   // FORK: + droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, jam, gps, survey, fox, nrf, atvx, dab, drm, amhd, atsc3, btbr, dect, gsm, nr, goes, meteor, halow
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
@@ -1123,6 +1127,10 @@ function configure(mode: Mode, freq: number, rate: number, lna: number, vga: num
   setGains(lna, vga, amp);
   worker?.postMessage({ type: 'config', mode, rate, offsetHz: freq - lo });
   worker?.postMessage({ type: 'app', app, ...extra });
+  // FORK: a sweep retunes several times a second: the antenna strip goes by the middle of its range, not the step it is on
+  const cfg = extra.cfg as { mode?: string; startHz: number; stopHz: number } | undefined;
+  antMidHz = app === 'sweep' ? (Number(extra.start) + Number(extra.end)) / 2 : cfg?.mode === 'SWEEP' ? (cfg.startHz + cfg.stopHz) / 2 : 0;
+  refreshAntenna();
 }
 /** A sweep step is only as slow as the retune. Both radios put the frequency they have actually applied in
  *  every status line, and the HackRF driver sends one the moment a retune lands, so a status naming the
@@ -14326,32 +14334,34 @@ function refreshReadout(): void {
   refreshAntenna();   // FORK
 }
 // FORK: the antenna strip under the top bar (antenna.ts): what to put on the radio for this frequency and app.
-let antShown = '';
+let antShown = '', antMidHz = 0;   // antMidHz: the middle of what is being swept, 0 when nothing is
 function refreshAntenna(): void {
   let el = document.getElementById('antline');
   // made here, not in index.html: the page is cached up to 10 minutes after a deploy while app.js is not, and a
   // cached page without the strip would leave it missing
   if (!el) {
     el = document.createElement('details'); el.id = 'antline'; el.className = 'antline';
-    el.innerHTML = '<summary><span>ANTENNA</span><b></b></summary><p></p><div class="ant-mine"></div>';
+    el.innerHTML = `<summary><span>ANTENNA</span>${WHIP_MINI}<b></b></summary>${WHIP_BOX}<p class="ant-why"></p><details class="ant-own"><summary>YOUR ANTENNAS</summary><div class="ant-mine"></div></details>`;
     antMineDraw(el.querySelector<HTMLElement>('.ant-mine')!);
+    el.addEventListener('keydown', e => { if (e.key === ' ') e.stopPropagation(); });   // Space presses the button it is on, not Audio's SCAN
     const after = document.getElementById('playbar') ?? document.getElementById('radiomiss');
     if (after) after.after(el); else document.body.prepend(el);
     antShown = '';
   }
-  const t = antennaFor(state.freq, state.app, radio?.kind, myAntennas), key = `${t.short}|${t.detail}`;
+  const t = antennaFor((/^(search|lookingglass|spectrum)$/.test(state.app ?? '') && antMidHz) || state.freq, state.app, radio?.kind, myAntennas), key = `${t.short}|${t.detail}|${t.pick?.cm?.toFixed(1) ?? ''}|${state.app}`;
   if (key === antShown) return; antShown = key;
-  const b = el.querySelector('summary b'), p = el.querySelector('p');
-  if (b) b.textContent = t.short; if (p) p.textContent = t.detail;
+  const b = el.querySelector('summary b'), p = el.querySelector('.ant-why');
+  if (b) b.textContent = whipLine(t); if (p) p.textContent = t.detail;
+  drawWhip(el, t, state.app);
 }
 // Your antennas (antenna.ts MyAntenna), kept on this device; the strip picks from them. Starts with the Comet SMA-W100RX2 (main) and the H4M Pro's two whips.
 function antMineSave(): void { try { localStorage.setItem(ANT_KEY, JSON.stringify(myAntennas)); } catch { /* storage blocked */ } antShown = ''; refreshAntenna(); }
 function antMineDraw(box: HTMLElement): void {
   const num = (v: number) => String(Math.round(v * 10) / 10);
-  box.innerHTML = `<div class="ant-h">YOUR ANTENNAS · ★ = the one you use most, picked first · whip: collapsed / extended cm, tip to connector base · fixed: MHz from / to</div>`
-    + myAntennas.map((a, i) => `<div class="ant-row" data-i="${i}"><button class="chip${a.main ? ' on' : ''}" data-main title="${a.main ? 'your main antenna' : 'make this your main antenna'}" aria-label="main antenna">${a.main ? '★' : '☆'}</button><input data-f="name" value="${esc(a.name)}" aria-label="name">`
+  box.innerHTML = `<div class="ant-h">★ = the one you use most, picked first · whip: collapsed / extended cm, tip to connector base · fixed: MHz from / to</div>`
+    + myAntennas.map((a, i) => `<div class="ant-row" data-i="${i}"><button class="chip${a.main ? ' on' : ''}" data-main title="${a.main ? 'your main antenna' : 'make this your main antenna'}" aria-label="main antenna">${a.main ? '★' : '☆'}</button><input data-f="name" value="${esc(a.name).replace(/"/g, '&quot;')}" aria-label="name">`
       + `<select data-f="kind"><option value="whip"${a.kind === 'whip' ? ' selected' : ''}>whip</option><option value="fixed"${a.kind === 'fixed' ? ' selected' : ''}>fixed</option></select>`
-      + (a.kind === 'whip' ? `<input data-f="minCm" type="number" step="0.5" min="1" value="${num(a.minCm)}" aria-label="collapsed cm"><input data-f="maxCm" type="number" step="0.5" min="1" value="${num(a.maxCm)}" aria-label="extended cm"><i>cm</i>`
+      + (a.kind === 'whip' ? `<input data-f="minCm" type="number" step="any" min="1" value="${num(a.minCm)}" aria-label="collapsed cm"><input data-f="maxCm" type="number" step="any" min="1" value="${num(a.maxCm)}" aria-label="extended cm"><i>cm</i>`
         : `<input data-f="loMhz" type="number" step="any" min="0.01" value="${num(a.loMhz)}" aria-label="from MHz"><input data-f="hiMhz" type="number" step="any" min="0.01" value="${num(a.hiMhz)}" aria-label="to MHz"><i>MHz</i>`)
       + `<button class="chip" data-del title="remove">×</button></div>`).join('')
     + `<div class="ant-acts"><button class="chip" data-add>+ ADD</button><button class="chip" data-reset title="back to the Comet SMA-W100RX2 and the two whips that came with the H4M Pro">RESET</button></div>`;
@@ -14369,6 +14379,8 @@ function antMineDraw(box: HTMLElement): void {
   });
   box.querySelector<HTMLButtonElement>('[data-add]')!.onclick = () => { myAntennas.push({ name: 'New antenna', kind: 'fixed', loMhz: 1080, hiMhz: 1100 }); antMineSave(); antMineDraw(box); };
   box.querySelector<HTMLButtonElement>('[data-reset]')!.onclick = () => { myAntennas = STARTER_ANTENNAS.map(a => ({ ...a })); antMineSave(); antMineDraw(box); };
+  // the rows can move when another antenna is drawn above them: the second half of a double tap must not land on a new one
+  box.style.pointerEvents = 'none'; setTimeout(() => { box.style.pointerEvents = ''; }, 500);
 }
 /** Apps that drive the card's meter themselves (Audio's channel over the noise, HAM's S-meter, sweeps' progress). */
 const meterOwned = () => (state.app === 'trains' && trainsBurst() !== null) || state.app === 'audio' || state.app === 'ham' || state.app === 'sat' || state.app === 'lookingglass' || state.app === 'search' || state.app === 'prowl' || state.app === 'transmit' || state.app === 'troll';

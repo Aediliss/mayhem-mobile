@@ -70,20 +70,20 @@ test('the strip names your whip and its length; no whip for a dish or patch job'
 
 test('storage: nothing stored is the starter pair; junk is dropped; inches to the quarter', () => {
   assert.deepEqual(loadAntennas(null), STARTER_ANTENNAS);
-  assert.deepEqual(loadAntennas('[{"name":"x","kind":"whip","minCm":5,"maxCm":2},{"name":"y","kind":"fixed","loMhz":1,"hiMhz":2},7]'), [{ name: 'y', kind: 'fixed', loMhz: 1, hiMhz: 2 }]);
+  assert.deepEqual(loadAntennas('[{"name":"x","kind":"whip","minCm":"5","maxCm":2},{"name":"y","kind":"fixed","loMhz":1,"hiMhz":2},7]'), [{ name: 'y', kind: 'fixed', loMhz: 1, hiMhz: 2 }]);
   assert.deepEqual(loadAntennas('[]'), []);
   assert.equal(inches(49), '19¼'); assert.equal(inches(2.54), '1'); assert.equal(inches(0.5), '¼');
 });
 
 test('the Comet SMA-W100RX2 is the main antenna: picked first wherever it is rated and can be set', () => {
   const p = (mhz: number) => pickAntenna(mhz, STARTER_ANTENNAS)!;
-  assert.equal(p(146.52).ant.name, 'Comet W100RX2'); assert.equal(Math.round(p(146.52).cm!), 49);
+  assert.equal(p(146.52).ant.name, 'Comet W100RX2'); assert.equal(Math.round(p(146.52).cm!), 53);   // its own 2m/70cm mark (test/whip-chart.test.ts)
   assert.equal(p(98.1).ant.name, 'Comet W100RX2'); assert.equal(p(98.1).quarters, 1);
   assert.equal(p(162.55).ant.name, 'Comet W100RX2');
-  assert.equal(p(433.92).ant.name, 'Comet W100RX2'); assert.equal(p(433.92).quarters, 3);   // 16 cm is below its 20.5 cm collapsed: 3/4 wave
+  assert.equal(p(433.92).ant.name, 'Comet W100RX2'); assert.equal(p(433.92).cm, 23.5);   // 16 cm is shorter than it goes: its 70cm mark
   assert.equal(p(1090).ant.name, 'Comet W100RX2'); assert.equal(p(1090).quarters, 3);
   assert.equal(p(27.185).ant.name, 'Comet W100RX2'); assert.equal(p(27.185).quarters, 0);  // CB: fully out, still short
-  assert.match(antennaFor(146_520_000, 'ham', 'hackrf', STARTER_ANTENNAS).short, /^your Comet W100RX2 at 49 cm \(19¼ in\), vertical$/);
+  assert.match(antennaFor(146_520_000, 'ham', 'hackrf', STARTER_ANTENNAS).short, /^your Comet W100RX2 at 53 cm \(20¾ in\), vertical$/);
   // outside its 25-1300 MHz rating it says so
   assert.match(antennaFor(1_420_000_000, null, 'hackrf', [COMET_W100RX2]).detail, /outside the 25–1300 MHz/);
   // a fixed antenna made for the band is not overridden by the main whip when the whip is out of its rating
