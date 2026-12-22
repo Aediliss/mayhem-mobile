@@ -89,7 +89,8 @@ export function initTxLock(host: TxLockHost): void {
       if (note) {
         const html = why ? `<b>RECEIVE ONLY</b> · ${why.replace(/^Receive only until you're licensed\. /, '')}` : '';
         if (note.innerHTML !== html) note.innerHTML = html;
-        note.hidden = !why || b.hidden;
+        const hide = !why || b.hidden;
+        if (note.hidden !== hide) note.hidden = hide;   // only on a change: the observer below sees every write, and would come back here for ever
       }
     });
   };
