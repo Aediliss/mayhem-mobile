@@ -261,10 +261,10 @@ export class GeoMap {
     this.map.fitBounds(pts, { padding: this.opts.fitPins ? [70, 70] : [40, 40], maxZoom: this.opts.fitPins ? 17 : 11 });
   }
   /** Frames these points (an area and your position with it); remembered until the map is up. */
-  fitTo(pts: [number, number][]): void {
+  fitTo(pts: [number, number][], under = 0): void {   // FORK: [under]: pixels at the bottom that something covers
     this.fitPts = pts;
     if (!this.map || !pts.length) return;
-    this.map.invalidateSize(); this.map.fitBounds(pts, { padding: [28, 28], maxZoom: 15 });
+    this.map.invalidateSize(); this.map.fitBounds(pts, { paddingTopLeft: [28, 28], paddingBottomRight: [28, 28 + under], maxZoom: 15 });
   }
   center(lat: number, lon: number, minZoom = 9): void {
     if (!this.map) return;

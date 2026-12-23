@@ -6,6 +6,7 @@
  */
 import { GeoMap, GEO_ROUGH_M, mapStart, type GeoItem } from './geomap.js';
 import { screenAngle, screenHeading } from './foxhunt.js';
+import { screenOn } from './screen-on.js';
 import * as U from './units.js';
 import type { SondeRow } from './dsp/sonde/track.js';
 import { ChaseMeter, arrowDeg, countdown, facingOf, freshest, loadChase, mapsUrl, onFoot, ring, saveChase, targetOf, wayTo, type Fix, type MeterMsg, type Target } from './chase.js';
@@ -41,7 +42,7 @@ export class ChaseUi {
   private s: SondeRow | null = null; private el: HTMLElement | null = null; private map: GeoMap | null = null;
   private meter = new ChaseMeter(); private fix: Fix | null = null; private where: Where = 'asking'; private watch: number | null = null;
   private compass: number | null = null; private compassMs = 0; private timer = 0; private foot = false; private keptAt = 0; private fitAt = 0; private mapKey = ''; private mapSet = ''; private pts: [number, number][] = []; private overSince = 0;
-  private lock: { release(): Promise<void> } | null = null; private perm: PermissionStatus | null = null;
+  private perm: PermissionStatus | null = null;
   constructor(private readonly h: ChaseHost) {}
   get on(): boolean { return !!this.s; }
 
@@ -52,8 +53,7 @@ export class ChaseUi {
     const D = (window as unknown as { DeviceOrientationEvent?: { requestPermission?: () => Promise<string> } }).DeviceOrientationEvent;
     if (D?.requestPermission) void D.requestPermission().catch(() => undefined);
     for (const ev of ['deviceorientationabsolute', 'deviceorientation']) window.addEventListener(ev, this.turned);
-    document.addEventListener('visibilitychange', this.shown);
-    this.locate(); this.shown();
+    this.locate(); screenOn.want('chase', true);
     clearInterval(this.timer); this.timer = window.setInterval(() => this.tick(), 500);
     this.mount(host);
   }
@@ -62,10 +62,9 @@ export class ChaseUi {
   private stop(): void {
     this.s = null; clearInterval(this.timer); this.h.post({ type: 'sondeChase', serial: '', hz: 0 });
     for (const ev of ['deviceorientationabsolute', 'deviceorientation']) window.removeEventListener(ev, this.turned);
-    document.removeEventListener('visibilitychange', this.shown);
     if (this.watch !== null) navigator.geolocation.clearWatch(this.watch); this.watch = null;
     if (this.perm) this.perm.onchange = null; this.perm = null;
-    void this.lock?.release().catch(() => undefined); this.lock = null;
+    screenOn.want('chase', false);
     this.el?.remove(); this.el = null; this.map = null;
   }
 
@@ -89,12 +88,6 @@ export class ChaseUi {
     const h = screenHeading(e as DeviceOrientationEvent & { webkitCompassHeading?: number }, screenAngle()); if (h === null) return;
     this.compass = h;
     if (Date.now() - this.compassMs > 100) { this.compassMs = Date.now(); this.drawWay(); }
-  };
-  /** The screen stays lit: a phone that sleeps stops the radio. The browser drops the lock whenever the page is hidden. */
-  private readonly shown = (): void => {
-    if (document.hidden || !this.s) return;
-    const w = (navigator as unknown as { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock;
-    void w?.request('screen').then(l => { if (this.s) { void this.lock?.release().catch(() => undefined); this.lock = l; } else void l.release(); }).catch(() => undefined);
   };
   /** A measurement from the worker. */
   onMeter(m: MeterMsg): void {

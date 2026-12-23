@@ -187,6 +187,10 @@ import type { HdAudioStatus } from './dsp/hd/audio.js';
 import { programTypeName, dataTypeName, locationValid, clockCheck, localTimeHint, utcOffsetText, BLEND_NAMES, type SisSummary } from './dsp/hd/sis.js';
 import type { AtscSnap, StationRow as AtscStation, SubRow as AtscSub, EventRec as AtscEvent, LiveSignal as AtscLive } from './dsp/atsc/atsc.js';
 import { CHANNELS as ATSC_CHANNELS, centerOf, pilotOf } from './dsp/atsc/channels.js';
+import { FlightLog, flightDetail, flightsHtml, nearDetail, nearHtml, setHtml } from './flights-ui.js';   // FORK: balloon flights kept, and those others hear
+import { flightOf, gpxName, toGpx, type Flight } from './flights.js';   // FORK
+import { nearNow, type Near } from './sonde-near.js';   // FORK
+import { screenOn } from './screen-on.js';   // FORK
 import { hubSites, hubSondes, nextLaunchMs, type HubSite, type HubSonde } from './sondehub.js';
 import { productsOf, radarBlocks, textOf, parseMetar, stationOf, hazardBlocks, icingOf, overlayOf, suaOf, type Metar, type RadarBlock, type HazardBlock, type Overlay } from './dsp/uat/fisb.js';
 import { decodeDownlink, type UatTarget } from './dsp/uat/traffic.js';
@@ -12890,9 +12894,15 @@ function refreshLora(force = false): void {
 
 // ---- Sondes: weather radiosondes, every type, the whole band
 const SONDE_BAND_KEY = 'mm.sondeBand';
-const sondeUi = { snap: null as SondeSnap | null, view: 'sondes' as 'sondes' | 'map' | 'log', sel: '', full: false, about: false, drawn: 0, timer: 0, drawPending: 0 };
+const sondeUi = { snap: null as SondeSnap | null, view: 'sondes' as 'sondes' | 'map' | 'log' | 'flights' /* FORK */, sel: '', full: false, about: false, drawn: 0, timer: 0, drawPending: 0 };
 interface SondeSnap { sondes: SondeRow[]; channels: SondeChannelRow[]; wide: boolean; centerHz: number; band: string; floor: number; window: { ix: number; of: number } | null }
 function sondeBandId(): string { try { return localStorage.getItem(SONDE_BAND_KEY) ?? '400'; } catch { return '400'; } }
+// FORK: every balloon heard is written down (flights.ts, flight-store.ts). In [sel], "past:" is a kept flight, "hub:" one only others hear
+const flightLog = new FlightLog(() => refreshSondes());
+const sondeFlight = (): Flight | undefined => sondeUi.sel.startsWith('past:') ? flightLog.store.get(sondeUi.sel.slice(5)) : undefined;
+const saveGpx = (v: Flight[], name: string) => download(name, toGpx(v, FORK_NAME), 'application/gpx+xml');
+addEventListener('pagehide', () => flightLog.flush());
+document.addEventListener('visibilitychange', () => { if (document.hidden) flightLog.flush(); });
 function sondesOpen(): void {
   const band = SONDE_BANDS.find(b => b.id === sondeBandId()) ?? SONDE_BANDS[0];
   const wide = radioCan(SONDE_WIDE);
@@ -12941,10 +12951,10 @@ function sondeCard(s: SondeRow, now: number): string {
     + (land ? `<div class="lr-last">${esc(land)}</div>` : '') + '</div>';
 }
 /**
- * What SondeHub knows near you. The launch sites fill the LAUNCH SITES panel; the balloons others hear are never shown
- * (the cards and the map are only what our own radio decodes), they only tell a stepping radio which windows to visit.
+ * What SondeHub knows near you. The launch sites fill the LAUNCH SITES panel; the balloons others hear tell a stepping
+ * radio which windows to visit. FORK: they are also listed, in a panel of their own; the cards are only what our own radio decodes.
  */
-const sondeNet = { sites: [] as HubSite[], air: [] as HubSonde[], airAt: 0, airWhere: '', sitesAt: 0, busy: false, err: '' };
+const sondeNet = { sites: [] as HubSite[], air: [] as HubSonde[], airAt: 0, airWhere: '', gotAt: 0 /* FORK */, sitesAt: 0, busy: false, err: '' };
 /** The frequencies a stepping radio should visit: every balloon SondeHub reports in the air near you in the last 10 min. */
 function sondeNetHints(): void {
   const hz = sondeNet.air.filter(h => h.mhz !== null && Date.now() - h.ms < 600_000).map(h => Math.round(h.mhz! * 1e6));
@@ -12966,10 +12976,23 @@ function sondeNetPoll(): void {
   sondeNet.airAt = now; sondeNet.busy = true;
   hubSondes(me.lat, me.lon).then(x => {
     sondeNet.air = x; sondeNet.err = ''; sondeNet.airWhere = where;   // mark this place done only once it succeeds
+    sondeNet.gotAt = Date.now(); refreshSondes(true);   // FORK: listed too
     // where they are heard is where a stepping radio should listen
     sondeNetHints();
   })
     .catch(e => { sondeNet.err = String(e?.message ?? e); }).finally(() => { sondeNet.busy = false; });
+}
+/** FORK: the balloons of that one answer that our own radio does not hear, and what it does about them. */
+function sondeNear(now: number): Near[] {
+  const me = state.home ?? lastKnownPos();
+  return me ? nearNow(sondeNet.air, sondeUi.snap?.sondes ?? [], me, now) : [];
+}
+function sondeListen(near: Near[]): string {
+  if (!radio?.running) return 'Connect a radio to hear them yourself.';
+  const band = SONDE_BANDS.find(b => b.id === sondeBandId()) ?? SONDE_BANDS[0], hz = near.filter(n => n.state !== 'down' && n.s.mhz !== null).map(n => n.s.mhz! * 1e6);
+  if (!hz.length) return '';
+  if (!hz.some(h => h >= band.lo && h <= band.hi)) return 'They are on the other BAND: switch it below.';
+  return state.rate >= 6_000_000 ? 'Your radio watches the whole band, so one that is strong enough here shows up by itself.' : 'Your radio steps through the band and tries these frequencies too.';
 }
 /** The launch sites near you, nearest first, each with its next launch where it lists a schedule. */
 function sondeSitesHtml(now: number): string {
@@ -13024,7 +13047,7 @@ function sondeDetail(s: SondeRow, onMap: boolean): string {
     ...f('LANDING FROM YOU', s.predict && sondeFromHere(s.predict.lat, s.predict.lon)),
     ...f('ASSUMED BURST', s.predict && s.phase === 'ascent' && U.fmtAlt(s.predict.burstAlt)),
     ...f('ERRORS FIXED', s.fixed > 0 && `${s.fixed}`), ...s.fields.map(x => ({ name: x.name, value: U.fmtText(x.value) }))];
-  return `<div class="mt-dh wrap${'' /* FORK: wrap */}"><b>${esc(s.serial)}</b><span>${esc(`${s.model ?? s.type} · ${sondePhase(s) /* FORK */}`)}</span>${'' /* FORK */}<button class="chip" data-sdo="chase" title="go after it: the way there, the countdown and a signal meter">CHASE</button>${sondeRoute(s) /* FORK */}${onMap ? '<button class="chip" data-sdo="map">MAP</button>' : ''}${sondeUi.view !== 'sondes' ? '<button class="chip" data-sdo="cards">CARDS</button>' : ''}<button class="chip" data-sdo="close">✕</button></div>`
+  return `<div class="mt-dh wrap${'' /* FORK: wrap */}"><b>${esc(s.serial)}</b><span>${esc(`${s.model ?? s.type} · ${sondePhase(s) /* FORK */}`)}</span>${'' /* FORK */}<button class="chip" data-sdo="chase" title="go after it: the way there, the countdown and a signal meter">CHASE</button><button class="chip" data-sdo="gpx" title="the track as a file for other map apps">SAVE GPX</button>${sondeRoute(s) /* FORK */}${onMap ? '<button class="chip" data-sdo="map">MAP</button>' : ''}${sondeUi.view !== 'sondes' ? '<button class="chip" data-sdo="cards">CARDS</button>' : ''}<button class="chip" data-sdo="close">✕</button></div>`
     + `<div class="mt-fields">${all.map(x => `<div><b>${esc(x.name)}</b><span>${esc(x.value)}</span></div>`).join('')}</div>`;
 }
 /** What Sondes hears and how, as a short labeled panel instead of a paragraph. */
@@ -13043,25 +13066,34 @@ function renderSondes(view: HTMLElement): void {
     <section class="controls">
       <div id="sd-sum" class="mt-sum"></div>
       ${'' /* FORK */}<div id="sd-resume" class="ctlrow" hidden><button class="chip" style="flex:1"></button><button class="chip" aria-label="forget this chase">✕</button></div>
-      <div class="ctlrow">${segHtml(['sondes', 'map', 'log'].map(v => `<button data-sdview="${v}">${v.toUpperCase()}</button>`))}<button id="sd-full" class="ib" title="full screen" aria-label="full screen">${sondeUi.full ? EXIT_SVG : FULL_SVG}</button>${pauseClearHtml('sondes')}</div>
-      <div id="sd-stage" class="mt-stage"><div id="sd-cards" class="mt-cards"></div><div id="sd-map" class="panel map"></div><div id="sd-nopos" class="mt-nopos">no positions yet</div><div id="sd-detail" class="mt-detail" hidden></div><button id="sd-newpill" class="lr-newpill" hidden></button></div>
+      <div class="ctlrow">${segHtml(['sondes', 'map', 'flights' /* FORK */, 'log'].map(v => `<button data-sdview="${v}">${v.toUpperCase()}</button>`))}<button id="sd-full" class="ib" title="full screen" aria-label="full screen">${sondeUi.full ? EXIT_SVG : FULL_SVG}</button>${pauseClearHtml('sondes')}</div>
+      <div id="sd-stage" class="mt-stage"><div id="sd-cards" class="mt-cards"></div>${'' /* FORK */}<div id="sd-flights" class="mt-cards" hidden></div><div id="sd-map" class="panel map"></div><div id="sd-nopos" class="mt-nopos">no positions yet</div><div id="sd-detail" class="mt-detail" hidden></div><button id="sd-newpill" class="lr-newpill" hidden></button></div>
       <div id="sd-log">${logHtml('sondes', 'listening for sondes…')}</div>
       <div id="sd-chans" class="lr-chans"></div>
       <div class="ctlrow"><span class="rl">BAND</span>${segHtml(SONDE_BANDS.map(b => `<button data-sdband="${b.id}" class="${b.id === bandId ? 'on' : ''}">${b.title}</button>`))}<button id="sd-info" class="ib" title="about Sondes" aria-label="about Sondes" hidden>ⓘ</button></div>
       <div id="sd-about">${SONDE_ABOUT}</div>
       </section>`;
   scope = attach(tunableScope('scope', 80, 70));
-  qa<HTMLButtonElement>('[data-sdview]', view).forEach(b => b.onclick = () => { sondeUi.view = b.dataset.sdview as typeof sondeUi.view; refreshSondes(true); });
+  qa<HTMLButtonElement>('[data-sdview]', view).forEach(b => b.onclick = () => { sondeUi.view = b.dataset.sdview as typeof sondeUi.view; if (sondeUi.view !== 'map' && sondeUi.sel.includes(':')) sondeUi.sel = ''; /* FORK */ refreshSondes(true); });
   qa<HTMLButtonElement>('[data-sdband]', view).forEach(b => b.onclick = () => sondeBand(b.dataset.sdband!));
   $('sd-info').onclick = () => { sondeUi.about = !sondeUi.about; refreshSondes(true); };
   $('sd-newpill').onclick = () => q('#sd-cards')?.scrollTo({ top: 0, behavior: 'smooth' });
   $('sd-full').onclick = () => setSondeFull(!sondeUi.full);
-  $('sd-cards').onclick = (e) => { const c = (e.target as HTMLElement).closest<HTMLElement>('[data-sonde]'); if (c) { sondeUi.sel = sondeUi.sel === c.dataset.sonde ? '' : c.dataset.sonde!; refreshSondes(true); } };
+  $('sd-cards').onclick = (e) => { const hub = (e.target as HTMLElement).closest<HTMLElement>('[data-hub]'); if (hub) { const id = `hub:${hub.dataset.hub}`; sondeUi.sel = sondeUi.sel === id ? '' : id; refreshSondes(true); return; } /* FORK */ const c = (e.target as HTMLElement).closest<HTMLElement>('[data-sonde]'); if (c) { sondeUi.sel = sondeUi.sel === c.dataset.sonde ? '' : c.dataset.sonde!; refreshSondes(true); } };
   $('sd-cards').onscroll = () => sondePill();
+  $('sd-flights').onclick = (e) => {   // FORK
+    const t = e.target as HTMLElement, c = t.closest<HTMLElement>('[data-flight]');
+    if (t.closest('[data-fall]')) { saveGpx(flightLog.store.list, `balloon-flights-${new Date().toISOString().slice(0, 10)}.gpx`); return; }
+    if (c) { const id = `past:${c.dataset.flight}`; sondeUi.sel = sondeUi.sel === id ? '' : id; refreshSondes(true); }
+  };
   $('sd-detail').onclick = (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-sdo]'); if (!b) return;
     const what = b.dataset.sdo;
+    const past = sondeFlight(), hub = sondeUi.sel.startsWith('hub:') ? sondeNet.air.find(x => `hub:${x.serial}` === sondeUi.sel) : undefined;   // FORK
     if (what === 'close') sondeUi.sel = '';
+    else if (what === 'gpx') { const s = sondeUi.snap?.sondes.find(x => x.serial === sondeUi.sel), f = past ?? (s && (flightLog.store.list.find(k => k.key === `${s.type}:${s.serial}` && Math.abs(k.lastMs - s.lastMs) < 60_000) ?? flightOf(s, radio?.kind === 'file'))); if (f) saveGpx([f], gpxName(f)); return; }   // FORK
+    else if (what === 'forget') { if (past && confirm(`Delete the flight of ${past.serial}? Save it first if you want to keep it.`)) { sondeUi.sel = ''; flightLog.remove(past.id, sondeUi.snap?.sondes ?? []); } return; }   // FORK
+    else if (what === 'map' && (past || hub)) { sondeUi.view = 'map'; refreshSondes(true); const at = past?.last ?? hub; if (past && past.pts.length > 1) { geo?.setFollow(false); geo?.fitTo([...past.pts.map(p => [p[0], p[1]] as [number, number]), ...(past.land ? [[past.land.lat, past.land.lon] as [number, number]] : [])], q('#sd-detail')?.offsetHeight ?? 0); } else if (at) geo?.center(at.lat, at.lon, 10); return; }   // FORK
     else if (what === 'chase') { const s = sondeUi.snap?.sondes.find(x => x.serial === sondeUi.sel); if (s) sondeChase(s); return; }   // FORK
     else if (what === 'map') {
       sondeUi.view = 'map'; refreshSondes(true);
@@ -13072,7 +13104,8 @@ function renderSondes(view: HTMLElement): void {
     refreshSondes(true);
   };
   view.classList.toggle('sondefull', sondeUi.full);
-  geo = new GeoMap($('sd-map'), { home: state.home, start: mapStart(state.home), onPick: id => { sondeUi.sel = id.replace(/^(land|burst):/, ''); refreshSondes(true); }, log });
+  geo = new GeoMap($('sd-map'), { home: state.home, start: mapStart(state.home), onPick: id => { if (id.startsWith('site:') || id.startsWith('end:')) return; /* FORK */ sondeUi.sel = id.replace(/^(land|burst):/, ''); refreshSondes(true); }, log });
+  flightLog.load();   // FORK
   // FORK: a chase the page was closed under (a phone does that behind the map app) can be taken up again; one under way stays up
   const kept = chase.on ? null : keptChase(), again = $('sd-resume');
   again.hidden = !kept;
@@ -13115,35 +13148,49 @@ function refreshSondes(force = false): void {
   const snap = sondeUi.snap, sondes = snap?.sondes ?? [];
   if (sondeUi.full && sondeUi.view === 'log') sondeUi.view = 'sondes';
   const withPos = sondes.filter(s => s.lat !== undefined && s.lon !== undefined);
+  const near = sondeNear(now), flights = flightLog.store.list, past = sondeFlight();   // FORK
   const sum = q('#sd-sum');
   if (sum) {
     const band = SONDE_BANDS.find(b => b.id === (snap?.band ?? sondeBandId())) ?? SONDE_BANDS[0];
     const hunt = !snap ? 'waiting for the radio' : snap.wide ? `watching ${band.title}` : `stepping ${band.title} · window ${(snap.window?.ix ?? 0) + 1} of ${snap.window?.of ?? 1}`;
     sum.innerHTML = sondes.length ? `<div>${sondes.length} SONDE${sondes.length === 1 ? '' : 'S'} · ${esc(hunt)}</div>` : `<div class="muted">${esc(hunt)}${snap?.channels.length ? ` · trying ${snap.channels.length} carrier${snap.channels.length === 1 ? '' : 's'}` : ''}</div>`;
   }
-  qa<HTMLButtonElement>('[data-sdview]').forEach(b => { const v = b.dataset.sdview; b.classList.toggle('on', v === sondeUi.view); b.textContent = v === 'sondes' ? `SONDES ${sondes.length}` : v === 'map' ? `MAP ${withPos.length}` : 'LOG'; b.hidden = v === 'log' && sondeUi.full; });
+  qa<HTMLButtonElement>('[data-sdview]').forEach(b => { const v = b.dataset.sdview; b.classList.toggle('on', v === sondeUi.view); b.textContent = v === 'sondes' ? `SONDES ${sondes.length}` : v === 'map' ? `MAP ${withPos.length + near.length /* FORK */}` : v === 'flights' ? `FLIGHTS ${flights.length}` /* FORK */ : 'LOG'; b.hidden = v === 'log' && sondeUi.full; });
   const cards = q('#sd-cards'), mapEl = q('#sd-map'), logEl = q('#sd-log'), nopos = q('#sd-nopos'), det = q('#sd-detail'), stage = q('#sd-stage');
   if (!cards || !mapEl || !logEl || !nopos || !det || !stage) return;
   cards.hidden = sondeUi.view !== 'sondes'; mapEl.hidden = sondeUi.view !== 'map';
+  const kept = q('#sd-flights'); if (kept) { kept.hidden = sondeUi.view !== 'flights'; if (!kept.hidden && !kept.matches(':active')) setHtml(kept, flightsHtml(flights, sondeUi.sel, now, sondeFromHere, flightLog.store.kept)); }   // FORK
   logEl.hidden = sondeUi.view !== 'log'; stage.hidden = sondeUi.view === 'log';
-  nopos.hidden = sondeUi.view !== 'map' || withPos.length > 0 || sondeNet.sites.length > 0;
-  // only what our own radio decodes, then the launch sites near you
+  nopos.hidden = sondeUi.view !== 'map' || withPos.length > 0 || sondeNet.sites.length > 0 || near.length > 0 || !!past;   // FORK: + near, past
+  // only what our own radio decodes, then (FORK) what others hear near you, then the launch sites
   const body = sondes.map(s => sondeCard(s, now)).join('');
-  if (sondeUi.view === 'sondes' && !paused.has('sondes')) followNewest(cards, (body || emptyState('sondes')) + sondeSitesHtml(now), 'sondes');
+  const others = nearHtml(near, sondeUi.sel, sondeNet.gotAt, now, sondeListen(near)), up = near.some(n => n.state !== 'down');   // FORK
+  if (sondeUi.view === 'sondes' && !paused.has('sondes') && !cards.matches(':active') /* FORK: not under a finger */) followNewest(cards, (body ? body + others : others + emptyState('sondes', up ? 'Your radio has not heard one yet' : undefined)) /* FORK */ + sondeSitesHtml(now), 'sondes');
   sondePill();
   const picked = sondes.find(s => s.serial === sondeUi.sel);
-  det.hidden = !picked;
-  if (picked && !det.matches(':active') /* FORK: not under a finger: the tap would be lost */) { const top = det.scrollTop; det.innerHTML = sondeDetail(picked, picked.lat !== undefined); det.scrollTop = top; }
+  // FORK: a kept flight, or a balloon only others hear (once our radio has it too, its own details)
+  const other = near.find(n => `hub:${n.s.serial}` === sondeUi.sel), extra = past ? flightDetail(past, sondeUi.view === 'map', sondeFromHere) : other ? nearDetail(other, sondeUi.view === 'map') : '';
+  det.hidden = !picked && !extra;
+  if (extra && !det.matches(':active')) { const top = det.scrollTop; setHtml(det, extra); det.scrollTop = top; }
+  if (picked && !det.matches(':active') /* FORK: not under a finger: the tap would be lost */) { const top = det.scrollTop; setHtml(det, sondeDetail(picked, picked.lat !== undefined)); det.scrollTop = top; }
   if (sondeUi.view === 'map') {
     geo?.invalidate();
     const items: GeoItem[] = [];
     const paths: { pts: [number, number][]; dashed?: boolean; faint?: boolean }[] = [];
     for (const s of withPos) {
-      const mine = !sondeUi.sel || s.serial === sondeUi.sel;
+      const mine = past ? false : !picked || picked === s;   // FORK: was by [sel], which now also names other things
       items.push({ id: s.serial, lat: s.lat!, lon: s.lon!, label: `${s.serial}${s.alt !== undefined ? ` ${U.fmtAltShort(s.alt)}` : ''}`, kind: 'sonde' });
       paths.push({ pts: s.track.map(p => [p[0], p[1]] as [number, number]), faint: !mine });
       if (s.burst) items.push({ id: `burst:${s.serial}`, lat: s.burst.lat, lon: s.burst.lon, label: 'BURST', kind: 'burst' });
       if (s.predict && mine) { paths.push({ pts: s.predict.path, dashed: true }); items.push({ id: `land:${s.serial}`, lat: s.predict.lat, lon: s.predict.lon, label: `${s.serial} lands`, kind: 'landing' }); }
+    }
+    // FORK: what others hear, muted; and the kept flight that is picked
+    for (const n of near) items.push({ id: `hub:${n.s.serial}`, lat: n.s.lat, lon: n.s.lon, label: n.s.mhz !== null ? `${n.s.mhz.toFixed(3)}` : n.s.serial, kind: 'sonde', color: 'var(--muted)', cls: 'others' });
+    if (past) {
+      paths.push({ pts: past.pts.map(p => [p[0], p[1]] as [number, number]) });
+      if (past.last) items.push({ id: `past:${past.id}`, ...past.last, label: `${past.serial} ${past.phase === 'landed' ? 'landed' : `last ${U.fmtAltShort(past.last.alt)}`}`, kind: 'sonde' });
+      if (past.land && past.phase !== 'landed') items.push({ id: 'end:land', ...past.land, label: 'FORECAST', kind: 'landing' });
+      if (past.burst) items.push({ id: 'end:burst', ...past.burst, label: 'BURST', kind: 'burst' });
     }
     const me = state.home ?? lastKnownPos();
     if (me) for (const x of sondeNet.sites) if (distBearing(me, x)[0] < 600) items.push({ id: `site:${x.id}`, lat: x.lat, lon: x.lon, label: x.name, kind: 'station' });
@@ -14610,7 +14657,7 @@ function clearApp(id: string): void {
     case 'psat': state.psat.frames = []; state.psat.heard = 0; state.psat.bad = 0; break;
     case 'ert': meters.snap = null; meters.sel = ''; break;
     case 'lora': loraUi.snap = null; loraUi.sel = ''; loraHistClear(); break;
-    case 'sondes': sondeUi.snap = null; sondeUi.sel = ''; break;
+    case 'sondes': flightLog.flush(); /* FORK */ sondeUi.snap = null; sondeUi.sel = ''; break;
     case 'uat': uatData.towers.clear(); uatData.regional.clear(); uatData.national.clear(); uatData.metars.clear(); uatData.texts.clear(); uatData.planes.clear(); uatData.products.clear(); uatData.regionalSeen.clear(); uatData.hazards.clear(); uatData.hazardTime.clear(); uatData.shapes.clear(); uatData.up = uatData.down = 0; uatData.firstAt = 0; uatData.radarTime = ''; uatUi.sel = ''; uatUi.radarDirty = true; break;
     case 'trains': trainsUi.snap = null; break;
     case 'satcom': if (satcomUi.snap) satcomUi.snap.messages = []; worker?.postMessage({ type: 'satcom', cmd: 'clear' }); break;
@@ -15363,7 +15410,7 @@ function ensureWorker(): Worker {
       case 'uatStat': uatData.bad = m.bad as number; break;
       case 'lora': loraUi.snap = m as LoraSnap; loraHistTake(loraUi.snap); refreshLora(); break;
       case 'sondeMeter': chase.onMeter(m as unknown as MeterMsg); break;   // FORK
-      case 'sonde': sondeUi.snap = m as unknown as SondeSnap; refreshSondes(); break;
+      case 'sonde': sondeUi.snap = m as unknown as SondeSnap; flightLog.heard(sondeUi.snap.sondes, radio?.kind === 'file'); /* FORK */ refreshSondes(); break;
       case 'trains': trainsUi.snap = m as TrainsSnap; refreshTrains(); break;
       case 'satcom': satcomUi.snap = m.snap as SatcomSnap; refreshSatcom(); break;
       case 'fleet': fleetUi.snap = m as unknown as FleetSnap; refreshFleet(); break;
@@ -15603,6 +15650,7 @@ function armAudioResume(): void {
 let awakeRelease: (() => void) | null = null, awakeAsked = false, awakeTone: OscillatorNode | null = null;
 function syncKeepAwake(): void {
   const on = !!radio?.running;
+  screenOn.want('app', on && (state.app === 'fox' || state.app === 'sondes'));   // FORK: carried in the hand: the phone must not sleep
   if (on && !awakeAsked && navigator.locks) {
     awakeAsked = true;
     void navigator.locks.request(deck ? `mayhem-radio-${deck.n}` : 'mayhem-radio' /* FORK: one per panel, or the second waits forever */, () => new Promise<void>(r => { awakeRelease = r; })).catch(() => { awakeAsked = false; });

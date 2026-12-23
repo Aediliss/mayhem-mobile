@@ -1709,6 +1709,14 @@ for "or later" first.
   SondeHub is not asked during a chase. Checked in Chrome at 360-1440 px with made-up balloons, and end to end with a made-up RS41 recording
   that goes silent. Hardware, not yet run: no real balloon has been chased. Try first: the meter on any RS41 on the bench from 100 m to 1 m
   (it must rise all the way, AMP and AGC on), the arrow against a real compass on Android and iPhone, then a whole flight.
+- **Weather Balloons, flights kept and others' balloons listed** (`web/src/flights.ts`, `flight-store.ts`, `flights-ui.ts`, `sonde-near.ts`,
+  `screen-on.ts`; `web/test/sonde-flights.test.ts`): FLIGHTS keeps every balloon heard (the last 100, IndexedDB) with its track, last position and
+  landing forecast; a flight goes on where it was when the page is opened again within 12 h; SAVE GPX, one or all (GPX 1.1, own writer). Balloons
+  SondeHub reported nearby are listed and mapped with their frequencies, from the one answer already asked for per place: it grows old, so the
+  list says how old and what each should be doing by now, and drops them after 3 h. The screen stays on in Weather Balloons, the chase and Fox Hunt
+  while a radio runs (one shared lock). Checked in Chrome at 360-1440 px with made-up flights, a made-up SondeHub answer and a made-up RS41
+  recording. Hardware, not yet run: a real flight kept across a closed page; the GPX in OsmAnd and Google Earth; a phone left alone for 10 minutes in
+  Fox Hunt and in Weather Balloons (it must stay lit, and sleep again after STOP).
 - **Your own repeater list, and LOG buttons** (`web/src/local/my-repeaters.ts`, `web/src/ham-log.ts`; `web/test/my-repeaters.test.ts`,
   `web/test/ham-log.test.ts`): Repeaters loads a CHIRP CSV file (columns from CHIRP's `chirp_common.py`; no code taken), names the
   channels heard from it, keeps it in the browser and removes it. Every cell is checked and escaped; a bad file says why and leaves the list as it
