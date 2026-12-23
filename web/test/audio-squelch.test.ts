@@ -2,7 +2,7 @@
 // channel, the radio's own spike and a strong neighbor included; and SCAN stops and moves on exactly when it always did.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scanHops } from '../src/dsp/squelch.js';
+import { noiseBeside, scanHops } from '../src/dsp/squelch.js';
 import { Prng } from '../src/dsp/sonde/synth.js';
 
 type Msg = Record<string, unknown> & { type: string };
@@ -91,4 +91,18 @@ test('an empty channel stays shut: noise, a strong neighbor, and the radio\'s ow
 test('a span too narrow to show noise beside the channel keeps the older rule', () => {
   tuneTo('WFM', 12, 0); send({ type: 'config', rate: 480_000 }); run(new Air(), 3); assert.equal(isOpen, false);
   run(new Air([{ hz: 0, snr: 40, dev: 50_000 }]), 0.2); assert.equal(isOpen, true);
+});
+
+test('noise that is higher around the channel is still noise; a station on it, and one between busy channels, still come through', () => {
+  // the hump a power supply left around 161.6 MHz on a real antenna: 28 dB over the span's median at its top, 8 dB half a megahertz off
+  const n = 2048, rate = FS, row = new Float32Array(n), hz = (k: number) => (k / n - 0.5) * rate;
+  const g2 = new Prng(4), hump = (f: number) => 9 * Math.exp(-((f / 500_000) ** 2)) + 19 / (1 + (f / 25_000) ** 2);
+  for (let k = 0; k < n; k++) row[k] = 40 + hump(hz(k) - 300_000) + g2.gauss() * 0.6;
+  const at = (r: Float32Array, off: number, mode = 'NFM') => noiseBeside(r, Float32Array.from(r).sort()[n >> 1], rate, mode, off);
+  assert.ok(Math.abs(at(row, 0) - row[n / 2]) < 2.5, `on the slope: ${at(row, 0)} against ${row[n / 2]}`);
+  const put = (r: Float32Array, off: number, db: number) => { for (let k = 0; k < n; k++) if (Math.abs(hz(k) - off) < 6000) r[k] += db; };
+  const busy = Float32Array.from(row); for (const off of [-500_000, -475_000, -525_000, -450_000]) put(busy, off, 30);
+  assert.ok(Math.abs(at(busy, -500_000) - at(row, -500_000)) < 1.5, 'stations on the next channels are not noise');
+  assert.equal(at(row, 1_180_000), Float32Array.from(row).sort()[n >> 1], 'nothing beside it on one side: never under the median');
+  assert.equal(at(row, 0, 'WFM'), Float32Array.from(row).sort()[n >> 1]);
 });

@@ -53,6 +53,10 @@ export const CLOSE_HOLD_MS = 400;
 export const TX_MIN_MS = 250;
 /** A talking open shorter than this with no tone, CW/ident or digital frame is keyup splatter or a transient, not a tile. */
 export const TILE_MIN_MS = 1_000;
+/** FORK: the band beside a channel this much over the span's noise, dB, is a hump of interference. */
+const HUMP_DB = 5;
+/** FORK: a demodulator stays this long on a carrier without a voice while other channels wait for one, ms. */
+const TURN_MS = 4_000;
 /** Speech must span this long before an open channel is a talker; a stronger channel this near, this many dB over it and
  *  keyed within this long makes it that one's splatter. */
 export const TALK_SPAN_MS = 400, GHOST_HZ = 25_000, GHOST_DB = 15, GHOST_MS = 1_000;
@@ -125,6 +129,8 @@ export interface WatchPlan {
   spanHalf(rate: number): number;
   /** A new carrier must be the strongest within this many raster steps, and this many from an open one. */
   peakSteps: number; clearSteps: number;
+  /** FORK: measure a channel against the band beside it too (see [beside]); counts raster points of 2.5 kHz. */
+  humps?: true;
   /** An open carrier off its raster point by more than half a step moves to the right one. */
   snap: boolean;
   /** The channel grid a carrier at [hz] snaps to (the raster when absent): 6.25 kHz business channels fall between raster points. */
@@ -133,7 +139,7 @@ export interface WatchPlan {
 export const HAM_PLAN: WatchPlan = {
   name: 'Repeaters', type: 'hamplus', raster: HP_RASTER, inPlan: hz => !!hpBandOf(hz),
   nfft: rate => 1 << Math.max(10, Math.min(14, Math.ceil(Math.log2(rate / 1000)))), spanHalf: rate => rate * 0.44 - 6_250,
-  peakSteps: 3, clearSteps: 4, snap: true, grid: hpGridOf,
+  peakSteps: 3, clearSteps: 4, snap: true, grid: hpGridOf, humps: true,
 };
 
 /** HAM+'s FM demodulator, which GMRS and MURS take as it is. */
@@ -466,9 +472,22 @@ export abstract class ChannelWatch<P extends WatchProbe> implements IqProcessor 
       let clear = true; for (const o of this.opens.values()) if (Math.abs(o.k - k) <= pl.clearSteps) { clear = false; break; }
       if (!clear) continue;
       if (this.intermod(k)) continue;
-      if (this.over[k] >= OPEN_PERSIST) this.openAt(k, now); else this.prestart(k, now, seen);
+      const by = pl.humps ? this.beside(k) : 0;   // FORK
+      if (this.snr[k] - by <= p.thresholdDb) continue;
+      // FORK: with no demodulator free to hear a voice, one on a hump is taken for interference, not for a transmission
+      if (this.over[k] >= OPEN_PERSIST) { const o = this.openAt(k, now); if (!o.probe && by >= HUMP_DB) o.talk = false; } else this.prestart(k, now, seen);
     }
     for (const k of [...this.early.keys()]) if (!seen.has(k)) this.early.delete(k);
+  }
+  /**
+   * FORK: how far the band beside a channel stands up, dB: the middle of the raster points 17.5 to 67.5 kHz away, on the
+   * quieter side, or of those 15 to 25 kHz away when that is more (the top of a hump). A power supply's noise lies in humps 50 to 500 kHz wide (measured on a real antenna, one every 2.45 MHz);
+   * without this each one opened several channels that never closed. A station fills 25 kHz at most, so it does not count here.
+   */
+  private beside(k: number): number {
+    const side = (a: number, b: number) => a < 0 || b >= this.count ? Infinity : this.snr.slice(a, b + 1).sort()[(b - a + 1) >> 1];
+    const by = (a: number, b: number) => { const m = Math.min(side(k - b, k - a), side(k + a, k + b)); return m === Infinity ? 0 : m; };
+    return Math.max(0, by(7, 27), by(6, 10));
   }
   /** A candidate not yet held long enough: its demodulator starts now, within the probe cap, never on our own spur. */
   private prestart(k: number, now: number, seen: Set<number>): void {
@@ -551,9 +570,28 @@ export abstract class ChannelWatch<P extends WatchProbe> implements IqProcessor 
   }
   /** A voice first heard this long after its carrier came up starts the transmission (CB's AM measure takes longer). */
   protected talkLateMs = TALK_LATE_MS;
+  /**
+   * FORK: demodulators take turns when there are fewer than open channels: a steady carrier no voice was heard on for
+   * [TURN_MS] hands its own to a channel nobody has listened to yet (that one counted as a transmission unheard, as long
+   * as it was up), else to the steady carrier that has waited longest.
+   */
+  private takeTurns(now: number): void {
+    const wait = [...this.opens.values()].filter(o => !o.probe && !o.cut && !o.flood && !o.splat && !this.ownSpur(o.hz))
+      .sort((a, b) => Number(b.talk) - Number(a.talk) || a.probeAt - b.probeAt);
+    for (const o of wait) {
+      if (this.probes() >= this.cap) {
+        const x = [...this.opens.values()].filter(y => y.probe && !y.talk && !y.probe.speech.heard && !y.probe.digital?.() && !this.wanted(y.tileKey) && now - y.probeAt >= TURN_MS)
+          .sort((a, b) => a.probeAt - b.probeAt)[0];
+        if (!x) return;
+        x.probe!.end(); x.probe = null; x.probeAt = now;
+      }
+      this.attach(o, now);
+    }
+  }
   /** Speech: an open channel becomes a transmission once its voice is heard, and one whose voice has stopped for
    *  [SPEECH_LAPSE_MS] while its carrier stays ends at its last word (the carrier left on is steady from there). */
   private speechStep(now: number): void {
+    if (this.plan.humps) this.takeTurns(now);   // FORK
     for (const o of [...this.opens.values()]) {
       const p = o.probe; if (!p) continue;
       // a weaker neighbor on the same tone, keyed with a stronger carrier, is that carrier's splatter: demote and ignore

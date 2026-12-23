@@ -17,7 +17,7 @@ const plutoRadio = (): PlutoSdr | null => (radio && radio.kind === 'pluto' ? rad
 import { appHidden, duplexAppsHidden, txAppsHidden } from './app-visibility.js';
 import { APP_NEEDS, RATE_CHOICES, blockedBecause, canSample, canTune, cleanWidest, nearestRate, whyNot, type Radio } from './radio.js';
 import type { Gap } from './delivery.js';
-import { scanHops } from './dsp/squelch.js';   // FORK
+import { noiseBeside, scanHops } from './dsp/squelch.js';   // FORK
 import type { DmrStatus } from './dsp/ham/dmr.js';
 import type { P25Status } from './dsp/ham/p25.js';
 import { lookupCall, offlineInfo, latLonToGrid, gridToLatLon, distanceBearing, toAdif, fromAdif, bandOfHz, parseCall, type Qso, type CallInfo } from './callsign.js';
@@ -1289,7 +1289,7 @@ function channelOverNoise(bins: Float32Array, rangeDb: number): number {
   const i1 = Math.max(i0, Math.min(n - 1, Math.floor((0.5 + (off + b) / state.rate) * n)));
   let sum = 0; for (let i = i0; i <= i1; i++) sum += Math.pow(10, bins[i] * rangeDb / 10);
   const sorted = Float32Array.from(bins).sort();
-  return Math.max(0, 10 * Math.log10(sum / (i1 - i0 + 1)) - sorted[n >> 1] * rangeDb);
+  return Math.max(0, 10 * Math.log10(sum / (i1 - i0 + 1)) - noiseBeside(bins, sorted[n >> 1], state.rate, state.mode, off) * rangeDb);   // FORK: noiseBeside, as the squelch
 }
 function bandChipsHtml(): string {
   return LAUNCH_BANDS.map(b => `<button class="chip" data-lband="${b.id}" title="${esc(b.name)} · ${esc(b.what)} · ${(b.lo / 1e6).toFixed(0)}–${(b.hi / 1e6).toFixed(0)} MHz">${b.name}</button>`).join('');

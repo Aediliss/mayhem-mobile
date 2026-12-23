@@ -75,7 +75,7 @@ import { fromIqFile, parseSub, rateFromName, synthesize } from './dsp/analyzer/f
 import { IqRecorder } from './dsp/capture.js';
 import { HamDemod } from './dsp/ham/demod.js';
 import { noisePerHz } from './dsp/ham/noise.js';   // FORK
-import { ChannelSquelch } from './dsp/squelch.js';   // FORK
+import { ChannelSquelch, noiseBeside } from './dsp/squelch.js';   // FORK
 import { COMB_TOP_HZ, CombNotch } from './dsp/hfcomb.js';
 import { BandMonitor } from './dsp/ham/monitor.js';
 import { HamPlusEngine } from './dsp/hamplus/engine.js';
@@ -907,9 +907,9 @@ function process(iq: Int8Array): void {
     powerDbFrom(acc, nAvg, pdb);
     sortBuf.set(pdb); sortBuf.sort();
     const median = sortBuf[bins >> 1];
-    chanSq.read(acc, nAvg, median, rate, mode, offsetHz);   // FORK
+    chanSq.read(acc, nAvg, noiseBeside(pdb, median, rate, mode, offsetHz), rate, mode, offsetHz);   // FORK
     acc.fill(0); frames = 0;
-    if (processor === ham) ham.noise = noisePerHz(median, win, rate);   // FORK: what its squelch measures from
+    if (processor === ham) ham.noise = noisePerHz(noiseBeside(pdb, median, rate, ham.params.mode, ham.params.offsetHz), win, rate);   // FORK: what its squelch measures from
     floorEma = Number.isNaN(floorEma) ? median : floorEma + 0.2 * (median - floorEma);
     const base = floorEma - SPEC_FLOOR_PAD_DB;
     const out = new Float32Array(bins);
