@@ -10,6 +10,8 @@
  *    (the noise about flat), and so does a sub-audible tone, which sits under 400 Hz;
  *  - a CW ID is a tone keyed on and off: a bin [TONE_DB] (20 dB) over the median of 400 to 3000 Hz, counted while the
  *    last two seconds also hold a block without it. A tone that never goes off (a whistle) is not keyed.
+ *    FORK: "without it" is under [TONE_OFF_DB], not just under the mark: a power supply's 975 Hz whistle on five carriers
+ *    in the 2 m band (17 to 28 dB, a real antenna) went back and forth over 20 dB and was logged as people talking.
  * Measured on real air (fixtures/hamplus/air), each threshold about 6 dB clear of both sides: the office's 420.000
  * and 29.552 / 29.520 carriers read -9 to +0.1 dB with no bin over 13.1 dB; home's WB6NXP, K7FYS and P25 voice reach
  * 19 to 37 dB, and K6VGP's CW ID 26 to 41 dB over the median while its band ratio stays near 0 dB.
@@ -18,6 +20,8 @@ import { fft, hann } from '../../fft.js';
 
 /** Samples a block, the band ratio and the keyed tone a block needs, and how long a tone must have been off. */
 export const SPEECH_N = 2048, SPEECH_DB = 6, TONE_DB = 20, KEYED_BLOCKS = 24;
+/** FORK: a block whose strongest bin is under this has no tone in it (noise and bare carriers stay under 13.1 dB, mostly 8 to 11). */
+export const TONE_OFF_DB = 12;
 /** Speech blocks, within the last [SPEECH_RECENT], before an open channel is a transmission (a quarter second of voice). */
 export const SPEECH_MIN = 3, SPEECH_RECENT = 16;
 /** A transmission without speech this long while its carrier stays on ends at its last speech: the rest is steady. */
@@ -79,7 +83,7 @@ export class FmSpeech extends SpeechCount {
     band.sort((a, b) => a - b);
     const ratio = 10 * Math.log10((v + 1e-20) / (nz + 1e-20)), toneDb = 10 * Math.log10((pk + 1e-20) / (band[band.length >> 1] + 1e-20));
     const tone = toneDb >= TONE_DB, keyed = tone && this.tones.some(t => !t);
-    this.tones.push(tone); if (this.tones.length > KEYED_BLOCKS) this.tones.shift();
+    this.tones.push(toneDb >= TONE_OFF_DB /* FORK: was tone */); if (this.tones.length > KEYED_BLOCKS) this.tones.shift();
     this.tone.push(Math.round(toneDb * 10) / 10); if (this.tone.length > KEEP) this.tone.shift();
     this.mark(ratio, ratio >= SPEECH_DB || keyed, this.samples * 1000 / this.fs);
   }

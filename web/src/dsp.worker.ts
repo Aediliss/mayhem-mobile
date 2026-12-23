@@ -909,7 +909,7 @@ function process(iq: Int8Array): void {
     const median = sortBuf[bins >> 1];
     chanSq.read(acc, nAvg, noiseBeside(pdb, median, rate, mode, offsetHz), rate, mode, offsetHz);   // FORK
     acc.fill(0); frames = 0;
-    if (processor === ham) ham.noise = noisePerHz(median, win, rate);   // FORK: what its squelch measures from
+    if (processor === ham) ham.noise = noisePerHz(noiseBeside(pdb, median, rate, ham.params.mode, ham.params.offsetHz), win, rate);   // FORK: what its squelch measures from
     floorEma = Number.isNaN(floorEma) ? median : floorEma + 0.2 * (median - floorEma);
     const base = floorEma - SPEC_FLOOR_PAD_DB;
     const out = new Float32Array(bins);

@@ -466,9 +466,20 @@ export abstract class ChannelWatch<P extends WatchProbe> implements IqProcessor 
       let clear = true; for (const o of this.opens.values()) if (Math.abs(o.k - k) <= pl.clearSteps) { clear = false; break; }
       if (!clear) continue;
       if (this.intermod(k)) continue;
+      if (this.snr[k] - this.beside(k) <= p.thresholdDb) continue;   // FORK
       if (this.over[k] >= OPEN_PERSIST) this.openAt(k, now); else this.prestart(k, now, seen);
     }
     for (const k of [...this.early.keys()]) if (!seen.has(k)) this.early.delete(k);
+  }
+  /**
+   * FORK: how far the band beside a channel stands up, dB: the middle of the raster points 17.5 to 67.5 kHz away, on the
+   * quieter side, or of those 15 to 25 kHz away when that is more (the top of a hump). A power supply's noise lies in humps 50 to 500 kHz wide (measured on a real antenna, one every 2.45 MHz);
+   * without this each one opened several channels that never closed. A station fills 25 kHz at most, so it does not count here.
+   */
+  private beside(k: number): number {
+    const side = (a: number, b: number) => a < 0 || b >= this.count ? Infinity : this.snr.slice(a, b + 1).sort()[(b - a + 1) >> 1];
+    const by = (a: number, b: number) => { const m = Math.min(side(k - b, k - a), side(k + a, k + b)); return m === Infinity ? 0 : m; };
+    return Math.max(0, by(7, 27), by(6, 10));
   }
   /** A candidate not yet held long enough: its demodulator starts now, within the probe cap, never on our own spur. */
   private prestart(k: number, now: number, seen: Set<number>): void {
