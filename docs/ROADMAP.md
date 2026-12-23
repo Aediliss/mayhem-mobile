@@ -1768,3 +1768,7 @@ for "or later" first.
   transmission. Opening the page again doubled every channel's count and minutes; it no longer does. Same recordings, before and after: 14 channels
   opened and 12 "talking" became 7 and none, also with only two demodulators. A real voice (NOAA, moved into the 2 m band) with noise added is heard down to the same
   strength as before. Live on a HackRF Pro: nothing false in two openings. Not yet run: a real repeater conversation, a weak one beside interference.
+- **Weather Balloons: a faint balloon beside interference is tried** (`web/src/dsp/sonde/front.ts`; `web/test/sonde-interference.test.ts`): a power supply's
+  noise, 5 to 6 dB high and far wider than a balloon, held all three places for faint carriers in a recording of the 400 MHz band from a real antenna. A
+  faint peak must now stand over the noise beside it. A made-up DFM mixed into that recording: at Eb/N0 7 to 8 dB it was never tried and is now
+  decoded (18 frames at 8 dB); a made-up RS41 comes through as before (39 frames of 40 at 11 dB). Hardware, not yet run: a real balloon.
