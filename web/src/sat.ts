@@ -21,6 +21,8 @@ export interface SatDef {
   services: SatService[];
   /** FORK: the day its operator decommissioned it (ISO date): still in orbit, no longer transmitting. */
   retired?: string;
+  /** FORK: in orbit but rarely or never heard, or nothing here decodes it (month checked): listed, never picked for you. */
+  quiet?: string;
 }
 
 /** FORK: "Decommissioned 19 Aug 2025" for a retired satellite, else ''. */
@@ -39,7 +41,9 @@ export const SATS: SatDef[] = [
   { name: 'ISS', norad: 25544,
     what: 'The International Space Station, 400 km up and by far the loudest thing in amateur space. A handheld antenna is plenty. Passes last ten minutes at best, and what it is doing depends on the crew: the packet digipeater runs most of the time, the voice repeater and the picture transmissions come and go.',
     services: [
-      { name: 'APRS digipeater', kind: 'packet', down: 145_825_000, up: 145_825_000, note: 'AX.25 1200 bd · path ARISS',
+      { name: 'APRS digipeater', kind: 'packet', down: 437_825_000, up: 437_825_000, note: 'AX.25 1200 bd · path ARISS · on 70 cm since 2026 (ARISS status, Dec 2026)',
+        how: 'What the station sends now. Doppler moves it by up to 10 kHz: LISTEN · TRACK DOPPLER keeps up.' },
+      { name: 'APRS on 2 m', kind: 'packet', down: 145_825_000, up: 145_825_000, note: 'the older channel · AX.25 1200 bd · path ARISS',
         how: 'Uplink and downlink are the same channel, so your packet goes up and comes straight back down and you hear yourself repeated. Everyone in the footprint hears it too, which can be a third of a continent.' },
       { name: 'FM repeater', kind: 'fm', down: 437_800_000, up: 145_990_000, tone: 67.0, note: 'cross-band voice repeater',
         how: 'Talk on 2 m, listen on 70 cm, so you can hear yourself and know you are getting in. It is switched off more often than on. Needs a license to transmit.' },
@@ -52,15 +56,19 @@ export const SATS: SatDef[] = [
     what: 'SaudiSat 1C, launched in 2002 and still the easiest satellite to work with nothing but a handheld and a small beam. Because it is easy, everyone piles onto its single channel and a pass is a scramble.',
     services: [{ name: 'FM repeater', kind: 'fm', down: 436_795_000, up: 145_850_000, tone: 67.0, note: '74.4 Hz for 2 s arms the 10-minute timer, then 67.0',
       how: 'Send a 74.4 Hz tone for two seconds to arm its ten-minute timer, then talk with 67.0 Hz. One conversation at a time, so listen before calling.' }] },
-  { name: 'AO-91', norad: 43017,
+  { name: 'AO-123', norad: 61781,
+    what: 'ASRTU-1, a small satellite with an FM voice repeater, reported active on most passes in December 2026.',
+    services: [{ name: 'FM repeater', kind: 'fm', down: 435_400_000, up: 145_850_000, tone: 67.0, note: 'cross-band voice repeater',
+      how: 'Listen on 70 cm. Doppler moves it by up to 10 kHz: LISTEN · TRACK DOPPLER keeps up.' }] },
+  { name: 'AO-91', norad: 43017, quiet: '2026-12',
     what: 'RadFxSat, a Fox-1 cubesat carrying a radiation-effects experiment for Vanderbilt University. Its battery is worn out, so the repeater only runs while the satellite is in sunlight.',
     services: [{ name: 'FM repeater', kind: 'fm', down: 145_960_000, up: 435_250_000, tone: 67.0, note: 'sunlit passes only',
       how: 'Talk on 70 cm with a 67 Hz tone, listen on 2 m. Expect silence on eclipsed passes; check the pass list for one in daylight.' }] },
-  { name: 'PO-101', norad: 43678,
+  { name: 'PO-101', norad: 43678, quiet: '2026-12',
     what: 'Diwata-2, a Philippine earth-observation satellite that carries an amateur voice repeater as a secondary payload. The repeater is switched on to a published schedule rather than left running.',
     services: [{ name: 'FM repeater', kind: 'fm', down: 145_900_000, up: 437_500_000, tone: 141.3, note: 'Diwata-2 · scheduled',
       how: 'Only alive during announced windows, usually posted a few days ahead. Uses an unusual 141.3 Hz tone.' }] },
-  { name: 'TEVEL-2', norad: 63217,
+  { name: 'TEVEL-2', norad: 63217, quiet: '2026-12',
     what: 'One of a fleet of identical Israeli school cubesats, built by teams of teenagers and all sharing a single frequency pair. Several can be above the horizon at the same time.',
     services: [{ name: 'FM repeater', kind: 'fm', down: 436_400_000, up: 145_970_000, note: 'nine-satellite fleet on one pair · no tone · this tracks TEVEL2-1',
       how: 'No tone needed. If two of the fleet are in view at once you will hear both repeating you, which sounds like an echo.' }] },
@@ -76,7 +84,7 @@ export const SATS: SatDef[] = [
     what: 'Launched in 1974 and given up for dead in 1981 when its batteries failed. In 2002 one of them went open circuit instead of short, and it came back to life running straight from its solar panels. It is the oldest working amateur satellite by decades.',
     services: [{ name: 'Mode B transponder', kind: 'linear', down: 145_950_000, up: 432_150_000, note: '145.925–145.975 · sunlit only',
       how: 'Works only in sunlight, and flips between its modes on its own roughly every day, so check the beacon first. Keep your power low: too much and it captures the whole transponder.' }] },
-  { name: 'FO-29', norad: 24278,
+  { name: 'FO-29', norad: 24278, quiet: '2026-12',
     what: 'JAS-2, a Japanese amateur satellite from 1996 whose transponder still works whenever the satellite is in sunlight.',
     services: [{ name: 'Linear transponder', kind: 'linear', down: 435_850_000, up: 145_950_000, note: '435.800–435.900',
       how: 'Inverting, so as you move up the passband your downlink moves down, and the Doppler on the two links pulls in opposite directions. Single sideband.' }] },
@@ -96,7 +104,7 @@ export const SATS: SatDef[] = [
       // FORK: JY1Sat's FUNcube-style telemetry
       { name: 'Telemetry beacon', kind: 'cw', digi: 'funcube', down: 145_840_000, note: '1200 bd differential BPSK, AO-40 FEC · decoded (FUNCUBE)',
         how: 'A FUNcube-style beacon. The FUNCUBE decoder shows each frame with its sequence number; the real-time fields of this satellite are not laid out here, only the header.' }] },
-  { name: 'XW-3', norad: 50466,
+  { name: 'XW-3', norad: 50466, quiet: '2026-12',
     what: 'CAS-9, a Chinese amateur satellite in a high sun-synchronous orbit, so passes are long and predictable and come at about the same time each day.',
     services: [
       { name: 'Linear transponder', kind: 'linear', down: 435_195_000, up: 145_870_000, note: 'CAS-9 · 435.180–435.210 down',
@@ -104,7 +112,7 @@ export const SATS: SatDef[] = [
       { name: 'CW beacon', kind: 'cw', down: 435_575_000, note: 'well away from the passband, always on',
         how: 'The quickest way to confirm you are hearing this satellite. It sits clear of the transponder, so nothing else can mask it.' },
     ] },
-  { name: 'IO-117', norad: 53109,
+  { name: 'IO-117', norad: 53109, quiet: '2026-12',
     what: 'GreenCube, an Italian satellite six times higher than the usual cubesat. It is above the horizon for hours rather than minutes and its footprint spans continents, so it is used to pass short messages between countries.',
     services: [{ name: 'GreenCube digipeater', kind: 'digi', down: 435_310_000, up: 435_310_000, note: 'MEO · 1200 bd GMSK · not decoded here yet',
       how: 'A store-and-forward message digipeater rather than a voice repeater. This app tunes it and shows the signal, but does not decode it yet.' }] },
@@ -270,7 +278,9 @@ export function dopplerUp(upHz: number, rangeRateKmS: number): number { return M
 /** Passes over the next `hours` (coarse 30 s scan refined to 1 s at the edges). */
 export function passes(sat: Sgp4, lat: number, lon: number, fromMs: number, hours = 24, minEl = 0): Pass[] {
   const out: Pass[] = [];
-  let t = fromMs, up = look(sat, t, lat, lon).el > minEl, aos = up ? t : 0, maxEl = 0, aosAz = 0;
+  let t = fromMs, up = look(sat, t, lat, lon).el > minEl;
+  if (up) for (let i = 0; i < 1440 && up; i++) { t -= 30_000; up = look(sat, t, lat, lon).el > minEl; }   // FORK: start before a pass already under way (up to 12 h, for the high ones)
+  let aos = up ? t : 0, maxEl = 0, aosAz = 0;
   const end = fromMs + hours * 3600_000;
   while (t < end) {
     t += 30_000;
@@ -286,6 +296,17 @@ export function passes(sat: Sgp4, lat: number, lon: number, fromMs: number, hour
  * Every satellite in one CelesTrak group, cached for a day. Used to put a name to something that only gives an
  * identifier over the air: propagate them all and see which one is where the satellite says it is.
  */
+/** FORK: when the orbits in hand came, and why newer ones did not ('' when they did): the Satellites screen says both. */
+export const tleState = { at: 0, error: '' };
+/** FORK: the elements in a CelesTrak answer. An error page (403, 404: "too many requests", "no such group") has none and is
+ *  an error, never an empty set to store over good orbits. */
+async function tleText(res: Response): Promise<Tle[]> {
+  if (!res.ok) throw new Error(`CelesTrak answered ${res.status}`);
+  const lines = (await res.text()).split(/\r?\n/).map(l => l.trimEnd()).filter(Boolean), out: Tle[] = [];
+  for (let i = 0; i + 2 < lines.length; i += 3) if (lines[i + 1].startsWith('1 ') && lines[i + 2].startsWith('2 ')) out.push({ name: lines[i].trim(), line1: lines[i + 1], line2: lines[i + 2] });
+  if (!out.length) throw new Error('CelesTrak sent no orbits');
+  return out;
+}
 export async function fetchGroup(group: string): Promise<Tle[]> {
   const key = `mayhem.tle.${group}`;
   let stale: Tle[] | null = null;
@@ -295,36 +316,29 @@ export async function fetchGroup(group: string): Promise<Tle[]> {
     if (c) stale = c.list as Tle[];
   } catch { /* ignore */ }
   // off-grid, an older set still places the satellites well enough to name them
-  let res: Response;
-  try { res = await fetch(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${group}&FORMAT=TLE`); } catch (e) { if (stale) return stale; throw e; }
-  const lines = (await res.text()).split(/\r?\n/).map(l => l.trimEnd()).filter(Boolean);
-  const out: Tle[] = [];
-  for (let i = 0; i + 2 < lines.length; i += 3) out.push({ name: lines[i].trim(), line1: lines[i + 1], line2: lines[i + 2] });
+  let out: Tle[];
+  try { out = await tleText(await fetch(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${group}&FORMAT=TLE`)); } catch (e) { if (stale) return stale; throw e; }
   try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), list: out })); } catch { /* ignore */ }
   return out;
 }
 
 
 /** TLEs for a set of NORAD ids from CelesTrak, cached in localStorage for 24 h. */
-export async function fetchTles(ids: number[]): Promise<Map<number, Tle>> {
+export async function fetchTles(ids: number[], force = false /* FORK: the TLE button */): Promise<Map<number, Tle>> {
   const key = 'mayhem.tle', out = new Map<number, Tle>();
   const stale = new Map<number, Tle>();
-  try { const c = JSON.parse(localStorage.getItem(key) ?? 'null'); if (c) { const fresh = Date.now() - c.at < 86_400_000; for (const t of c.list as (Tle & { norad: number })[]) (fresh ? out : stale).set(t.norad, t); if (fresh && ids.every(i => out.has(i) || (c.absent ?? []).includes(i))) return out; } } catch { /* ignore */ }
+  try { const c = JSON.parse(localStorage.getItem(key) ?? 'null'); if (c) { tleState.at = c.at; const fresh = Date.now() - c.at < (force ? 7_200_000 /* CelesTrak: once per 2-hour update */ : 86_400_000); for (const t of c.list as (Tle & { norad: number })[]) (fresh ? out : stale).set(t.norad, t); if (fresh && ids.every(i => out.has(i) || (c.absent ?? []).includes(i))) return out; } } catch { /* ignore */ }
   // off-grid, the last set (however old) still predicts passes, a little less exactly each day
-  let res: Response;
-  try { res = await fetch('https://celestrak.org/NORAD/elements/gp.php?GROUP=amateur&FORMAT=TLE'); } catch (e) { if (out.size || stale.size) return out.size ? out : stale; throw e; }
-  const text = await res.text();
-  const lines = text.split(/\r?\n/).map(l => l.trimEnd()).filter(Boolean);
-  for (let i = 0; i + 2 < lines.length; i += 3) { const norad = Number(lines[i + 1].substring(2, 7)); out.set(norad, { name: lines[i].trim(), line1: lines[i + 1], line2: lines[i + 2] }); }
+  const take = (list: Tle[]) => { for (const t of list) out.set(Number(t.line1.substring(2, 7)), t); };
+  try { take(await tleText(await fetch('https://celestrak.org/NORAD/elements/gp.php?GROUP=amateur&FORMAT=TLE'))); tleState.at = Date.now(); tleState.error = ''; } catch (e) { tleState.error = navigator.onLine === false ? 'no internet' : (e as Error).message; if (out.size || stale.size) return out.size ? out : stale; throw e; }
   // the ISS lives in 'stations', the weather birds in 'weather'
   for (const group of ['stations', 'weather']) {
     if (ids.every(i => out.has(i))) break;
     try {
-      const r2 = await fetch(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${group}&FORMAT=TLE`);
-      const t2 = (await r2.text()).split(/\r?\n/).map(l => l.trimEnd()).filter(Boolean);
-      for (let i = 0; i + 2 < t2.length; i += 3) { const norad = Number(t2[i + 1].substring(2, 7)); out.set(norad, { name: t2[i].trim(), line1: t2[i + 1], line2: t2[i + 2] }); }
+      take(await tleText(await fetch(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${group}&FORMAT=TLE`)));
     } catch { /* one group down is not fatal */ }
   }
+  for (const [n, t] of stale) if (!out.has(n)) out.set(n, t);   // FORK: last week's orbit beats none
   try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), absent: ids.filter(i => !out.has(i)), list: [...out.entries()].map(([norad, t]) => ({ norad, ...t })) })); } catch { /* ignore */ }
   return out;
 }

@@ -436,7 +436,7 @@ dmr.onAudio = pcm => { const v = ham.params.volume; for (let i = 0; i < pcm.leng
 // satellite services on the HAM receiver: packet (AX.25 from the ISS and cubesats) and APT images ride the discriminator
 const apt = new AptDecoder();
 apt.onRow = (row, line) => post({ type: 'apt', line, row }, [row.buffer]);
-const satAprs = new AprsDecoder(emit);
+const satAprs = new AprsDecoder(m => emit(m.type === 'stations' ? { ...m, sat: true } : m));   // FORK: marked, so the two station tables do not replace each other
 const lrpt = new LrptDecoder();
 lrpt.onStrip = s => post({ type: 'lrpt', apid: s.apid, line: s.line, x: s.x, pixels: s.pixels }, [s.pixels.buffer]);
 lrpt.onStats = s => post({ type: 'lrptStats', stats: s });

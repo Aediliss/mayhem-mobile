@@ -33,6 +33,14 @@ const P: [string, string, string][] = [
 ];
 const PREFIXES = P.sort((a, b) => b[0].length - a[0].length);
 
+/** FORK: calls the prefix table alone gets wrong. KG4 with a two-letter suffix is Guantanamo Bay, any other KG4 the
+ *  mainland; KC4AA?-AF? and KC4US? are Antarctic bases, any other KC4 the mainland; and every letter pair of the islands. */
+const SPECIAL: [RegExp, string, string][] = [
+  [/^KG4[A-Z]{2}$/, 'Guantanamo Bay', 'NA'], [/^KG4/, 'United States', 'NA'],
+  [/^KC4(AA[A-F]|US[A-Z])$/, 'Antarctica', 'AN'], [/^KC4/, 'United States', 'NA'],
+  [/^FT\dW/, 'Crozet Islands', 'AF'], [/^FT\dX/, 'Kerguelen Islands', 'AF'], [/^FT\dZ/, 'Amsterdam & St Paul Is.', 'AF'], [/^RI1AN/, 'Antarctica', 'AN'],
+  [/^[AKNW]L\d/, 'Alaska', 'NA'], [/^[AKNW]H[67]/, 'Hawaii', 'OC'], [/^[KNW]P[34]/, 'Puerto Rico', 'NA'], [/^[KNW]P2/, 'US Virgin Islands', 'NA'],
+];
 const US_AREAS: Record<string, string> = { '1': 'New England', '2': 'New York / New Jersey', '3': 'Pennsylvania / Delaware / Maryland / DC', '4': 'Southeast', '5': 'South Central', '6': 'California', '7': 'Northwest / Mountain', '8': 'Michigan / Ohio / West Virginia', '9': 'Illinois / Indiana / Wisconsin', '0': 'Midwest' };
 
 /** Split "VE3/W1AW/P" into the home call, the DX prefix it is operating under and the portable designator. */
@@ -59,7 +67,8 @@ export function offlineInfo(raw: string): CallInfo {
   const p = parseCall(raw);
   const key = p.prefix && p.prefix !== p.base.slice(0, p.prefix.length) ? p.prefix : p.base;
   let hit: [string, string, string] | undefined;
-  for (const e of PREFIXES) if (key.startsWith(e[0])) { hit = e; break; }
+  for (const [re, country, continent] of SPECIAL) if (re.test(p.base)) { hit = ['', country, continent]; break; }   // FORK
+  if (!hit || key !== p.base) for (const e of PREFIXES) if (key.startsWith(e[0])) { hit = e; break; }
   const info: CallInfo = { call: p.call, base: p.base, prefix: p.prefix, source: 'prefix table' };
   if (hit) {
     info.country = hit[1]; info.continent = hit[2];
@@ -170,7 +179,7 @@ export function toAdif(qsos: Qso[], myCall: string, myGrid: string): string {
   const f = (k: string, v: string | number | undefined) => v === undefined || v === '' ? '' : `<${k}:${String(v).length}>${v}`;
   const head = `Mayhem Mobile logbook\n${f('ADIF_VER', '3.1.4')}${f('PROGRAMID', 'MayhemMobile')}<EOH>\n`;
   return head + qsos.map(q => {
-    const d = new Date(q.ts), date = d.toISOString().slice(0, 10).replace(/-/g, ''), time = d.toISOString().slice(11, 16).replace(':', '');
+    const d = new Date(q.ts), date = d.toISOString().slice(0, 10).replace(/-/g, ''), time = d.toISOString().slice(11, 19).replace(/:/g, '');   // FORK: with the seconds: 6 digits, as ADIF allows
     const [mode, sub] = ADIF_MODES[q.mode.toUpperCase()] ?? [q.mode.toUpperCase(), ''];
     return f('CALL', q.call) + f('QSO_DATE', date) + f('TIME_ON', time) + f('BAND', bandOfHz(q.freq)) + f('FREQ', (q.freq / 1e6).toFixed(6)) + f('MODE', mode) + f('SUBMODE', sub) + f('RST_SENT', q.rstS) + f('RST_RCVD', q.rstR) + f('NAME', q.name) + f('QTH', q.qth) + f('GRIDSQUARE', q.grid) + f('COUNTRY', q.country) + f('COMMENT', q.notes) + f('STATION_CALLSIGN', myCall) + f('MY_GRIDSQUARE', myGrid) + '<EOR>';
   }).join('\n') + '\n';
@@ -186,7 +195,7 @@ export function fromAdif(text: string): Qso[] {
     const date = fields.QSO_DATE ?? '19700101', time = (fields.TIME_ON ?? '0000').padEnd(6, '0');
     const ts = Date.UTC(Number(date.slice(0, 4)), Number(date.slice(4, 6)) - 1, Number(date.slice(6, 8)), Number(time.slice(0, 2)), Number(time.slice(2, 4)), Number(time.slice(4, 6)));
     const mode = fields.SUBMODE || fields.MODE || '';
-    out.push({ id: `${ts}-${fields.CALL}`, call: fields.CALL.toUpperCase(), ts, freq: fields.FREQ ? Math.round(Number(fields.FREQ) * 1e6) : 0, mode: mode === 'SSB' ? 'USB' : mode === 'FM' ? 'NFM' : mode, rstS: fields.RST_SENT ?? '', rstR: fields.RST_RCVD ?? '', name: fields.NAME ?? '', qth: fields.QTH ?? '', grid: fields.GRIDSQUARE ?? '', notes: fields.COMMENT ?? fields.NOTES ?? '', country: fields.COUNTRY });
+    out.push({ id: `${ts}-${fields.CALL}`, call: fields.CALL.toUpperCase(), ts, freq: fields.FREQ ? Math.round(Number(fields.FREQ) * 1e6) : 0, mode: mode === 'SSB' ? 'USB' : mode /* FORK: FM stays FM, as LOG IT writes it */, rstS: fields.RST_SENT ?? '', rstR: fields.RST_RCVD ?? '', name: fields.NAME ?? '', qth: fields.QTH ?? '', grid: fields.GRIDSQUARE ?? '', notes: fields.COMMENT ?? fields.NOTES ?? '', country: fields.COUNTRY });
   }
   return out;
 }

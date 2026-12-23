@@ -53,6 +53,7 @@ import { NCS_CHANNELS, type EgcMessage } from './dsp/lband/stdc.js';
 import type { SatcomMode, SatcomSnap } from './dsp/lband/satcom.js';
 import type { PacketFrame } from './dsp/g3ruh.js';
 import { fetchGroup } from './sat.js';
+import { tleState } from './sat.js';   // FORK
 import { PACKET_SATS } from './packet-sats.js';
 import { GEOSCAN_SATS } from './dsp/geoscan.js';
 import type { HeardDevice, R433Data, R433Protocol, R433Report } from './dsp/r433/index.js';
@@ -135,6 +136,7 @@ import { HP_CAP_MS, HpScan } from './dsp/hamplus/scan.js';
 import type { HpSnap } from './dsp/hamplus/engine.js';
 import { hpPrefsRestored, hpPrefsSaved, type HpTxRow } from './dsp/hamplus/tracker.js';
 import { hpHeadHtml, hpScanText, hpAutoLabel, HP_AUTO_LABELS, hpListenHtml, hpLiveHtml, hpTilesHtml, hpConvsHtml, hpHeatHtml, hpLogHtml, hpCardHtml, hpPaintTimeline, hpMhz, hpClock, hpCountText, hpExportCsv, HP_SPAN_MS } from './hamplus-ui.js';
+import { hpHere } from './hamplus-ui.js';   // FORK
 import { HamIdResolver } from './dsp/hamid/resolve.js';
 import { loadTalkgroups, loadBrandmeisterRepeaters, lookupWanted, lookupWantedIds, lookupWantedNxdn } from './hamid-net.js';
 import type { CbSnap } from './dsp/cb/engine.js';
@@ -613,7 +615,8 @@ let silentTune = false;
 /** Set while Dispatch tunes to a frequency put in by hand, so tune() keeps it on the readout. */
 let fleetDialing = false;
 function tune(hz: number, hold = false): void {
-  if (state.app === 'ham') { hamTune(hz); return; }
+  if (state.app === 'sat' && state.ham.sat.view === 'track') { satHandTune(hz); return; }   // FORK
+  if (hamRx()) { hamTune(hz); return; }
   if (state.app === 'js8') { js8Tune(hz); return; }
   if (state.app === 'hd') { if (hdUi.auto) hdSetAuto(false); hdTune(hz, false, true); return; }
   // a frequency picked by hand in Cell (keypad, dial, waterfall) stays there: AUTO or a band chip scans again
@@ -666,7 +669,9 @@ const LO_FLOOR_HZ = 1_000_000;
 const LISTEN_MIN_HZ = 10_000;
 const listenFloor = (guard: number) => Math.max(LISTEN_MIN_HZ, LO_FLOOR_HZ - (state.rate / 2 - guard));
 /** The frequency being listened to, wherever you are: HAM keeps its own dial while the radio's LO sits elsewhere. */
-const tunedHz = () => state.app === 'ham' ? state.ham.freq : state.app === 'fleet' ? fleetShownHz() : state.freq;
+/** FORK: the ham receiver is what is listening: Ham Radio, and Satellites' TRACK and PACKET halves (ORBCOMM has its own). */
+const hamRx = () => state.app === 'ham' || (state.app === 'sat' && state.ham.sat.view !== 'orbcomm');
+const tunedHz = () => hamRx() ? state.ham.freq : state.app === 'fleet' ? fleetShownHz() : state.freq;
 /** The favorite matching what is tuned now, if there is one. */
 function favIndex(): number {
   const hz = tunedHz();
@@ -717,7 +722,7 @@ const generalPurpose = () => state.app === 'audio' || state.app === 'prowl' || s
 function sendOffset(): void { worker?.postMessage({ type: 'config', offsetHz: tunesInSpan() ? state.freq - state.viewLo : 0 }); }
 /** The tuned channel has been slid out of the sampled span (nothing can be heard until it is back). */
 function channelOff(): boolean {
-  if (state.app === 'ham') return state.ham.tab !== 'monitor' && Math.abs(state.ham.freq - state.hamLo) > state.rate / 2 - 40_000;
+  if (hamRx()) return state.ham.tab !== 'monitor' && Math.abs(state.ham.freq - state.hamLo) > state.rate / 2 - 40_000;
   return tunesInSpan() && Math.abs(state.freq - state.viewLo) > state.rate / 2 - 40_000;
 }
 /** Show the frequency under the finger while sliding on the waterfall (null = back to the tuned frequency). */
@@ -1349,6 +1354,7 @@ function open(app: AppId | null): void {
   // FORK: nothing is left on the air behind you: push-to-talk ends with any redraw, everything else with the app that sent it
   pttStop();
   if (prev !== app) { if (prev === 'js8') js8Stop(); if (tx.active) tx.stop(); }
+  if (prev !== app && app === 'sat') hamKeep(); else if (prev === 'sat' && app !== 'sat') hamGiveBack();   // FORK
   if (prev === 'duplex' && app !== 'duplex') duplexUi.close();   // the sweep's tone ends with the app
   if (prev === 'doppler' && app !== 'doppler') radarUi.close();       // and the radar's
   // and whatever else: a Duplex or Radar tone is never left on behind another app
@@ -1961,7 +1967,8 @@ function renderPacketSats(view: HTMLElement): void {
     </section>`;
   scope = attach(tunableScope('scope', 110, 80));
   clearInterval(packetTimer);
-  packetTimer = window.setInterval(() => { if (!q('#psat-list')) { clearInterval(packetTimer); packetTimer = 0; return; } packetRank(); }, 5000);
+  let beat = 0;
+  packetTimer = window.setInterval(() => { if (!q('#psat-list')) { clearInterval(packetTimer); packetTimer = 0; return; } packetFollow(); if (++beat % 5 === 0) packetRank(); }, 1000);
   void packetLoad();
   refreshPacketSats();
 }
@@ -1974,7 +1981,8 @@ async function packetLoad(): Promise<void> {
   refreshPacketSats();
   // Orbits are what make the list useful: without them everything reads the same and you cannot tell what is up.
   try {
-    const groups = await Promise.all([fetchGroup('amateur'), fetchGroup('cubesat')]);
+    const got = await Promise.allSettled([fetchGroup('amateur'), fetchGroup('cubesat')]), groups = got.flatMap(g => g.status === 'fulfilled' ? [g.value] : []);   // FORK: one group that did not come leaves the other
+    if (!groups.length) throw new Error('no orbits');
     const byNorad = new Map<number, Tle>();
     for (const g of groups) for (const tle of g) { const n = Number(tle.line1.substring(2, 7)); if (n && !byNorad.has(n)) byNorad.set(n, tle); }
     for (const s of p.sats) {
@@ -1988,7 +1996,7 @@ async function packetLoad(): Promise<void> {
 
 /** Work out what is up right now, and put the highest first. */
 function packetRank(): void {
-  const p = state.psat, home = state.home;
+  const p = state.psat, home = hamHome();   // FORK
   if (home) {
     const now = Date.now();
     for (const s of p.sats) { try { s.el = s.sgp ? look(s.sgp, now, home.lat, home.lon).el : -90; } catch { s.el = -90; } }
@@ -2000,11 +2008,18 @@ function packetRank(): void {
   refreshPacketSats();
 }
 
+/** FORK: the picked satellite's Doppler, up to 10 kHz on 70 cm: without it 9600 baud decodes only around the middle of a pass. */
+function packetFollow(): void {
+  const s = state.psat.sats.find(x => x.norad === state.psat.sel), home = hamHome(); if (!s?.sgp || !home || state.app !== 'sat') return;
+  const l = look(s.sgp, Date.now(), home.lat, home.lon); if (l.el < -5) return;
+  const rx = Math.round(doppler(s.hz, l.rangeRate)); if (Math.abs(rx - state.ham.freq) > 100) hamTune(rx);
+}
 function packetListen(s: PacketSat): void {
   const p = state.psat;
   p.sel = s.norad;
   state.ham.freq = s.hz;
   p.framing = s.framing;
+  if (state.ham.mode !== 'NFM') hamSetMode('NFM');   // FORK: the decoder hangs off the FM discriminator
   worker?.postMessage({ type: 'satService', kind: s.framing, baud: s.baud });
   open('sat');
   log(`listening to ${s.name} on ${(s.hz / 1e6).toFixed(4)} at ${s.baud} baud${s.framing === 'geoscan' ? ', looking for pictures' : ''}`);
@@ -2028,7 +2043,7 @@ function refreshPacketSats(): void {
   const note = q('#psat-note');
   if (note) {
     const up = p.sats.filter(s => s.el > -1).length;
-    note.textContent = !state.home ? 'allow location to sort these by what is overhead'
+    note.textContent = !hamHome() /* FORK */ ? 'allow location, or set your grid in Settings, to sort these by what is overhead'
       : p.sats.length ? `${up} of ${p.sats.length} above the horizon${p.bad ? ` · ${p.bad} frames failed their check` : ''}`
       : (p.note || 'fetching…');
   }
@@ -2638,7 +2653,7 @@ function attach(s: Scope): Scope {
 }
 
 /** Center of the waterfall span: the tuned frequency, except in HAM where the LO stays put and the channel moves. */
-const spanCenter = () => state.app === 'ham' ? state.hamLo : tunesInSpan() ? state.viewLo : state.freq;
+const spanCenter = () => hamRx() ? state.hamLo : tunesInSpan() ? state.viewLo : state.freq;
 /** FORK: the centre the worker's samples really have. A recording that cannot follow a tune outside itself plays as
  *  recorded, so decoders that name absolute frequencies (Dispatch, Sondes …) must be told the recording's centre. */
 const workerCentre = () => (radio instanceof FileRadio && radio.targetFreqHz ? radio.targetFreqHz : spanCenter());
@@ -2706,10 +2721,10 @@ function fitSignal(s: SeenSignal): void {
 /** Where the span was when a two-finger drag started, so the pan is absolute rather than accumulating. */
 let spanDragFrom = 0;
 function tunableScope(id: string, rows: number, spectrumHeight?: number): Scope {
-  const snap = state.app === 'ham' ? 100 : 1000;
+  const snap = hamRx() ? 100 : 1000;
   const hzAt = (f: number) => spanCenter() + (f - 0.5) * state.rate;
   // release on a classified signal: snap to its center and fit the filter; elsewhere: the frequency under the finger
-  const target = (f: number) => { const hz = Math.max(listenFloor(state.app === 'ham' ? HAM_GUARD : VIEW_GUARD), hzAt(f)), s = signalAt(hz); return s ? { hz: signalDial(s), s } : { hz: Math.round(hz / snap) * snap, s: null }; };
+  const target = (f: number) => { const hz = Math.max(listenFloor(hamRx() ? HAM_GUARD : VIEW_GUARD), hzAt(f)), s = signalAt(hz); return s ? { hz: signalDial(s), s } : { hz: Math.round(hz / snap) * snap, s: null }; };
   return new Scope($(id), 0, {
     rows, spectrumHeight,
     onTap: f => {
@@ -2717,11 +2732,11 @@ function tunableScope(id: string, rows: number, spectrumHeight?: number): Scope 
       if (state.app === 'pager' && state.pagerMulti) { worker?.postMessage({ type: 'hunt', cmd: 'pick', hz: hzAt(f) }); wakeAudio(); return; }
       // Prowl: a tap holds the hunt on what is under it
       if (state.app === 'prowl') { prowlHoldAt(target(f).hz); wakeAudio(); return; }
-      const t = target(f); if (t.s) fitSignal(t.s); handTune(t.hz, true); manualTuneHold(); wakeAudio();
+      const t = target(f); if (t.s && state.app !== 'sat' /* FORK: the service sets the mode */) fitSignal(t.s); handTune(t.hz, true); manualTuneHold(); wakeAudio();
     },
     onPreview: f => previewFreq(f === null ? null : target(f).hz),
     labelAt: (f, zoom = 1) => ((spanCenter() + (f - 0.5) * state.rate) / 1e6).toFixed(zoom >= 8 ? 5 : zoom >= 2 ? 4 : 3),
-    onChannel: state.app === 'ham' ? hamChannelEdges : undefined,
+    onChannel: hamRx() ? hamChannelEdges : undefined,
     onSlide: (f, done) => { const r = spanBarRange(); slideSpan(r.lo + f * (r.hi - r.lo), done); },
     onSpanStep: spanStep,
     canSpanStep: (dir) => spanStep(dir, true),
@@ -2738,7 +2753,7 @@ function tunableScope(id: string, rows: number, spectrumHeight?: number): Scope 
 /** ⌖: bring the view back to the tuned channel (HAM parks the LO its usual 250 kHz above it, Audio, Pagers and HD put it
  *  DIAL_SHIFT above, clear of the spike). */
 function recentreView(): void {
-  if (state.app === 'ham') {
+  if (hamRx()) {
     const h = state.ham; if (h.tab === 'monitor') { monitorOpen(); return; }
     const lo = hamLoFor(h.freq), d = lo - state.hamLo; if (!d) return;
     scope?.shiftSpan(d / state.rate); state.hamLo = lo; if (radio) radio.targetFreqHz = lo;
@@ -2755,13 +2770,15 @@ function recentreView(): void {
 let wheelAcc = 0;
 /** Channel raster under the dial: the band plan's step in HAM, the mode's natural spacing elsewhere. */
 function rasterStep(): number {
+  if (state.app === 'sat' && hamRx()) return state.ham.mode === 'NFM' ? 2_500 : 100;   // FORK: a satellite is never on a channel raster
   if (state.app !== 'ham') return state.mode === 'WFM' ? 100_000 : state.mode === 'NFM' ? 12_500 : state.mode === 'AM' ? 10_000 : state.mode === 'NONE' ? STEPS[stepIdx] : 1000;
   const band = bandOf(state.ham.freq);
   return band?.step ?? (state.ham.freq < 30e6 ? 500 : 12_500);
 }
 /** One notch = the filter width rounded to the raster (never less than a raster step), so a notch never skips a signal the filter could hold. */
 function wheelStep(): number {
-  const raster = rasterStep(), bw = state.app === 'ham' ? hamWidth() : CHANNEL_BW[state.mode];
+  const raster = rasterStep(), bw = hamRx() ? hamWidth() : CHANNEL_BW[state.mode];
+  if (state.app === 'sat') return raster;   // FORK
   return Math.max(raster, Math.round(bw / raster) * raster);
 }
 /** Sticky window the span bar covers: 24 spans wide, re-centered only when the span nears its edge (on release). */
@@ -2828,7 +2845,7 @@ function slideSpan(hz: number, done = true, clamp = true): void {
   if (state.app === 'ham' && state.ham.tab === 'monitor') { if (done && d) monitorOpen(state.hamLo + d); return; }
   if (d) {
     scope?.shiftSpan(d / state.rate);
-    if (state.app === 'ham') { state.hamLo += d; if (radio) radio.targetFreqHz = state.hamLo; hamSend(); refreshReadout(); refreshHamUi(); }
+    if (hamRx()) { state.hamLo += d; if (radio) radio.targetFreqHz = state.hamLo; hamSend(); refreshReadout(); refreshHamUi(); }
     // The launcher moves its view the same way the receiver does: the span slides and the tuned channel keeps
     // the frequency it had. Going through tune() instead would be clamped back inside the span, since a tap
     // there is deliberately not allowed to move the view.
@@ -2854,7 +2871,7 @@ function hamChannelEdges(loF: number, hiF: number, which: 'lo' | 'hi'): void {
 const CHANNEL_BW: Record<Mode, number> = { WFM: 200_000, NFM: 12_500, AM: 10_000, USB: 3_000, LSB: 3_000, NONE: 0 };
 /** The width of the channel marked on the waterfall: the mode's, or Live Eye's channel (it has no audio mode). */
 const chanBw = () => state.app === 'liveeye' ? EYE_RATE : CHANNEL_BW[state.mode];
-function refreshChannel(): void { if (state.app === 'ham') { refreshHamChannel(); return; } if (state.app === 'pager' && state.pagerMulti) { huntChannel(); return; } scope?.setChannel(chanBw() ? chanBw() / state.rate : null, tunesInSpan() ? 0.5 + (state.freq - state.viewLo) / state.rate : 0.5); }
+function refreshChannel(): void { if (hamRx()) { refreshHamChannel(); return; } if (state.app === 'pager' && state.pagerMulti) { huntChannel(); return; } scope?.setChannel(chanBw() ? chanBw() / state.rate : null, tunesInSpan() ? 0.5 + (state.freq - state.viewLo) / state.rate : 0.5); }
 
 // ---- HAM ---------------------------------------------------------------------------------------------------------
 const HAM_RATE = 1_920_000, HAM_GUARD = 120_000, HAM_LO_OFFSET = 250_000;
@@ -2909,6 +2926,14 @@ const hamLoFor = (hz: number) => Math.max(LO_FLOOR_HZ, hz + HAM_LO_OFFSET);
  * The satellite app. It was a tab inside HAM, which made no sense once there was more than one kind of satellite
  * to listen to: the amateur birds you track and talk through, and the constellations you simply receive.
  */
+/** FORK: Satellites borrows Ham Radio's receiver: its channel, mode and filter are kept and given back. */
+let hamKept: { freq: number; mode: HamMode; lo: number; hi: number; shift: number; digi: string; tab: string } | null = null;
+function hamKeep(): void { const h = state.ham; if (!hamKept) hamKept = { freq: h.freq, mode: h.mode, lo: h.lo, hi: h.hi, shift: h.shift, digi: h.digi.mode, tab: h.tab }; }
+function hamGiveBack(): void {
+  const h = state.ham, k = hamKept; hamKept = null; if (!k) return;
+  h.freq = k.freq; h.mode = k.mode; h.lo = k.lo; h.hi = k.hi; h.shift = k.shift; h.tab = h.tab === 'sat' ? k.tab as typeof h.tab : h.tab;   // LOG asked for from a packet row stays
+  if (h.digi.mode !== k.digi) { h.digi.mode = k.digi as typeof h.digi.mode; digiSend(); }
+}
 function satAppOpen(): void {
   const h = state.ham;
   h.tab = 'sat';
@@ -3067,7 +3092,7 @@ function refreshP25(): void {
 }
 function refreshFt8(): void {
   const g = state.ham.digi, el = q('#ft8-list'); if (!el) return;
-  el.innerHTML = g.ft8.length ? g.ft8.slice(0, 60).map((r, i) => `<div class="li tap ${i % 2 ? 'alt' : ''} ${/^CQ /.test(r.text) ? 'gold' : ''}" data-ft8i="${i}"><span class="row2"><span>${r.utc}  ${String(r.snr).padStart(3)}  ${r.dt.toFixed(1)}  ${r.hz}</span><span>${r.text}</span></span></div>`).join('') : g.mode === 'msk144' ? '<div class="empty">MSK144 decodes each meteor ping (a fraction of a second of signal) as it comes — tune a calling frequency below in USB (1500 Hz audio) · 6 m and 2 m suit a HackRF or an RTL-SDR with a vertical or a small Yagi; pings are best around dawn and during showers · tap a decode to log the station</div>' /* FORK: MSK144 */ : g.mode === 'q65' ? '<div class="empty">Q65 decodes after each T/R period, signals 200-3000 Hz (echoes up to 5.5 s late for EME) · set the period and submode the band uses · tap a decode to log the station</div>' /* FORK: Q65 */ : g.mode === 'jt9' ? '<div class="empty">JT9 decodes 53 s into each minute, signals 200-2700 Hz (on WSJT-X\'s shared JT65 / JT9 dials JT9 usually sits above JT65) · tap a decode to log the station</div>' /* FORK: JT9 */ : g.mode === 'jt65' ? '<div class="empty">JT65 decodes 52 s into each minute, signals 200-2700 Hz · tune a JT65 dial below in USB (most HF activity is JT65A) · tap a decode to log the station</div>' /* FORK: JT65 */ : g.mode === 'fst4' ? '<div class="empty">FST4 decodes at the end of each period (choose it above: 15 s to 30 min) within 100 Hz of the Rx frequency · mostly on 2200 m and 630 m, where the long periods dig signals out far below the noise · tap a decode to log the station</div>' /* FORK: FST4 */ : g.mode === 'fst4w' ? '<div class="empty">FST4W beacons decode at the end of each period (120 s to 30 min, chosen above), a few dB below WSPR\'s floor — tune a WSPR dial below (USB; 1400-1600 Hz up) · each line is call, grid, transmit power in dBm (a hashed call has none) · HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter</div>' /* FORK: FST4W */ : g.mode === 'wspr' ? '<div class="empty">WSPR beacons decode 115 s into each even UTC minute — tune a WSPR dial below (USB; the beacons are 1400-1600 Hz up) · each line is call, grid, transmit power in dBm · HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter</div>' /* FORK: WSPR */ : g.mode === 'ft4' ? '<div class="empty">FT4 decodes appear every 7.5 s — tune a band\'s FT4 frequency in USB (the buttons below) · tap a decode to log the station</div>' /* FORK: FT4 */ : '<div class="empty">FT8 decodes appear every 15 s — tune a band\'s FT8 frequency in USB (the FT8 chip does that) · tap a decode to log the station</div>';
+  el.innerHTML = g.ft8.length ? g.ft8.slice(0, 60).map((r, i) => `<div class="li tap ${i % 2 ? 'alt' : ''} ${/^CQ /.test(r.text) ? 'gold' : ''}" data-ft8i="${i}"><span class="row2"><span>${r.utc}  ${String(r.snr).padStart(3)}  ${r.dt.toFixed(1)}  ${r.hz}</span><span>${esc(r.text) /* FORK: a call in <brackets> was taken for markup and not shown */}</span></span></div>`).join('') : g.mode === 'msk144' ? '<div class="empty">MSK144 decodes each meteor ping (a fraction of a second of signal) as it comes — tune a calling frequency below in USB (1500 Hz audio) · 6 m and 2 m suit a HackRF or an RTL-SDR with a vertical or a small Yagi; pings are best around dawn and during showers · tap a decode to log the station</div>' /* FORK: MSK144 */ : g.mode === 'q65' ? '<div class="empty">Q65 decodes after each T/R period, signals 200-3000 Hz (echoes up to 5.5 s late for EME) · set the period and submode the band uses · tap a decode to log the station</div>' /* FORK: Q65 */ : g.mode === 'jt9' ? '<div class="empty">JT9 decodes 53 s into each minute, signals 200-2700 Hz (on WSJT-X\'s shared JT65 / JT9 dials JT9 usually sits above JT65) · tap a decode to log the station</div>' /* FORK: JT9 */ : g.mode === 'jt65' ? '<div class="empty">JT65 decodes 52 s into each minute, signals 200-2700 Hz · tune a JT65 dial below in USB (most HF activity is JT65A) · tap a decode to log the station</div>' /* FORK: JT65 */ : g.mode === 'fst4' ? '<div class="empty">FST4 decodes at the end of each period (choose it above: 15 s to 30 min) within 100 Hz of the Rx frequency · mostly on 2200 m and 630 m, where the long periods dig signals out far below the noise · tap a decode to log the station</div>' /* FORK: FST4 */ : g.mode === 'fst4w' ? '<div class="empty">FST4W beacons decode at the end of each period (120 s to 30 min, chosen above), a few dB below WSPR\'s floor — tune a WSPR dial below (USB; 1400-1600 Hz up) · each line is call, grid, transmit power in dBm (a hashed call has none) · HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter</div>' /* FORK: FST4W */ : g.mode === 'wspr' ? '<div class="empty">WSPR beacons decode 115 s into each even UTC minute — tune a WSPR dial below (USB; the beacons are 1400-1600 Hz up) · each line is call, grid, transmit power in dBm · HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter</div>' /* FORK: WSPR */ : g.mode === 'ft4' ? '<div class="empty">FT4 decodes appear every 7.5 s — tune a band\'s FT4 frequency in USB (the buttons below) · tap a decode to log the station</div>' /* FORK: FT4 */ : '<div class="empty">FT8 decodes appear every 15 s — tune a band\'s FT8 frequency in USB (the FT8 chip does that) · tap a decode to log the station</div>';
   qa<HTMLElement>('[data-ft8i]', el).forEach(row => row.onclick = () => { const r = g.ft8[Number(row.dataset.ft8i)]; if (!r) return; const tok = r.text.replace(/^CQ (DX|POTA|SOTA|[A-Z]{2}) /, 'CQ ').split(/\s+/); const call = g.mode === 'wspr' || g.mode === 'fst4w' /* FORK: a WSPR / FST4W spot is "CALL GRID dBm" */ ? tok[0] : tok[0] === 'CQ' ? tok[1] : tok[1] ?? tok[0]; const grid = tok.find(x => /^[A-R]{2}\d{2}$/.test(x)) ?? ''; logPrefill({ call: (call ?? '').replace(/^<|>$/g, ''), grid, rstR: String(r.snr), rstS: '', mode: 'FT8', notes: r.text }); });
 }
 let ft8Timer = 0;
@@ -3128,7 +3153,7 @@ function hamTune(hz: number): void {
     const mon = h.mon; if (mon.count) { const k = Math.round((hz - mon.first) / mon.spacing); if (k >= 0 && k < mon.count) { mon.lock = k; mon.mode = 'lock'; monitorSend(); refreshMonitorChips(); refreshMonitor(); } }
     return;
   }
-  h.freq = hz; state.freq = hz; setDial(hz);
+  h.freq = hz; state.freq = hz; if (state.app === 'ham') setDial(hz);   // FORK: a satellite's frequency is not the dial Audio and the rest share
   const off = hz - state.hamLo;
   // the LO moves when the channel would leave the span, or would take in the LO's spike with its filter
   if (Math.abs(off) > state.rate / 2 - HAM_GUARD || onSpike(hz, state.hamLo, hamWidth())) { state.hamLo = hamLoFor(hz); if (radio) radio.targetFreqHz = state.hamLo; }
@@ -3158,7 +3183,7 @@ function hamSend(): void {
 }
 /** Shade the demodulated pass band on the panadapter: SSB is one-sided, everything else symmetric. */
 function refreshHamChannel(): void {
-  const h = state.ham; if (!scope || state.app !== 'ham') return;
+  const h = state.ham; if (!scope || !hamRx()) return;
   let lo: number, hi: number;
   if (h.mode === 'USB') { lo = h.lo + h.shift; hi = h.hi + h.shift; }
   else if (h.mode === 'LSB') { lo = -(h.hi + h.shift); hi = -(h.lo + h.shift); }
@@ -3376,30 +3401,32 @@ function renderHam(view: HTMLElement): void {
 
 // ---- SATELLITE ---------------------------------------------------------------------------------------------------
 let satTimer = 0;
+/** FORK: how many orbits, how old, and why newer ones did not come. */
+const tleText = (n: number) => `${n} orbits · ${((h: number) => h < 1 ? 'fresh' : h < 48 ? `${Math.round(h)} h old` : `${Math.round(h / 24)} days old`)((Date.now() - tleState.at) / 3_600_000)}${tleState.error ? ` · newer ones not fetched: ${tleState.error}` : ''}`;
 function satOpen(): void {
   const s = state.ham.sat;
-  if (!state.home) requestGeo();
-  if (s.tles.size === 0) { s.status = 'fetching TLEs…'; fetchTles(SATS.map(x => x.norad)).then(m => { s.tles = m; s.status = `${m.size} TLEs`; satSkyAt = 0; satSkyPick(); satRefresh(true); }).catch(e => { s.status = `TLE fetch failed: ${(e as Error).message}`; satRefresh(); }); }   // FORK: + satSkyPick
+  requestGeo();   // FORK: as Ham Map does: at most every 10 minutes, and a saved fix from another day is refreshed
+  if (s.tles.size === 0) { s.status = 'fetching TLEs…'; fetchTles(SATS.map(x => x.norad)).then(m => { s.tles = m; s.status = tleText(m.size); satSkyAt = 0; satSkyPick(); satRefresh(true); }).catch(e => { s.status = `TLE fetch failed: ${(e as Error).message}`; satRefresh(); }); }   // FORK: + satSkyPick
   else satSkyPick();   // FORK: orbits already here: pick what is up now
 }
 // FORK: UP NOW & NEXT: every satellite above the horizon now, then the next to rise, for here (sat-sky.ts). Worked out
 // once a minute; the rows' times count down every second. Until you pick one by hand, opening the app picks the
 // highest satellite up now.
-let satSky: SkyRow[] = [], satSkyAt = 0, satPickedByHand = false;
+let satPassAt = '', satSky: SkyRow[] = [], satSkyAt = 0, satPickedByHand = false;
 function satSkyRows(): SkyRow[] {
   const s = state.ham.sat, now = Date.now();
-  if (s.tles.size && now - satSkyAt > 60_000) { const h = homeOr(state.home); satSky = skyList(SATS, s.tles, h.lat, h.lon, now); satSkyAt = now; }
+  if (s.tles.size && now - satSkyAt > 60_000) { const h = homeOr(hamHome()); satSky = skyList(SATS, s.tles, h.lat, h.lon, now); satSkyAt = now; }
   return satSky;
 }
 function satSkyPick(): void {
-  const s = state.ham.sat, best = satSkyRows().find(r => r.up);
+  const s = state.ham.sat, best = satSkyRows().find(r => r.up && !SATS.find(x => x.norad === r.norad)?.quiet /* FORK */);
   if (satPickedByHand || !best || best.norad === s.sel || state.app !== 'sat' || s.view !== 'track') return;
   s.sel = best.norad; s.svc = 0; s.passes = []; satApplyService();
   log(`Satellites: ${best.name} is up now, tuned to it`);
 }
 function satSkyDraw(): void {
   const el = q('#sat-sky'); if (!el) return;
-  const s = state.ham.sat, now = Date.now(), rows = satSkyRows().filter(r => r.los > now).slice(0, 6), h = homeOr(state.home);
+  const s = state.ham.sat, now = Date.now(), rows = satSkyRows().filter(r => r.los > now).slice(0, 6), h = homeOr(hamHome());
   const where = q('#sat-sky-where'); if (where) where.textContent = h.area ? `near ${HOME_AREA.short} · allow location for your exact spot` : 'from your location';
   const html = !s.tles.size ? '<div class="empty">waiting for orbit data…</div>'
     : rows.length ? rows.map((r, i) => `<div class="li ${i % 2 ? 'alt' : ''} ${r.up ? 'gold' : ''} ${r.norad === s.sel ? 'on' : ''}" data-skysat="${r.norad}" role="button" tabindex="0" style="cursor:pointer"><span class="row2"><span><b>${esc(r.name)}</b></span><span>${skyText(r, now)}</span></span></div>`).join('')
@@ -3418,15 +3445,21 @@ function satSel(): { def: typeof SATS[number]; svc: SatService; sgp: Sgp4 | null
 /** Put the receiver (and the worker's decoders) into the shape the selected service needs. */
 /** The FM squelch the ham receiver runs: Satellites' own while that app is open, else Ham Radio's. */
 function hamSql(): number { return state.app === 'sat' ? state.ham.sat.squelch : state.ham.squelch; }
+/** FORK: the packets heard, drawn in one place. The text comes off the air: always escaped. */
+function satPacketRows(): string { return state.ham.sat.packets.map((p, i) => `<div class="li tap ${i % 2 ? 'alt' : ''}">${esc(p)}</div>`).join(''); }
+function satPacket(line: string): void {
+  const s = state.ham.sat; s.packets.unshift(`${new Date().toTimeString().slice(0, 8)} ${line}`); if (s.packets.length > 100) s.packets.length = 100;
+  const pk = q('#sat-packet-list'); if (pk) pk.innerHTML = satPacketRows();
+}
 function satApplyService(): void {
   const h = state.ham, cur = satSel(); if (!cur) return;
   const k = cur.svc.kind;
   const mode: HamMode = k === 'linear' || cur.svc.digi /* FORK: FUNcube */ ? 'USB' : k === 'cw' ? 'CW' : 'NFM';
-  if (h.mode !== mode) hamSetMode(mode);
+  hamSetMode(mode);   // FORK: always: the weather birds' 40 kHz filter stayed on for the next satellite
   if (k === 'apt' || k === 'lrpt') { h.hi = 20_000; hamSend(); }
   worker?.postMessage({ type: 'satService', kind: k });
   if (k === 'sstv') { h.digi.mode = 'sstv'; digiSend(); } else if (cur.svc.digi) { h.digi.mode = cur.svc.digi; digiSend(); } else if (h.digi.mode === 'sstv' || h.digi.mode === 'funcube' /* FORK: FUNcube */) { h.digi.mode = 'off'; digiSend(); }
-  h.sat.packets = []; imgReset();
+  h.sat.packets = []; imgReset(); satOffset = 0;
   hamTune(cur.svc.down);
   const p = q('#sat-panel'); if (p) { (p as HTMLElement).hidden = !(k === 'packet' || k === 'sstv' || k === 'apt' || k === 'lrpt' || !!cur.svc.digi /* FORK */); }
   const pk = q('#sat-packets'); if (pk) { (pk as HTMLElement).hidden = k !== 'packet' && !cur.svc.digi /* FORK: FUNcube frames list here too */; }
@@ -3437,10 +3470,18 @@ function satApplyService(): void {
   const ro = q('#sat-rxonly'); if (ro) { (ro as HTMLElement).hidden = !cur.svc.up || !rxOnly; }
 }
 let satTrackAt = 0;
+/** FORK: how far from the service's own frequency you have tuned by hand (before Doppler), so tracking keeps your place in a
+ *  transponder's pass band instead of pulling you back to its middle. Zero again with another satellite or service. */
+let satOffset = 0;
+function satHandTune(hz: number): void {
+  const cur = satSel(), home = homeOr(hamHome());
+  if (cur) { const rr = cur.sgp ? look(cur.sgp, Date.now(), home.lat, home.lon).rangeRate : 0, shift = state.ham.sat.track ? doppler(cur.svc.down, rr) - cur.svc.down : 0; satOffset = Math.round(hz - shift - cur.svc.down); }
+  hamTune(hz); satRefresh();
+}
 /** The map in the SATELLITE tab: where the bird is now, its footprint, and the next 90 minutes of ground track. */
 function satMap(cur: NonNullable<ReturnType<typeof satSel>>): void {
   if (!geo || !cur.sgp) return;
-  const home = homeOr(state.home) /* FORK */, now = Date.now(), XKMPER = 6378.137;
+  const home = homeOr(hamHome()) /* FORK */, now = Date.now(), XKMPER = 6378.137;
   const l = look(cur.sgp, now, home.lat, home.lon);
   const label = `${cur.def.name} · el ${l.el.toFixed(0)}°`;   // FORK: the home area stands in for a fix
   geo.update([{ id: 'sat', lat: l.lat, lon: l.lon, label, kind: 'sat' }], 'sat');
@@ -3453,8 +3494,10 @@ function satMap(cur: NonNullable<ReturnType<typeof satSel>>): void {
   }
 }
 function satRefresh(recomputePasses = false): void {
-  const s = state.ham.sat, cur = satSel(), home = homeOr(state.home);   // FORK: the home area until the device gives a fix
+  const s = state.ham.sat, cur = satSel(), home = homeOr(hamHome());   // FORK: the home area until the device gives a fix
   const st = q('#sat-status'); if (st) st.textContent = s.status + (!home.area ? ` · ${home.lat.toFixed(2)}, ${home.lon.toFixed(2)}` : ` · no GPS fix, using ${HOME_AREA.name}`);
+  // FORK: passes belong to a place: a fix that comes in later, or a grid typed in, works them out again
+  const at = `${home.lat.toFixed(2)},${home.lon.toFixed(2)}`; if (at !== satPassAt) { satPassAt = at; satSkyAt = 0; recomputePasses = true; }
   satSkyDraw();   // FORK
   qa('[data-sat]').forEach(b => b.classList.toggle('on', Number(b.dataset.sat) === s.sel));
   const svcRow = q('#sat-services');
@@ -3476,9 +3519,9 @@ function satRefresh(recomputePasses = false): void {
   if (cur.def.retired) { if (info) info.innerHTML = `<div class="kv"><span>${cur.def.name}</span><span>${retiredText(cur.def)} · no longer transmitting · tuned so you can confirm the silence</span></div>`; const plr = q('#sat-passes'); if (plr) plr.innerHTML = '<div class="empty">retired · passes not listed</div>'; return; }
   if (!cur.sgp) { if (info) info.innerHTML = `<div class="kv"><span>${cur.def.name}</span><span>${s.tles.size ? 'no orbit data from CelesTrak — retired or renamed; the receiver is tuned anyway' : 'waiting for orbit data…'}</span></div>`; const pl0 = q('#sat-passes'); if (pl0) pl0.innerHTML = '<div class="empty">no TLE, no passes</div>'; return; }
   const now = Date.now(), l = look(cur.sgp, now, home.lat, home.lon);
-  const rx = doppler(svc.down, l.rangeRate), txf = svc.up ? dopplerUp(svc.up, l.rangeRate) : 0;
-  if (info) info.innerHTML = `<div class="kv"><span>Now</span><span>az ${l.az.toFixed(0)}° · el ${l.el.toFixed(1)}° · ${l.rangeKm.toFixed(0)} km · ${l.rangeRate >= 0 ? '+' : ''}${(l.rangeRate).toFixed(2)} km/s${l.el < 0 ? ' · below the horizon' : ''}</span></div><div class="kv"><span>Receive</span><span>${(svc.down / 1e6).toFixed(4)} → <b>${(rx / 1e6).toFixed(4)} MHz</b> (${rx - svc.down >= 0 ? '+' : ''}${rx - svc.down} Hz)</span></div>${svc.up ? `<div class="kv"><span>Transmit</span><span>${(svc.up / 1e6).toFixed(4)} → <b>${(txf / 1e6).toFixed(4)} MHz</b>${svc.tone ? ` · CTCSS ${svc.tone.toFixed(1)}` : ' · no tone'}</span></div>` : ''}<div class="kv"><span>Sub-point</span><span>${l.lat.toFixed(1)}, ${l.lon.toFixed(1)} · ${l.altKm.toFixed(0)} km</span></div>`;
-  if (recomputePasses || !s.passes.length) s.passes = passes(cur.sgp, home.lat, home.lon, now, 24);
+  const rx = doppler(svc.down + satOffset, l.rangeRate), txf = svc.up ? dopplerUp(svc.up, l.rangeRate) : 0;
+  if (info) info.innerHTML = `<div class="kv"><span>Now</span><span>az ${l.az.toFixed(0)}° · el ${l.el.toFixed(1)}° · ${l.rangeKm.toFixed(0)} km · ${l.rangeRate >= 0 ? '+' : ''}${(l.rangeRate).toFixed(2)} km/s${l.el < 0 ? ' · below the horizon' : ''}</span></div><div class="kv"><span>Receive</span><span>${(svc.down / 1e6).toFixed(4)} → <b>${(rx / 1e6).toFixed(4)} MHz</b> (${rx - satOffset - svc.down >= 0 ? '+' : ''}${rx - satOffset - svc.down} Hz${satOffset ? `, and ${satOffset > 0 ? '+' : ''}${satOffset} by hand` : ''})</span></div>${svc.up ? `<div class="kv"><span>Transmit</span><span>${(svc.up / 1e6).toFixed(4)} → <b>${(txf / 1e6).toFixed(4)} MHz</b>${svc.tone ? ` · CTCSS ${svc.tone.toFixed(1)}` : ' · no tone'}</span></div>` : ''}<div class="kv"><span>Sub-point</span><span>${l.lat.toFixed(1)}, ${l.lon.toFixed(1)} · ${l.altKm.toFixed(0)} km</span></div>`;
+  if (recomputePasses || !s.passes.length || s.passes[0].los < now - 60_000 /* FORK: a finished pass goes */) s.passes = passes(cur.sgp, home.lat, home.lon, now, 24);
   const pl = q('#sat-passes');
   if (pl) pl.innerHTML = s.passes.length ? s.passes.map((p, i) => { const a = new Date(p.aos), b = new Date(p.los); const live = now >= p.aos && now <= p.los; return `<div class="li ${i % 2 ? 'alt' : ''} ${live ? 'gold' : ''}"><span class="row2"><span>${live ? 'NOW · ' : ''}${a.getHours().toString().padStart(2, '0')}:${a.getMinutes().toString().padStart(2, '0')} → ${b.getHours().toString().padStart(2, '0')}:${b.getMinutes().toString().padStart(2, '0')} (${Math.round((p.los - p.aos) / 60000)} min)</span><span>max el ${p.maxEl.toFixed(0)}° · az ${p.aosAz.toFixed(0)}→${p.losAz.toFixed(0)}</span></span></div>`; }).join('') : '<div class="empty">no passes in the next 24 h</div>';
   if (s.track && s.dopplerOn && l.el > -5 && Math.abs(rx - state.ham.freq) > 25 && !state.ham.ptt.on) hamTune(rx);
@@ -3577,7 +3620,7 @@ function renderSat(view: HTMLElement, tabs: string): void {
   const satSq = () => qa<HTMLButtonElement>('[data-satsq]').forEach(b => b.classList.toggle('on', Number(b.dataset.satsq) === s.squelch));
   qa<HTMLButtonElement>('[data-satsq]', view).forEach(b => b.onclick = () => { s.squelch = Number(b.dataset.satsq); hamSend(); satSq(); });
   satSq();
-  $('sat-refresh').onclick = () => { try { localStorage.removeItem('mayhem.tle'); } catch { /* ignore */ } s.tles = new Map(); satOpen(); };
+  $('sat-refresh').onclick = () => { s.status = 'asking for newer orbits…'; satRefresh(); fetchTles(SATS.map(x => x.norad), true).then(m => { s.tles = m; s.status = tleText(m.size); satSkyAt = 0; satRefresh(true); }).catch(e => { s.status = `no newer orbits: ${(e as Error).message}`; satRefresh(); }); };   // FORK: the orbits in hand stay until better ones are here
   const ptt = $('sat-ptt');
   const satPtt = () => { const cur = satSel(), home = state.home; if (!cur || !cur.svc.up) return; const rr = home && cur.sgp ? look(cur.sgp, Date.now(), home.lat, home.lon).rangeRate : 0; pttStart(dopplerUp(cur.svc.up, rr), cur.svc.tone ?? 0, ptt); };
   ptt.onpointerdown = (e) => { e.preventDefault(); ptt.setPointerCapture(e.pointerId); satPtt(); };
@@ -3588,7 +3631,7 @@ function renderSat(view: HTMLElement, tabs: string): void {
   geo = new GeoMap($('sat-map'), { home: state.home, onPick: () => undefined, log }); satTrackAt = 0;
   clearInterval(satTimer); satTimer = window.setInterval(() => { if (!q('#sat-now')) { clearInterval(satTimer); return; } satRefresh(); }, 1000);
   refreshHamUi(); satApplyService(); satRefresh(true);
-  const pk = q('#sat-packet-list'); if (pk) { pk.innerHTML = s.packets.map((p, i) => `<div class="li tap ${i % 2 ? 'alt' : ''}">${p}</div>`).join(''); pk.onclick = (ev) => { const li = (ev.target as HTMLElement).closest('.li'); const m = li?.textContent?.match(/^\S+\s+([A-Z0-9-]+)>/); if (m) logPrefill({ call: m[1].replace(/-\d+$/, ''), mode: 'APRS', notes: li!.textContent!.slice(9) }); }; }
+  const pk = q('#sat-packet-list'); if (pk) { pk.innerHTML = satPacketRows(); pk.onclick = (ev) => { const li = (ev.target as HTMLElement).closest('.li'); const m = li?.textContent?.match(/^\S+\s+([A-Z0-9-]+)>/); if (m) logPrefill({ call: m[1].replace(/-\d+$/, ''), mode: 'APRS', notes: li!.textContent!.slice(9) }); }; }
 }
 
 // ---- Logbook: contacts, callsign details, ADIF -------------------------------------------------------------------
@@ -3610,7 +3653,7 @@ function logModeNow(): string {
   return h.mode === 'NFM' ? 'FM' : h.mode;
 }
 /** Conventional report for the mode: 59 for voice, 599 for CW and the keyboard modes, an SNR-style dB for FT8. */
-function rstDefault(mode: string): string { return /^(FM|NFM|AM|USB|LSB|SSB|DMR)$/.test(mode) ? '59' : /FT8/.test(mode) ? '-10' : '599'; }
+function rstDefault(mode: string): string { return /^(FM|NFM|AM|USB|LSB|SSB|DMR|DSTAR|YSF|P25|NXDN|M17|FREEDV.*)$/.test(mode) ? '59' : /^(FT8|FT4|FST4W?|JT\d+|Q65|WSPR|MSK144|JS8)/.test(mode) ? '' /* FORK: a measured dB, never an invented one */ : '599'; }
 function myGrid(): string { const s = state.ham.station; if (s.grid) return s.grid.toUpperCase(); return state.home ? latLonToGrid(state.home.lat, state.home.lon) : ''; }
 function myLatLon(): { lat: number; lon: number } | null { const s = state.ham.station; if (s.grid) return gridToLatLon(s.grid); return state.home; }
 /** What we know about a callsign, as one line of HTML: entity, worked-before, distance and bearing. */
@@ -3620,6 +3663,7 @@ function callInfoHtml(info: CallInfo | null, call: string): string {
   const worked = state.ham.log.entries.filter(q => parseCall(q.call).base === p.base).sort((a, b) => b.ts - a.ts);
   const parts: string[] = [];
   if (info) {
+    for (const k of ['name', 'class', 'country', 'continent', 'qth', 'grid', 'source'] as const) if (info[k]) info = { ...info, [k]: esc(info[k]!) };   // FORK: words from hamdb, callook and HamQTH
     parts.push(`<b>${info.base}</b>${info.prefix && info.prefix !== info.base.slice(0, info.prefix.length) ? ` (operating from ${info.prefix})` : ''}`);
     if (info.name) parts.push(info.name + (info.class ? ` · ${info.class}` : ''));
     if (info.country) parts.push(`${info.country}${info.continent ? ` · ${info.continent}` : ''}${info.cq ? ` · CQ ${info.cq}` : ''}${info.itu ? ` · ITU ${info.itu}` : ''}${info.utc !== undefined ? ` · UTC${-info.utc >= 0 ? '+' : '−'}${Math.abs(info.utc)}` : ''}`);
@@ -3630,7 +3674,7 @@ function callInfoHtml(info: CallInfo | null, call: string): string {
     else if (info.grid) parts.push(`grid ${info.grid}`);
     parts.push(`<span class="dim">${info.source}</span>`);
   }
-  if (worked.length) { const w = worked[0]; parts.push(`<span class="gold">worked ${worked.length}× · last ${new Date(w.ts).toISOString().slice(0, 10)} ${bandOfHz(w.freq)} ${w.mode}${w.name ? ` · ${w.name}` : ''}</span>`); }
+  if (worked.length) { const w = worked[0]; parts.push(`<span class="gold">worked ${worked.length}× · last ${new Date(w.ts).toISOString().slice(0, 10)} ${bandOfHz(w.freq)} ${esc(w.mode)}${w.name ? ` · ${esc(w.name)}` : ''}</span>`); }
   else parts.push('<span class="dim">new one — not in the log yet</span>');
   return parts.join('<br>');
 }
@@ -3655,9 +3699,12 @@ function logPrefill(p: Partial<typeof state.ham.log.draft>): void {
   const h = state.ham; Object.assign(h.log.draft, { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '' }, p); h.log.editing = ''; h.log.info = null;
   h.tab = 'log'; open('ham');
 }
+/** FORK: the mode the report boxes were filled for. */
+let logShown = '';
 function logDraftFromForm(): void {
   const d = state.ham.log.draft, v = (id: string) => (q(id) as HTMLInputElement | null)?.value ?? '';
-  d.call = v('#q-call').trim().toUpperCase(); d.rstS = v('#q-rsts').trim(); d.rstR = v('#q-rstr').trim(); d.name = v('#q-name').trim(); d.qth = v('#q-qth').trim(); d.grid = v('#q-grid').trim().toUpperCase(); d.notes = v('#q-notes').trim();
+  const def = rstDefault(d.mode || logShown || logModeNow()), typed = (x: string) => x === def ? '' : x;   // FORK: an untouched default is not kept: another mode has another one
+  d.call = v('#q-call').trim().toUpperCase(); d.rstS = typed(v('#q-rsts').trim()); d.rstR = typed(v('#q-rstr').trim()); d.name = v('#q-name').trim(); d.qth = v('#q-qth').trim(); d.grid = v('#q-grid').trim().toUpperCase(); d.notes = v('#q-notes').trim();
 }
 function logSave(): void {
   const h = state.ham; logDraftFromForm();
@@ -3665,7 +3712,7 @@ function logSave(): void {
   if (!call) { const el = q('#q-info'); if (el) el.innerHTML = '<span class="gold">a callsign, at least</span>'; return; }
   const existing = h.log.editing ? h.log.entries.find(x => x.id === h.log.editing) : undefined;
   const qso: Qso = existing ?? { id: `${Date.now()}-${call}`, call, ts: Date.now(), freq: h.freq, mode: d.mode || logModeNow(), rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '' };
-  Object.assign(qso, { call, rstS: d.rstS, rstR: d.rstR, name: d.name, qth: d.qth, grid: d.grid, notes: d.notes, country: h.log.info?.country ?? qso.country });
+  Object.assign(qso, { call, rstS: d.rstS || rstDefault(qso.mode), rstR: d.rstR || rstDefault(qso.mode), name: d.name, qth: d.qth, grid: d.grid, notes: d.notes, country: h.log.info?.country ?? qso.country });
   if (!existing) h.log.entries.unshift(qso);
   saveLog();
   h.log.editing = ''; Object.assign(d, { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '' }); h.log.info = null;
@@ -3699,13 +3746,14 @@ function logRefreshList(): void {
   const h = state.ham, list = q('#log-list'), stats = q('#log-stats'); if (!list) return;
   const e = h.log.entries;
   if (stats) { const calls = new Set(e.map(x => parseCall(x.call).base)).size, ents = new Set(e.map(x => x.country ?? offlineInfo(x.call).country).filter(Boolean)).size; stats.textContent = e.length ? `${e.length} QSO${e.length === 1 ? '' : 's'} · ${calls} callsign${calls === 1 ? '' : 's'} · ${ents} entit${ents === 1 ? 'y' : 'ies'}` : 'empty'; }
-  list.innerHTML = e.length ? e.slice(0, 300).map((x, i) => { const d = new Date(x.ts); return `<div class="li tap ${i % 2 ? 'alt' : ''} ${x.id === h.log.editing ? 'gold' : ''}" data-qso="${x.id}"><span class="row2"><span><b>${x.call}</b> ${d.toISOString().slice(0, 16).replace('T', ' ')}z · ${(x.freq / 1e6).toFixed(4)} ${x.mode}${x.rstS || x.rstR ? ` · ${x.rstS || '—'}/${x.rstR || '—'}` : ''}</span><span>${[x.name, x.qth, x.grid, x.country].filter(Boolean).join(' · ')} <button class="x" data-del="${x.id}" title="delete">✕</button></span></span></div>`; }).join('') : '<div class="empty">no contacts yet — work someone and LOG IT, or import an ADIF</div>';
+  list.innerHTML = e.length ? e.slice(0, 300).map((x, i) => { const d = new Date(x.ts); return `<div class="li tap ${i % 2 ? 'alt' : ''} ${x.id === h.log.editing ? 'gold' : ''}" data-qso="${esc(x.id)}"><span class="row2"><span><b>${esc(x.call)}</b> ${d.toISOString().slice(0, 16).replace('T', ' ')}z · ${(x.freq / 1e6).toFixed(4)} ${esc(x.mode)}${x.rstS || x.rstR ? ` · ${esc(x.rstS || '—')}/${esc(x.rstR || '—')}` : ''}</span><span>${esc([x.name, x.qth, x.grid, x.country].filter(Boolean).join(' · '))} <button class="x" data-del="${esc(x.id)}" title="delete">✕</button></span></span></div>`; }).join('') : '<div class="empty">no contacts yet — work someone and LOG IT, or import an ADIF</div>';
   qa<HTMLElement>('[data-qso]', list).forEach(r => r.onclick = (ev) => { if ((ev.target as HTMLElement).dataset.del) return; logEdit(r.dataset.qso!); });
   logMap();
   qa<HTMLElement>('[data-del]', list).forEach(b => b.onclick = (ev) => { ev.stopPropagation(); logDelete(b.dataset.del!); });
 }
 function renderLogForm(): void {
   const h = state.ham, d = h.log.draft, set = (id: string, v: string) => { const i = q(id) as HTMLInputElement | null; if (i) i.value = v; };
+  logShown = d.mode || logModeNow();   // FORK
   set('#q-call', d.call); set('#q-rsts', d.rstS || rstDefault(d.mode || logModeNow())); set('#q-rstr', d.rstR || rstDefault(d.mode || logModeNow())); set('#q-name', d.name); set('#q-qth', d.qth); set('#q-grid', d.grid); set('#q-notes', d.notes);
   const btn = q('#q-save'); if (btn) btn.textContent = h.log.editing ? 'SAVE CHANGES' : 'LOG IT';
   const when = q('#log-when'); if (when) when.textContent = h.log.editing ? 'editing an earlier contact' : `now · ${new Date().toISOString().slice(11, 16)}z · ${(h.freq / 1e6).toFixed(4)} MHz · ${d.mode || logModeNow()} · ${bandOfHz(h.freq) || 'out of band'}`;
@@ -3744,7 +3792,7 @@ function renderLog(view: HTMLElement, tabs: string): void {
   $('log-export').onclick = () => download(`mayhem-log-${new Date().toISOString().slice(0, 10)}.adi`, toAdif(h.log.entries, s.call, myGrid()));
   $('log-csv').onclick = () => download(`mayhem-log-${new Date().toISOString().slice(0, 10)}.csv`, 'call,utc,freq_mhz,band,mode,rst_sent,rst_rcvd,name,qth,grid,country,notes\n' + h.log.entries.map(x => [x.call, new Date(x.ts).toISOString(), (x.freq / 1e6).toFixed(6), bandOfHz(x.freq), x.mode, x.rstS, x.rstR, x.name, x.qth, x.grid, x.country ?? '', x.notes].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n') + '\n', 'text/csv');
   $('log-import').onclick = () => ($('log-file') as HTMLInputElement).click();
-  ($('log-file') as HTMLInputElement).onchange = async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; const got = fromAdif(await f.text()); const have = new Set(h.log.entries.map(x => x.id)); let n = 0; for (const x of got) if (!have.has(x.id)) { h.log.entries.push(x); n++; } h.log.entries.sort((a, b) => b.ts - a.ts); saveLog(); logRefreshList(); log(`imported ${n} contacts from ${f.name}`); };
+  ($('log-file') as HTMLInputElement).onchange = async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; const got = fromAdif(await f.text()); const same = (x: Qso) => `${x.call}|${Math.floor(x.ts / 60_000)}|${bandOfHz(x.freq)}`; /* FORK */ const have = new Set(h.log.entries.map(same)); let n = 0; for (const x of got) if (!have.has(same(x))) { have.add(same(x)); h.log.entries.push(x); n++; } h.log.entries.sort((a, b) => b.ts - a.ts); saveLog(); logRefreshList(); log(`imported ${n} contacts from ${f.name}`); };
   $('log-wipe').onclick = () => { if (confirm(`Delete all ${h.log.entries.length} contacts? Export an ADIF first if you want to keep them.`)) { h.log.entries = []; saveLog(); logRefreshList(); } };
   renderLogForm(); logRefreshList(); refreshHamUi();
   if (h.log.draft.call && !h.log.info) void logLookup();
@@ -7398,6 +7446,7 @@ function hpNote(text: string): void { hpUi.note = text; hpUi.noteUntil = Date.no
 const hpRes = new HamIdResolver();
 let hpResWired = false, hpBmRepeaters = false, hpLookAt = 0;
 async function hpLookups(now: number): Promise<void> {
+  hpHere.at = hamHome();   // FORK
   if (!hpResWired) { hpResWired = true; void loadTalkgroups(hpRes).then(n => { if (n) refreshHamPlus(true); }); }
   if (!hpBmRepeaters && hpUi.snap?.tiles.some(t => t.mode === 'DMR')) { hpBmRepeaters = true; void loadBrandmeisterRepeaters(hpRes).then(n => { if (n) refreshHamPlus(true); }); }
   if (now - hpLookAt < 4_000 || !(hpRes.wantedIds.size || hpRes.wanted.size || hpRes.wantedNxdn.size)) return;
@@ -7444,6 +7493,7 @@ function hpDwell(): void {
 function hpOpen(): void {
   hpUi.windows = hpWindows(hpUi.band, hpRate()); hpUi.idx = 0;
   configure('NONE', hpUi.windows[0].hz, hpRate(), 32, 40, true, 'hamplus');
+  hpSend({ cmd: 'spurs', step: hpOwnSpurStep() }); hpSend({ cmd: 'center', hz: hpUi.windows[0].hz });   // FORK: the worker's receiver keeps the centre of the app before
   hpPushPrefs(); hpPushParams();
   try { const k = JSON.parse(localStorage.getItem(HP_KNOWN) ?? 'null'); if (k) hpSend({ cmd: 'restore', saved: k }); } catch { /* storage blocked */ }
   if (hpUi.audioOn) void ensureAudio();
@@ -14608,10 +14658,12 @@ const HAM_LAYERS: [HamLayer, string][] = [['aprs', 'APRS'], ['ft8', 'FT8'], ['js
 const SPOT_COLOR: Record<HamSpot['mode'], string> = { FT8: '#4fc3f7', JS8: '#ffb74d', DV: '#ba68c8' /* FORK */ };
 /** When each APRS log line came in (parallel to logs.aprs), so the Ham Map log interleaves it with the grid decodes. */
 const aprsLogMs: number[] = [];
-const isSpotId = (id: string) => /^(ft8|js8):/.test(id);
+/** FORK: stations heard on the ground channel, and those heard through a satellite. */
+let aprsGround: typeof state.aprsStations = [], aprsSat: typeof state.aprsStations = [];
+const isSpotId = (id: string) => /^(ft8|js8|dv):/.test(id);   // FORK: + dv
 /** Where distances are measured from: your position, else the grid in Settings. */
 const hamHome = (): { lat: number; lon: number } | null => state.home ?? (myGrid() ? gridToLatLon(myGrid()) : null);
-const snrText = (n: number) => `${n > 0 ? '+' : ''}${n} dB`;
+const snrText = (n: number) => Number.isFinite(n) ? `${n > 0 ? '+' : ''}${n} dB` : '';   // FORK: a DV position has none
 hamSpots.subscribe(() => { if (state.app === 'aprs') { refreshList('aprs'); refreshAprs(); } });
 
 /** The log: APRS packets and the FT8 and JS8 decodes that carried a grid, newest first, each with its mode first. */
@@ -15011,8 +15063,9 @@ function renderStationCard(s: AprsStation | undefined): void {
   const hasPos = s.lat !== undefined && s.lon !== undefined;
   set('POSITION', hasPos ? `${s.lat!.toFixed(4)}, ${s.lon!.toFixed(4)}` : 'no position');
   set('GRID', hasPos ? latLonToGrid(s.lat!, s.lon!, 8) : '—');
-  if (state.home && hasPos) { const d = distanceBearing(state.home.lat, state.home.lon, s.lat!, s.lon!); set('FROM YOU', `${U.fmtDist(d.km)} · ${Math.round(d.deg)}°`); }
-  else set('FROM YOU', state.home ? '—' : 'allow location to see');
+  const from = hamHome();   // FORK: the grid in Settings counts too, as on the FT8 / JS8 card
+  if (from && hasPos) { const d = distanceBearing(from.lat, from.lon, s.lat!, s.lon!); set('FROM YOU', `${U.fmtDist(d.km)} · ${Math.round(d.deg)}°`); }
+  else set('FROM YOU', from ? '—' : 'allow location, or type your grid in Settings');
   set('COURSE', s.course !== undefined ? `${Math.round(s.course)}°` : '—');
   set('SPEED', s.speed !== undefined ? U.fmtSpeedKmh(s.speed * 1.852) : '—');
   set('ALTITUDE', s.alt !== undefined ? U.fmtAlt(s.alt) : '—');
@@ -15151,7 +15204,7 @@ function askDeleteCapture(name: string): void {
   $('cap-keep').onclick = close;
   $('cap-delete').onclick = () => { void removeCaptureMeta(name); worker?.postMessage({ type: 'capture', cmd: 'remove', name }); close(); };   // FORK: + its .sigmf-meta
 }
-function esc(s: string): string { return s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!)); }
+function esc(s: string): string { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)); }   // FORK: + the quote: it is used inside attributes too
 
 // ---- worker / audio / radio -----------------------------------------------------------------------------------
 function ensureWorker(): Worker {
@@ -15177,7 +15230,7 @@ function ensureWorker(): Worker {
       // a sweep steers its gain from the 'sweep' message instead: see there
       case 'health': { const lost = radio?.delivery.note(performance.now()) ?? '', pops = audioHealthNote(); const extra = [lost, pops].filter(Boolean).join(' · '); lastHealth = extra ? `${m.line} · ${extra}` : m.line; } loraDelivery(); lastLevel = m.levelDb; loraGain.level = state.app === 'lora' ? m.lora ?? null : null; refreshReadout(); if (state.app !== 'lookingglass' && state.app !== 'search' && state.app !== 'spectrum') agcStep(m.rms as number); log(`${state.board || 'HackRF'} ${lastHealth}`); if (m.audio) log(`audio: peak=${Math.round(m.audioPeak)}/32000 ${m.audioPeak > 2500 ? '- demod producing audio' : '- silent (no modulation / no signal)'}`); break;
       case 'log': log(m.line); break;
-      case 'packet': { if (state.app === 'ham') { const s = state.ham.sat; s.packets.unshift(`${new Date().toTimeString().slice(0, 8)} ${m.line as string}`); if (s.packets.length > 100) s.packets.length = 100; const pk = q('#sat-packet-list'); if (pk) pk.innerHTML = s.packets.map((p, i) => `<div class="li ${i % 2 ? 'alt' : ''}">${p}</div>`).join(''); break; }
+      case 'packet': { if (hamRx()) { satPacket(m.line as string); break; }
         const id = state.app ?? 'x', list = (logs[id] ??= []);
         // a repeat that completed a partial page takes the old line's place rather than adding a second
         const was = typeof m.replaces === 'string' ? list.indexOf(m.replaces) : -1;
@@ -15233,7 +15286,7 @@ function ensureWorker(): Worker {
       case 'same': onSameAlert(m); break;
       case 'nfmId': onNfmId(m as unknown as NfmId); break;
       case 'table': state.aisTable = m.rows; refreshAis(); break;
-      case 'stations': state.aprsStations = m.rows; refreshAprs(); break;
+      case 'stations': { if (m.sat) aprsSat = m.rows; else aprsGround = m.rows; const seen = new Set(aprsGround.map(x => x.call)); state.aprsStations = [...aprsGround, ...aprsSat.filter(x => !seen.has(x.call))]; refreshAprs(); break; }   // FORK
       case 'meters': meters.snap = m as MetersSnap; refreshMeters(); break;
       case 'uatUp': uatOnUp(new Uint8Array(m.msg as ArrayBuffer | Uint8Array as ArrayBuffer)); refreshUat(); break;
       case 'uatDown': uatOnDown(new Uint8Array(m.bytes as ArrayBuffer | Uint8Array as ArrayBuffer)); refreshUat(); break;
@@ -15349,7 +15402,7 @@ function ensureWorker(): Worker {
       case 'signals': if (scope && state.app === 'lora') scope.setSignals(loraScopeLabels());
         else if (scope && state.app !== 'lookingglass' && state.app !== 'search') { const c = spanCenter(); lastSignals = m.list as SeenSignal[]; (window as unknown as { mmSignals: SeenSignal[] }).mmSignals = lastSignals; launchAutoPick(); audioAutoPick(); if (state.app === 'prowl') refreshProwlTiles(); scope.setSignals((m.list as { hz: number; db: number; cls: string; conf: number; val: number }[]).map(s => ({ frac: 0.5 + (s.hz - c) / state.rate, val: s.val, text: `${(s.hz / 1e6).toFixed(3)}${s.cls ? ` ${s.cls}${s.conf < 0.6 ? '?' : ''}` : ''} ${Math.round(s.db)}dB` }))); } break;
       case 'monitor': onMonitor(m); break;
-      case 'digi': { if (m.from === 'FUNCUBE' && state.app === 'ham') { const s = state.ham.sat; s.packets.unshift(`${new Date().toTimeString().slice(0, 8)} ${esc((m.text as string).trim())}`); if (s.packets.length > 100) s.packets.length = 100; const pk = q('#sat-packet-list'); if (pk) pk.innerHTML = s.packets.map((p, i) => `<div class="li ${i % 2 ? 'alt' : ''}">${p}</div>`).join(''); }   // FORK: FUNcube frames in the satellite view
+      case 'digi': { if (m.from === 'FUNCUBE' && hamRx()) satPacket((m.text as string).trim());   // FORK: FUNcube frames in the satellite view
         const g = state.ham.digi; g.text += m.text as string; if (g.text.length > 4000) g.text = g.text.slice(-3000); const el = q('#digi-text'); if (el) { el.textContent = g.text; el.scrollTop = el.scrollHeight; } break; }
       case 'digiStatus': {
         const g = state.ham.digi;
@@ -15699,8 +15752,8 @@ async function openAudioIn(): Promise<void> {
     await ensureAudio();
     const w = ensureWorker();
     const r = new AudioRadio(src, w, { onLog: log, onStatus: s => { text.textContent = s; state.board = r.label; state.firmware = ''; setStatus(s, true); } }, {
-      mode: () => (state.app === 'ham' ? state.ham.mode : state.mode),
-      channelHz: () => (state.app === 'ham' ? state.ham.freq : state.freq),
+      mode: () => (hamRx() ? state.ham.mode : state.mode),
+      channelHz: () => (hamRx() ? state.ham.freq : state.freq),
     });
     radio = r; radioDev = null; state.board = r.label; state.biast = false;
     r.targetRateHz = nearestRate(r.limits, state.rate);
@@ -15878,7 +15931,7 @@ function bindDesktop(): void {
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     const tunable = !state.app || state.app === 'audio' || state.app === 'capture' || state.app === 'pager' || state.app === 'aprs' || state.app === 'ais' || state.app === 'ert' || state.app === 'lora' || state.app === 'acars' || state.app === 'devices' || state.app === 'analyzer' || state.app === 'navaid' /* FORK */ || state.app === 'liveeye';
     // start typing a number (or F) to key in a frequency; a focused readout digit already took its own keystroke
-    if ((tunable || state.app === 'ham') && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && /^[0-9.,fF]$/.test(e.key)) {
+    if ((tunable || hamRx()) && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && /^[0-9.,fF]$/.test(e.key)) {
       freqEntry(/[fF]/.test(e.key) ? '' : e.key); e.preventDefault(); return;
     }
     switch (e.key) {
@@ -15962,7 +16015,7 @@ function bindDesktop(): void {
     wheelAcc += e.deltaY;
     const notches = Math.trunc(wheelAcc / 100); if (!notches) return;
     wheelAcc -= notches * 100;
-    const step = wheelStep(), raster = rasterStep(), cur = state.app === 'ham' ? state.ham.freq : state.freq;
+    const step = wheelStep(), raster = rasterStep(), cur = hamRx() ? state.ham.freq : state.freq;
     tune(Math.round((cur - notches * (e.shiftKey ? 10 : 1) * step) / raster) * raster);   // one filter width per notch, on the raster
   }, { passive: false });
 }

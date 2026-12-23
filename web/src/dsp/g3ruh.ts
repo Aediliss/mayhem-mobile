@@ -65,6 +65,8 @@ function asText(b: Uint8Array): string {
 
 export class G3ruhDecoder implements IqProcessor {
   readonly wantsFm = true;
+  /** FORK: 9600 Bd with 3 kHz deviation, and what Doppler is left, do not fit the 6 kHz of a voice filter. */
+  readonly minHalf = 12_000;
   private fmRate = 0;
   private baud = 9600;
   private sync = new BitSync(9600, 48_000);

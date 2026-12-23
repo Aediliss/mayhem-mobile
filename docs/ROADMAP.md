@@ -1673,3 +1673,13 @@ for "or later" first.
   63 flights through real winter winds over the USA, heard from the launch on, median miss at 5 km / 3 km / 1.5 km up: 1.7 / 1.2 / 0.6 km; first heard at 10 km on
   the way up: 5.0 / 3.2 / 1.0 km (upstream's forecast: 13.7 / 5.5 / 2.4 km). At burst it can still be 14-18 km off. The stated circle holds the landing
   in roughly three flights of four. Hardware, not yet run: follow one flight down and compare with SondeHub's landing place.
+- **Ham apps: what a listener ran into** (`web/test/ham-suite.test.ts`): Repeaters hears again after a visit to another app (its receiver kept
+  the other app's centre frequency). Satellites: packets and FUNcube frames reach the screen, a tap or a hand tune moves the receiver
+  and keeps its place while Doppler is followed, a weather bird's wide filter does not stay on, the 9600 Bd list sets FM
+  and follows Doppler, Ham Radio gets its own frequency back, a refusal from CelesTrak no longer wipes the orbits in
+  hand, a pass under way shows its real rise and height, and birds hardly anyone hears are not picked for you. The space
+  station's packets are on 437.825 MHz (ARISS status page, 22 Dec 2026), AO-123 is new in the list. One position for all of them: the last fix, then the grid in Settings,
+  then the built-in area. Logbook: words from an imported file cannot run as script, your own export comes back once, no invented
+  report for FT8. Fox Hunt: a direction looked at again takes the level heard now. Ham Map: digital voice positions open their card, and stations heard
+  through a satellite stay beside those on the ground. Callsigns of US islands and bases. Checked in Chrome with a simulated radio before and after.
+  Hardware, not yet run: a space station pass on 437.825 with TRACK DOPPLER; Fox Hunt on a known carrier from two places.

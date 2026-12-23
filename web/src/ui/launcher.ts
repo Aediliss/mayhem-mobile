@@ -24,15 +24,15 @@ export const LAUNCH_GROUPS: LaunchGroup[] = [
 const ALSO: Record<string, string> = {
   audio: 'fm am radio music broadcast listen scanner station news talk sports noaa weather radio wx', hd: 'fm digital nrsc', dab: 'digital radio europe', drm: 'shortwave digital',
   amhd: 'am digital', atsc: 'television tv', atsc3: 'television tv', atvx: 'television tv', prowl: 'voice scanner',
-  fleet: 'police fire ems trunking scanner radio sheriff cops ambulance firefighters 911 emergency', pager: 'hospital', ham: 'amateur radio ft8 cw ssb digital modes freedv sstv rtty psk',
-  hamplus: 'amateur ham', cb: 'citizens band trucker truck driver highway channel 19 two way radio', gmrs: 'frs murs family radio walkie talkie walkietalkie two way radio', js8: 'amateur ham chat', aprs: 'amateur ham map position',
+  fleet: 'police fire ems trunking scanner radio sheriff cops ambulance firefighters 911 emergency', pager: 'hospital', ham: 'amateur radio ft8 cw morse ssb digital modes freedv sstv rtty psk 2m 70cm hf 146.52 simplex logbook log qso adif callsign lookup license',
+  hamplus: 'amateur ham 2m 70cm repeater dmr d-star dstar fusion ysf p25 nxdn m17 net skywarn hand-held handheld ht', cb: 'citizens band trucker truck driver highway channel 19 two way radio', gmrs: 'frs murs family radio walkie talkie walkietalkie two way radio', js8: 'amateur ham chat', aprs: 'amateur ham map position',
   adsb: 'planes aircraft airplanes jets helicopters flight tracker mode s', airband: 'tower atis ground approach aviation am planes', duplex: 'antenna swr vswr filter cable loss sweep pluto', doppler: 'radar doppler motion pluto', military: 'air force navy hf skyking eam uhf aircraft', liveeye: 'eye diagram symbol fsk modulation digital constellation', uat: 'planes aircraft weather', acars: 'planes aircraft messages hfdl vdl2', adsl: 'planes flarm',
   navaid: 'vor ils aviation', ais: 'boats vessels marine', dsc: 'boats marine distress', navtex: 'marine weather', beacons: 'distress sos',
-  sat: 'noaa apt weather satellite iss', satcom: 'inmarsat', iridium: 'satellite phone', goes: 'weather satellite', meteor: 'weather satellite',
+  sat: 'noaa apt weather satellite iss space station amsat ham amateur packet cubesat sstv', satcom: 'inmarsat', iridium: 'satellite phone', goes: 'weather satellite', meteor: 'weather satellite',
   sondes: 'balloon weather', cell: 'lte 4g phone', gsm: '2g phone', nr: '5g phone', dect: 'cordless phone', btle: 'bluetooth airtag tracker',
   btbr: 'bluetooth', wlan: 'wifi wi-fi zigbee', halow: 'wifi wi-fi 802.11ah s1g iot sub-ghz 900 868 915', nrf: 'keyboard mouse', lora: 'meshtastic', droneid: 'drone dji remote id', fpv: 'drone video camera',
   devices: 'car keys key fob keyfob remote control garage door opener gate doorbell thermometer weather station tpms tire pressure sensor 315 433', ert: 'power electric electricity gas water meter smart', trains: 'railroad railway locomotive',
-  spectrum: 'analyzer', search: 'scan', lookingglass: 'sweep', analyzer: 'ook decode bits', capture: 'record iq', fox: 'direction finding',
+  spectrum: 'analyzer', search: 'scan', lookingglass: 'sweep', analyzer: 'ook decode bits', capture: 'record iq', fox: 'direction finding ham hidden transmitter hunt bearing',
   jam: 'jammer interference', gps: 'jammer spoofing', survey: 'baseline report', transmit: 'tx', troll: 'tx',
 };
 

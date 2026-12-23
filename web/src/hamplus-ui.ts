@@ -39,8 +39,10 @@ export const HAM_NAMER: HpNamer = { chan: hpMhz, name: t => hpName(t), meta: r =
 const pill = (text: string, cls = '') => `<em class="hp-pill ${cls}">${esc(text)}</em>`;
 
 /** What the directories say about a transmission's identity (null without a resolver or an identity). */
+/** FORK: where you are: the page keeps it. The world's repeater list has the same frequency thousands of times. */
+export const hpHere: { at: { lat: number; lon: number } | null } = { at: null };
 export function hpResolve(res: HamIdResolver | null | undefined, id: HamIdent | null, hz: number): Resolved | null {
-  return res && id ? res.resolveIdent(id, { hz }) : null;
+  return res && id ? res.resolveIdent(id, { hz, ...(hpHere.at ?? {}) }) : null;
 }
 /** A talker as a line names them: the callsign (with the radio ID when both are known), else the alias, else the ID. */
 export function hpIdentWho(id: HamIdent, r: Resolved | null = null): string {

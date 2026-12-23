@@ -11,13 +11,15 @@ export class FoxPlot {
   readonly sectors: (FoxSector | null)[] = new Array(36).fill(null);
   /** Levels older than this are dropped (the fox, or you, moved). */
   maxAgeMs = 120_000;
+  /** FORK: within this time a sector keeps its best level (a fox that keys on and off); after it, the newest. */
+  renewMs = 10_000;
   /** 'peak': the strongest side (a directional antenna, or the radio held against the body); 'null': the weakest (a
    *  loop or null antenna). */
   mode: 'peak' | 'null' = 'peak';
   add(bearingDeg: number, levelDb: number, now = Date.now()): void {
     const b = ((bearingDeg % 360) + 360) % 360, i = Math.floor(b / 10) % 36, s = this.sectors[i];
-    if (!s || now - s.ms > this.maxAgeMs || (this.mode === 'peak' ? levelDb > s.levelDb : levelDb < s.levelDb)) this.sectors[i] = { deg: i * 10 + 5, levelDb, ms: now };
-    else s.ms = now;
+    // FORK: looking that way again after renewMs takes what is heard now: an old peak was renewed by every weaker level and never went
+    if (!s || now - s.ms > this.renewMs || (this.mode === 'peak' ? levelDb > s.levelDb : levelDb < s.levelDb)) this.sectors[i] = { deg: i * 10 + 5, levelDb, ms: now };
   }
   clear(): void { this.sectors.fill(null); }
   live(now = Date.now()): FoxSector[] { return this.sectors.filter((s): s is FoxSector => !!s && now - s.ms <= this.maxAgeMs); }
