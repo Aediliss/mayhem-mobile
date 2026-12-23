@@ -6,9 +6,29 @@
  * floor that climbs is what takes it off a carrier that never stops.
  * Only the channel's own bins count, so a strong neighbor does not open it, and what stands still at the span's center (the
  * radio's own spike, when the channel is tuned right on it) is taken out.
+ * The noise is the span's, or the noise right beside the channel where that is higher: power supplies lay humps of it across
+ * a band (heard on a real antenna: 5 to 10 dB over a megahertz, one every 2.4 MHz), and an empty channel on one is still empty.
  */
 /** The channel each mode listens to, Hz from its frequency. */
 const EDGES: Record<string, readonly [number, number] | undefined> = { WFM: [-100e3, 100e3], NFM: [-6250, 6250], AM: [-5000, 5000], USB: [0, 3000], LSB: [-3000, 0] };
+
+/**
+ * The noise a channel stands in, dB, from a row of the spectrum in dB (the span's low end first) and the row's median: the
+ * middle bin beside the channel, on the quieter side, when that is over the median. A channel's width next to it is left out
+ * (a wider signal reaches there), and 50 kHz looked at, so stations on some of the next channels do not count as noise.
+ * WFM keeps the median: its neighbors fill what is beside it.
+ */
+export function noiseBeside(row: Float32Array, median: number, rate: number, mode: string, offsetHz: number): number {
+  const n = row.length, e = EDGES[mode];
+  if (!e || mode === 'WFM') return median;
+  const gap = Math.max(12_500, e[1] - e[0]), at = (hz: number) => Math.round(n * (0.5 + (offsetHz + hz) / rate));
+  const side = (lo: number, hi: number) => {
+    const a = at(lo), b = at(hi);
+    return a < 0 || b >= n || b - a < 5 ? Infinity : row.slice(a, b + 1).sort()[(b - a + 1) >> 1];
+  };
+  const by = Math.min(side(e[0] - gap - 50_000, e[0] - gap), side(e[1] + gap, e[1] + gap + 50_000));
+  return by === Infinity ? median : Math.max(median, by);
+}
 
 export class ChannelSquelch {
   /** dB over the noise at the last reading; NaN when the span is too narrow to show any noise beside the channel. */
@@ -22,8 +42,8 @@ export class ChannelSquelch {
     for (let k = 0; k < 3; k++) { const i = (k - 1 + re.length) % re.length; this.re[k] += re[i]; this.im[k] += im[i]; }
   }
 
-  /** `acc`: accumulatePower()'s sum of `frames` transforms; `median`: of powerDbFrom()'s row made from it. */
-  read(acc: Float32Array, frames: number, median: number, rate: number, mode: string, offsetHz: number): void {
+  /** `acc`: accumulatePower()'s sum of `frames` transforms; `noise`: noiseBeside() of powerDbFrom()'s row made from it. */
+  read(acc: Float32Array, frames: number, noise: number, rate: number, mode: string, offsetHz: number): void {
     const n = acc.length, e = EDGES[mode];
     if (!e || 3 * (e[1] - e[0]) > rate) this.over = NaN;
     else {
@@ -34,7 +54,7 @@ export class ChannelSquelch {
         sum += acc[i] - (k >= 0 && k < 3 ? (this.re[k] ** 2 + this.im[k] ** 2) / frames : 0);
       }
       // 0.7 dB: what taking the stronger of two bins adds to the row's noise (ham/noise.ts)
-      this.over = 10 * Math.log10(Math.max(sum, 0) / (hi - lo + 1) / frames + 1e-9) - (median - 0.7);
+      this.over = 10 * Math.log10(Math.max(sum, 0) / (hi - lo + 1) / frames + 1e-9) - (noise - 0.7);
     }
     this.restart();
   }
