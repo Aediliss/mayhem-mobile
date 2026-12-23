@@ -1,6 +1,7 @@
 /** Mayhem Mobile — web. Launcher, screens, WebUSB radio, DSP worker, audio, skins. */
 import { hamdrmPanelHtml, hamdrmInfo, hamdrmFile, hamdrmRedraw } from './hamdrm-ui.js';   // FORK: digital SSTV
 import { wefaxTilesHtml, keepChart } from './ui/ham-panels.js';   // FORK: weather fax stations
+import { connectHelp, NO_ANSWER, ZADIG_SITE } from './ui/connect-help.js';   // FORK: plain words when a radio does not connect
 import { openKeypad, FREQ_UNITS, freqAuto } from './keypad.js';
 import { BB_FILTER_BW, HackRf, HACKRF_FILTERS, isHackRf, isMayhemSerial, MAYHEM_SERIAL_FILTER } from './hackrf.js';
 import { RTL_MAX_GAIN_DB, RTLSDR_FILTERS, RTLSDR_READY, RtlSdr, isRtlSdr } from './rtlsdr.js';
@@ -570,8 +571,17 @@ function toggleMute(): void {
   if (muteGain) muteGain.gain.value = state.muted ? 0 : 1;
   refreshShell();
 }
+/** FORK: the moment a radio connects or goes: old help leaves the screen, and an open card stops saying the opposite. */
+function radioCame(connected: boolean): void {
+  if (connected) hideHint(); else lastHealth = '';
+  const said = q('#lamp b')?.textContent;
+  if (connected && said === 'NO RADIO') setLamp(state.app ? 'LISTENING' : 'LIVE', state.app ? 'amber' : 'ok', !!state.app);
+  else if (!connected && (said === 'LISTENING' || said === 'LIVE')) setLamp('NO RADIO');
+}
 function setStatus(s: string, connected: boolean): void {
+  const changed = connected !== state.connected;   // FORK
   state.connected = connected;
+  if (changed) { radioCame(connected); refreshReadout(); }   // FORK
   $('status').textContent = s;
   $('dot').className = 'dot ' + (connected ? 'on' : 'off');
   $('board').textContent = state.board ? `${state.board} · ${state.firmware}` : 'no device';
@@ -3928,7 +3938,8 @@ let ppSwitchedAt = 0;
  * to use it, it cannot connect on its own, so say plainly that one tap is needed, once.
  */
 function expectHackRfBack(): void {
-  setTimeout(() => { if (!radio?.running && ppSwitchedAt) setStatus('PortaPack is in HackRF mode, tap CONNECT once to allow it', false); }, 12_000);
+  showHint(new Error('Your PortaPack is restarting in HackRF mode. Give it a few seconds.'));   // FORK: the status line is never on screen
+  setTimeout(() => { if (!radio?.running && ppSwitchedAt) { setStatus('PortaPack is in HackRF mode, tap CONNECT once to allow it', false); if (!connecting) showHint(new Error('Almost there. Tap CONNECT once more and pick the HackRF. Your browser only asks this the first time.')); } }, 12_000);   // FORK: said on screen too
 }
 async function portapackToHackRf(d?: USBDevice): Promise<boolean> {
   if (d && (await portapackViaWebUsb(d))) {
@@ -14196,7 +14207,7 @@ const dataSourcesHtml = (index: string[] | null) => atlasCredits(index).map(t =>
 /** Settings' own controls: search, jumps, the radio card, and the rows for the app it was opened over. */
 function bindSettings(view: HTMLElement): void {
   const on = (id: string, f: () => void) => { const el = q<HTMLElement>('#' + id, view); if (el) el.onclick = f; };
-  on('set-connect', () => $('connect').click());
+  on('set-connect', () => { if (!radio?.running) closeSettings(); $('connect').click(); });   // FORK: any help shows on the page behind
   on('set-log', () => $('log-toggle').click());
   on('set-fw', () => void openFirmware());
   on('set-rds', () => { rdsWanted = !rdsWanted; if (!rdsWanted) lastRds = null; sendRds(); refreshSettings(); });
@@ -14356,7 +14367,7 @@ function refreshReadout(): void {
   highlightBands();
   refreshFav();
   const h = q('#health'); if (h && lastHealth) h.textContent = lastHealth;
-  const ll = q('#launch-line'); if (ll) ll.textContent = lastHealth ? `${(state.freq / 1e6).toFixed(3)} MHz${state.mode === 'NONE' ? '' : ` ${state.mode}`} · ${lastHealth}` : 'no IQ yet, connect a HackRF, an RTL-SDR or a PlutoSDR';
+  const ll = q('#launch-line'); if (ll) { ll.textContent = state.connected ? `${state.board || 'Radio'} connected · ${(state.freq / 1e6).toFixed(3)} MHz${state.mode === 'NONE' ? '' : ` ${state.mode}`}` : 'No radio connected yet'; ll.title = lastHealth; }   // FORK: plain words; the numbers are its tooltip
   if (!meterOwned()) setMeter(lastLevel / 40, `SIGNAL +${Math.max(0, Math.round(lastLevel))} dB`);
   refreshAntenna();   // FORK
 }
@@ -15429,6 +15440,7 @@ async function ensureAudio(): Promise<void> {
   // later resume() runs inside one. Awaited, that parked the radio's start-up behind audio forever, because the
   // listener that makes that later call (armAudioResume) was only set up after this line.
   armAudioResume();
+  setTimeout(() => { if (audioCtx?.state === 'suspended' && radio?.running) { showHint(new Error('Your radio is on. Click anywhere to hear it.')); addEventListener('pointerdown', hideHint, { once: true }); } }, 1_500);   // FORK
   void audioCtx.resume().catch(() => { /* resumed on the first gesture instead */ });
 }
 let audioArmed = false;
@@ -15490,6 +15502,7 @@ async function connect(dev?: USBDevice): Promise<void> {
   if (connecting) return;
   connecting = true;
   hideHint();                       // a fresh attempt clears a stale hint from the last one
+  let why = '', slow = 0; radioPulled = false;   // FORK: the driver's last words, and the "not answering" timer
   try {
     // A device this origin was already granted skips the chooser (and works without a click gesture).
     const d = dev ?? await preferredRadio()
@@ -15498,16 +15511,18 @@ async function connect(dev?: USBDevice): Promise<void> {
     if (isMayhemSerial(d)) {
       log('That is a PortaPack in Mayhem serial mode.');
       setStatus('PortaPack in Mayhem mode, switching…', false);
-      if (!(await portapackToHackRf(d))) { setStatus('PortaPack in serial mode, tap HackRF on its screen', false); showHint(new Error('PortaPack in Mayhem mode. CONNECT could not switch it. On the PortaPack, choose HackRF mode.')); }
+      if (!(await portapackToHackRf(d))) { setStatus('PortaPack in serial mode, tap HackRF on its screen', false); showHint(new Error('Your PortaPack did not switch by itself. On its screen tap HackRF, then tap CONNECT here.')); /* FORK: wording */ }
       return;
     }
+    // FORK: the button reads DISCONNECT once the radio is open. Not on Android, where its own permission question can be up.
+    if (platform() !== 'android') slow = window.setTimeout(() => { if (btn.textContent === 'CONNECT') showConnectHelp({ name: NO_ANSWER, message: '' }); }, 8_000);
     await ensureAudio();
     const w = ensureWorker();
     const events = {
       onIq: (buf: Int8Array) => { duplexTap?.(buf); w.postMessage({ type: 'iq', buf: buf.buffer }, [buf.buffer]); },
       // after the buffers around it, so the worker can place it
       onGap: (g: Gap) => { duplexGap?.(); w.postMessage({ type: 'gap', ...g }); },
-      onLog: log,
+      onLog: (l: string) => { if (/ error: |giving up/.test(l)) why = l; log(l); },   // FORK: kept for the help
     };
     if (isRtlSdr(d)) {
       if (!RTLSDR_READY) {
@@ -15553,8 +15568,9 @@ async function connect(dev?: USBDevice): Promise<void> {
     const err = e as Error;
     log(`connect failed: ${err.message}`);
     setStatus(err.name === 'NotFoundError' ? 'no device chosen' : `error: ${err.message}`, false);
-    showHint(err);
+    showConnectHelp(err);   // FORK
   } finally {
+    clearTimeout(slow); if (why && !radioUserOff && !radioPulled) showConnectHelp({ name: 'Error', message: why });   // FORK
     connecting = false;
     btn.textContent = 'CONNECT';
     setStatus(state.board ? `${state.board} disconnected` : 'disconnected', false);
@@ -15771,32 +15787,29 @@ function platform(): 'windows' | 'mac' | 'linux' | 'android' | 'other' {
   if (/Linux|CrOS/i.test(ua)) return 'linux';
   return 'other';
 }
+/** FORK: the radio in use was unplugged, so whatever its driver says next is only an echo of that. */
+let radioPulled = false;
+/** FORK: why CONNECT did not work, or why the radio stopped, in plain words (ui/connect-help.ts). */
+function showConnectHelp(err: { name: string; message: string }): void {
+  const name = lastTried && isRtlSdr(lastTried) ? 'RTL-SDR' : lastTried && isPluto(lastTried) ? 'Pluto' : 'HackRF';
+  showHint(new Error(connectHelp(err, platform(), name, Date.now() - ppSwitchedAt < 30_000)));
+}
+/** FORK: the message box shows whatever it is given; upstream dropped any text it did not recognise. Help stays until a
+ *  radio connects, CONNECT is tapped or it is closed; only a tip given while a radio runs leaves by itself. */
 function showHint(err: Error): void {
-  const os = platform();
-  const box = $('hint');
-  const notListed = err.name === 'NotFoundError';
-  const busy = /claim|access denied|busy|in use|failed to open/i.test(err.message) || err.name === 'NetworkError' || err.name === 'SecurityError';
-  let text = '';
-  if (notListed) {
-    text = 'The chooser showed no HackRF, RTL-SDR or Pluto. Check the USB cable carries data, then: ';
-    if (os === 'windows') text += 'on Windows the radio must be bound to the WinUSB driver. Run Zadig, Options, List All Devices, pick "HackRF One" (for an RTL-SDR the "Bulk-In, Interface (Interface 0)" entry, for a Pluto its "IIO (Interface 5)" entry, leaving its other interfaces alone), choose WinUSB, Replace Driver (a libusbK or libusb-win32 binding hides it from the browser).';
-    else if (os === 'linux') text += 'on Linux add the udev rule the hackrf package ships (53-hackrf.rules) or run the browser as a user in the plugdev group, then replug.';
-    else if (os === 'mac') text += 'on macOS nothing needs installing — try another cable or port, and make sure a PortaPack is in HackRF mode, not Mayhem serial mode.';
-    else if (os === 'android') text += 'on Android use a data-capable OTG cable or a powered OTG hub; a PortaPack must be in HackRF mode.';
-    else text += 'make sure a PortaPack is in HackRF mode.';
-  } else if (busy) {
-    const name = lastTried && isRtlSdr(lastTried) ? 'RTL-SDR' : lastTried && isPluto(lastTried) ? 'Pluto' : 'HackRF';
-    const tool = name === 'HackRF' ? 'hackrf_transfer' : name === 'Pluto' ? 'iio_readdev, IIO Oscilloscope' : 'rtl_tcp';
-    if (os === 'android') text = `Could not open the ${name}: another app has it. When Android asks "Choose an app for the USB device", tap Cancel, or close the app that took it (Mayhem, Wardrive Go, an RTL-SDR driver). Then unplug the radio, plug it back in and tap CONNECT.`;
-    else text = `Could not claim the ${name} (${err.message}). Another program probably has it open. Close SDR++, SDRangel, GQRX, ${tool} or a second browser tab, then reconnect.`;
-    if (os === 'windows') text += ' On Windows also confirm the WinUSB driver binding (Zadig).';
-  } else return;
-  box.textContent = text;
+  const box = $('hint'), text = document.createElement('span'), x = document.createElement('button');
+  const [before, ...after] = err.message.split(ZADIG_SITE);
+  text.append(before);
+  if (after.length) { const a = document.createElement('a'); a.href = `https://${ZADIG_SITE}`; a.target = '_blank'; a.rel = 'noopener'; a.textContent = ZADIG_SITE; a.onclick = e => e.stopPropagation(); text.append(a, after.join(ZADIG_SITE)); }
+  x.className = 'chip'; x.textContent = '\u2715'; x.setAttribute('aria-label', 'Close this message');
+  box.replaceChildren(text, x);
   box.hidden = false;
   if (hintTimer) clearTimeout(hintTimer);
-  hintTimer = window.setTimeout(hideHint, 15_000);
+  hintTimer = radio?.running ? window.setTimeout(hideHint, 15_000) : 0;
 }
 let hintTimer = 0;
+/** FORK: help about a radio that has just gone does not time out (it is still winding down when this is said). */
+function hintStays(): void { if (hintTimer) { clearTimeout(hintTimer); hintTimer = 0; } }
 /** Clear the connect hint: on its own 15 s timer, when the user taps it away, or the moment a radio is actually
  *  claimed — the "device busy / nothing in the chooser" condition it warned about is gone by then. */
 function hideHint(): void {
@@ -16291,7 +16304,7 @@ function drawRadioPanel(): void {
   radioPanelKey = radioPanelKeyNow();
   if (!radio) {
     view.innerHTML = `<section class="controls settings-page"><div class="radiocard"><div><b>NO RADIO</b><small>Plug in a HackRF, a PortaPack in HackRF mode, or an RTL-SDR to see what it can be set to.</small></div><button id="rp-connect" class="act">CONNECT</button></div><div id="rp-radios"></div></section>`;
-    q<HTMLElement>('#rp-connect', view)!.onclick = () => { radioUserOff = false; $('connect').click(); };
+    q<HTMLElement>('#rp-connect', view)!.onclick = () => { radioUserOff = false; closeRadioPanel(); $('connect').click(); };   // FORK: any help shows on the page behind
     void drawRadioList();
     return;
   }
@@ -16710,7 +16723,7 @@ function init(): void {
     });
     // Only the radio leaving stops the radio. Any USB device detaching used to end the session - a phone on charge,
     // a hub dropping a port - which looked like the SDR disconnecting by itself.
-    navigator.usb.addEventListener('disconnect', (e) => { log(`USB detached: ${e.device.productName ?? ''}`); if (e.device === radioDev) radio?.stop(); if (radioPanelOpen()) setTimeout(() => void drawRadioList(), 300); });
+    navigator.usb.addEventListener('disconnect', (e) => { log(`USB detached: ${e.device.productName ?? ''}`); if (e.device === radioDev) { radio?.stop(); radioPulled = true; if (!firmwareOpen()) showConnectHelp({ name: 'NotFoundError', message: 'The device was disconnected.' }); hintStays(); } /* FORK: says so */ if (radioPanelOpen()) setTimeout(() => void drawRadioList(), 300); });
   }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => undefined);
   log(`${FORK_NAME} web ready`);   // FORK: build identity
