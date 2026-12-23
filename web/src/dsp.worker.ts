@@ -75,6 +75,7 @@ import { fromIqFile, parseSub, rateFromName, synthesize } from './dsp/analyzer/f
 import { IqRecorder } from './dsp/capture.js';
 import { HamDemod } from './dsp/ham/demod.js';
 import { noisePerHz } from './dsp/ham/noise.js';   // FORK
+import { ChannelSquelch } from './dsp/squelch.js';   // FORK
 import { COMB_TOP_HZ, CombNotch } from './dsp/hfcomb.js';
 import { BandMonitor } from './dsp/ham/monitor.js';
 import { HamPlusEngine } from './dsp/hamplus/engine.js';
@@ -531,7 +532,7 @@ function setSpecBins(n: number): void {
   bins = b; fftN = Math.max(2048, Math.min(16384, b * 2));
   fre = new Float32Array(fftN); fim = new Float32Array(fftN); pdb = new Float32Array(bins);
   win = hann(fftN); acc = new Float32Array(fftN); sortBuf = new Float32Array(bins);
-  frames = 0; floorEma = NaN; prevOut = null;
+  frames = 0; floorEma = NaN; prevOut = null; chanSq.restart(); /* FORK */
 }
 let lastSpec = 0, lastDiag = 0;
 let prevI = 0, prevQ = 0, deemph = 0, amDc = 0, wph = 0;
@@ -583,6 +584,8 @@ let fmBurst = false, fmBurstEnd = 0, fmPre = new Float32Array(0), fmPreN = 0, fm
 let prevMode: Mode | null = null;
 // squelch: channel power vs a slow noise-floor tracker
 let squelchDb = 0, sqFloor = NaN, sqOpen = true, sqLastReport = 0, chPow = 0, chN = 0;
+/** FORK: what gates the audio, except while SCAN runs: that keeps the floor above (squelch.ts says why). */
+const chanSq = new ChannelSquelch(); let scanning = false;
 // Is what we are hearing actually a person? The hunting app needs this to tell a dispatcher from a data link.
 const voice = new VoiceDetector();
 let voiceOn = false, voiceLast = 0;
@@ -648,6 +651,7 @@ self.onmessage = (e: MessageEvent) => {
       idsHz = centreHz + offsetHz;
       if (m.mode) mode = m.mode as Mode;
       if (typeof m.squelch === 'number') { squelchDb = m.squelch; if (squelchDb === 0) sqOpen = true; }
+      if (typeof m.scanning === 'boolean') scanning = m.scanning;   // FORK
       if (typeof m.voice === 'boolean') { voiceOn = m.voice; if (!voiceOn) voice.reset(); }
       break;
     case 'audioPort': audioPort = m.port as MessagePort; break;
@@ -890,19 +894,20 @@ function process(iq: Int8Array): void {
   // accumulate every whole FFT frame in this buffer (a short buffer contributes one zero-padded frame)
   // wide spans (up to 20 Msps) would need ten times the transforms: skip frames so ~2.4 M samples/s are transformed
   const skip = Math.max(1, Math.round(rate / 2_400_000));
-  if (nSamp >= fftN) { for (let off = 0; off + fftN <= nSamp; off += fftN * skip) { loadIqAt(iq, off, fre, fim, win); fft(fre, fim); accumulatePower(fre, fim, acc); frames++; } }
+  if (nSamp >= fftN) { for (let off = 0; off + fftN <= nSamp; off += fftN * skip) { loadIqAt(iq, off, fre, fim, win); fft(fre, fim); accumulatePower(fre, fim, acc); chanSq.frame(fre, fim); /* FORK */ frames++; } }
   else if (frames === 0) {
     fre.fill(0); fim.fill(0);
     for (let k = 0; k < nSamp; k++) { fre[k] = iq[2 * k] * win[k]; fim[k] = iq[2 * k + 1] * win[k]; }
-    fft(fre, fim); accumulatePower(fre, fim, acc); frames = 1;
+    fft(fre, fim); accumulatePower(fre, fim, acc); chanSq.frame(fre, fim); /* FORK */ frames = 1;
   }
   if (now - lastSpec > SPEC_INTERVAL_MS && frames > 0) {
     lastSpec = now;
     const nAvg = frames;
     powerDbFrom(acc, nAvg, pdb);
-    acc.fill(0); frames = 0;
     sortBuf.set(pdb); sortBuf.sort();
     const median = sortBuf[bins >> 1];
+    chanSq.read(acc, nAvg, median, rate, mode, offsetHz);   // FORK
+    acc.fill(0); frames = 0;
     if (processor === ham) ham.noise = noisePerHz(median, win, rate);   // FORK: what its squelch measures from
     floorEma = Number.isNaN(floorEma) ? median : floorEma + 0.2 * (median - floorEma);
     const base = floorEma - SPEC_FLOOR_PAD_DB;
@@ -1090,7 +1095,7 @@ function process(iq: Int8Array): void {
     if (chN > 0) {
       const db = 10 * Math.log10(chPow / chN + 1e-9); chPow = 0; chN = 0;
       sqFloor = Number.isNaN(sqFloor) ? db : db < sqFloor ? sqFloor + 0.2 * (db - sqFloor) : sqFloor + 0.002 * (db - sqFloor);
-      const open = squelchDb === 0 || db > sqFloor + squelchDb;
+      const open = squelchDb === 0 || (scanning || Number.isNaN(chanSq.over) ? db > sqFloor + squelchDb : chanSq.open(squelchDb));   // FORK: chanSq
       if (open !== sqOpen || now - sqLastReport > 250) { sqOpen = open; sqLastReport = now; post({ type: 'sq', open, db, floor: sqFloor }); }
     }
   }
