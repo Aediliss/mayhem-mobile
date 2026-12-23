@@ -1715,3 +1715,14 @@ for "or later" first.
   was. LOG in Repeaters (live bar, channel card, each log row), Ham Radio (RX, DIGITAL) and Satellites opens the logbook with the
   frequency, mode and time heard, and the caller when the signal names one; nothing is saved until LOG IT. Digital voice goes to ADIF as DIGITALVOICE.
   Checked in Chrome with made-up transmissions. Hardware, not yet run: LOG on a 2 m repeater, with a real CHIRP or RepeaterBook file loaded.
+- **Fox Hunt, bearings and their map** (`web/src/foxhunt.ts`, `foxmap.ts`, `foxmap-ui.ts`, `magnetic.ts`; `web/test/foxhunt-map.test.ts`): it named a
+  bearing whatever it heard ("178° (±173°)" for the same level all around). Now there is one only when no more than 60° of the circle is missing, the
+  best side stands 6 dB and five times the sector-to-sector flicker over the worst, and it is one side (or a loop's two opposite nulls, both given);
+  else it says why not. Directions where nothing was heard count as looked at, unless the signal stopped abruptly. By simulated turns: plain noise gives
+  a bearing in under 1 % of them, a 12 dB body shadow with 3 dB of flicker in 94 %, slow fading of 2 dB still in about 1 of 6 (the text says to turn
+  twice). The heading follows the screen when the phone is sideways, by one function shared with the balloon chase. ADD THIS BEARING puts it on a map
+  from the phone's position or a tap, corrected from magnetic to true north (World Magnetic Model 2025, public domain, checked against NOAA's test
+  values); two or more cross by least squares with a 2-sigma area, and it says when they are too close, too narrow, apart, or one does not fit. Kept in
+  the browser for a day, per frequency; DIRECTIONS (Google Maps) on a tap. Hardware, not yet run: everything on a real phone and radio. Try first: the
+  heading against a real compass, upright and both ways sideways, Android and iPhone (that their compasses give magnetic north is from documentation);
+  then a known transmitter from two places a few hundred meters apart, once with a beam and once against the chest.
