@@ -1,7 +1,8 @@
 name: Web
 
 # FORK: this fork is web-only. Upstream's Android, Play and release workflows are removed here; when an upstream
-# merge brings one back (modify/delete conflict), resolve it with `git rm` (see CLAUDE.md).
+# merge brings one back (modify/delete conflict), resolve it with `git rm` (see CLAUDE.md). release.yml also publishes
+# upstream's website: read what changed in it first, and copy anything the site needs into this file.
 #
 # Every PR and every push to main: npm run check, build and test. Pushes to main also deploy web/ to this fork's GitHub
 # Pages. One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
@@ -41,6 +42,8 @@ jobs:
       - name: Test
         working-directory: web
         run: npm test
+      - name: The app opens (Home shows its apps in Chrome)
+        run: node web/scripts/smoke.mjs web
 
       - name: Assemble site (version.json names this commit)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -62,7 +65,15 @@ jobs:
           }
           JSON
           cat site/version.json
+          # every file of the app, for the service worker to save at install so the app works off-grid (as upstream's release.yml)
+          (cd site && find . -type f ! -name '*.apk' ! -name '*.aab' ! -name sw.js ! -name precache.json | sort) \
+            | node -e "const f=require('fs').readFileSync(0,'utf8').split('\n').filter(Boolean);process.stdout.write(JSON.stringify({commit:process.argv[1],files:f}))" "${GITHUB_SHA::7}" > site/precache.json
+          head -c 300 site/precache.json; echo
           touch site/.nojekyll
+
+      - name: The assembled site opens too
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: node web/scripts/smoke.mjs site
 
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

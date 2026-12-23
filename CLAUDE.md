@@ -13,6 +13,7 @@ Backlog and license findings: `docs/ROADMAP.md`.
 | `npm run check` | `tsc --noEmit` over `src/` |
 | `npm run build` | `tsc` → `dist/` (used by `test-capture/`), then esbuild → `build/app.js`, `build/dsp-worker.js` |
 | `npm test` | esbuild bundles `test/**/*.test.ts` → `.test-build/`, then `node --test` |
+| `node scripts/smoke.mjs .` | opens the built app in headless Chrome; fails if Home shows fewer than 40 apps (CI runs it before every publish) |
 | `npm run serve` | build, then `node scripts/serve.mjs` → http://localhost:8080 (WebUSB works on localhost without TLS) |
 
 All three of check / build / test must pass before an item is marked done. CI: `.github/workflows/web.yml`
@@ -136,6 +137,9 @@ git merge upstream/main
 - `upstream` = https://github.com/RocketGod-git/mayhem-mobile.git (add with `git remote add upstream ...` if missing).
 - Conflicts: take upstream's side everywhere except where a fork feature needs its line; re-apply `// FORK:` edits
   on top of upstream's new code rather than keeping stale copies.
+- `release.yml` also publishes upstream's website. Before `git rm`, and before committing the merge, run
+  `git diff HEAD...MERGE_HEAD -- .github/workflows/release.yml` and copy anything the site needs into `web.yml`
+  (dropping it unread once cost the fork its offline copy).
 - A modify/delete conflict on an Android/Play/release workflow: `git rm <file>` (the fork keeps them deleted). A
   brand-new upstream workflow that builds Android: delete it in the merge commit.
 - After merging: `npm ci && npm run check && npm run build && npm test` in `web/`, then push.
