@@ -2,35 +2,47 @@
  * Every sonde heard: its latest frame, its track, the flight phase (on the ground, climbing, burst, falling, landed)
  * and where it will come down. The landing prediction is a simple balloon model: the sonde keeps its climb rate to a
  * burst altitude (30 km unless it is already past that), then falls under a parachute whose speed grows with the
- * thinning air; on the way it drifts with the wind it measured itself on the way up, layer by layer.
+ * thinning air; on the way it drifts with the wind it measured itself on the way up, layer by layer. (FORK: see land.ts)
  * The TypeScript twin of core/sonde/SondeTrack.kt and SondeTrack.swift.
  */
 import type { SondeFrame } from './types.js';
+import { Winds, fallFactor, landing, type Leg, type WindFrom, type WindLevel } from './land.js';   // FORK: the landing forecast
 
 export type SondePhase = 'ground' | 'ascent' | 'descent' | 'landed' | '';
 export interface SondeField { name: string; value: string }
-export interface SondePrediction { lat: number; lon: number; inS: number; burstAlt: number; path: [number, number][] }
+export interface SondePrediction {
+  lat: number; lon: number; inS: number; burstAlt: number; path: [number, number][];
+  // FORK: how far off it may be (m), what the wind below comes from, the ground height used, and the way down with its times
+  doubt: number; from: WindFrom; ground: number; legs: Leg[];
+}
+/** FORK: what others know about a sonde: ground height at the landing, its site's burst height and fall speed, winds from a forecast. */
+export interface SondeHelp { ground?: number; burst?: number; fall?: number; winds?: WindLevel[] }
 export interface SondeRow {
   serial: string; type: string; model?: string; hz: number; level: number; firstMs: number; lastMs: number; frames: number;
   frame?: number; lat?: number; lon?: number; alt?: number; vH?: number; heading?: number; climb?: number;
   tempC?: number; rh?: number; hPa?: number; battV?: number; sats?: number; killS?: number; timeS?: number; date?: string;
   maxAlt?: number; phase: SondePhase; burst?: { lat: number; lon: number; alt: number; ms: number };
   track: [number, number, number][]; predict?: SondePrediction; fields: SondeField[]; fixed: number;
+  rest?: { lat: number; lon: number; alt: number; n: number };   // FORK: down and still heard: the mean of its fixes (GPS wanders)
+  fall0?: number;                                                // FORK: its fall speed reduced to sea level, m/s
 }
 
-const SCALE_H = 7238;                  // m, density scale height
-const DEFAULT_BURST = 30_000, DEFAULT_ASCENT = 5, DEFAULT_DESCENT = 5;
-const LAYER = 500;
+// FORK: 32 km and 6 m/s fit today's flights better than upstream's 30 km and 5 m/s; the site's own figures win when known
+const DEFAULT_BURST = 32_000, DEFAULT_ASCENT = 5, DEFAULT_DESCENT = 6;
 
 interface Point { ms: number; lat: number; lon: number; alt: number }
 
 class Sonde {
   row: SondeRow;
   private pts: Point[] = [];
-  private winds = new Map<number, { n: number; e: number; k: number }>();
   private climbAvg = 0; private climbInit = false;
-  private ascended = false; private minAlt = Infinity;
+  private ascended = false;
   private landedSince = 0;
+  // FORK: the wind heard, the height it stood at before launch, the lowest height of the climb, its fall speed at sea level
+  private readonly winds = new Winds();
+  private padAlt?: number; private still = 0; private climbMin = 500; private fixes = 0;
+  private fall0 = 0; private fallN = 0;
+  help: SondeHelp = {};
   constructor(f: SondeFrame, hz: number, now: number) {
     this.row = { serial: f.serial, type: f.type, hz, level: 0, firstMs: now, lastMs: now, frames: 0, phase: '', track: [], fields: [], fixed: 0 };
   }
@@ -53,7 +65,11 @@ class Sonde {
     r.lat = f.lat; r.lon = f.lon; r.alt = f.alt;
     r.vH = f.vH; r.heading = f.heading;
     let climb = f.climb;
-    if (climb === undefined && prev && now > prev.ms) climb = (f.alt - prev.alt) / ((now - prev.ms) / 1000);
+    // FORK: types that send no climb rate: over 4 s and more, so that GPS jitter does not turn the phase over
+    if (climb === undefined && prev) {
+      let k = this.pts.length - 1; while (k > 0 && now - this.pts[k].ms < 4000) k--;
+      if (now - this.pts[k].ms >= 3000) climb = (f.alt - this.pts[k].alt) / ((now - this.pts[k].ms) / 1000);
+    }
     if (climb !== undefined && Number.isFinite(climb)) {
       r.climb = climb;
       this.climbAvg = this.climbInit ? this.climbAvg + (climb - this.climbAvg) * 0.15 : climb; this.climbInit = true;
@@ -65,18 +81,18 @@ class Sonde {
       r.vH = vH; r.heading = hd;
     }
     if (vH !== undefined && hd !== undefined) {
-      const L = Math.floor(f.alt / LAYER), w = this.winds.get(L) ?? { n: 0, e: 0, k: 0 };
-      w.n += vH * Math.cos(hd * Math.PI / 180); w.e += vH * Math.sin(hd * Math.PI / 180); w.k++;
-      this.winds.set(L, w);
+      if (r.phase !== 'landed' && (vH > 0.5 || r.phase !== 'ground')) this.winds.add(f.alt, vH, hd, now);   // FORK: standing still is not the wind
     }
-    this.minAlt = Math.min(this.minAlt, f.alt);
+    this.fixes++;   // FORK
+    if (!r.burst && r.phase !== 'descent') this.climbMin = Math.min(this.climbMin, f.alt);   // FORK
     if (r.maxAlt === undefined || f.alt > r.maxAlt) r.maxAlt = f.alt;
     // phase
     const was = r.phase;
     if (this.climbAvg > 1.5) { r.phase = 'ascent'; this.ascended = true; this.landedSince = 0; }
-    else if (this.climbAvg < -2 && (this.ascended || (r.maxAlt ?? 0) - f.alt > 150)) {
+    else if (this.climbAvg < -2 && (this.ascended || this.fixes >= 4)) {   // FORK: was: after 150 m of falling, up to half a minute without a phase
       r.phase = 'descent';
-      if (!r.burst && r.maxAlt !== undefined && r.maxAlt - f.alt > 100) {
+      // FORK: a burst is one that was heard: climbing before it, and no long silence around it
+      if (!r.burst && this.ascended && prev && now - prev.ms < 120_000 && r.maxAlt !== undefined && r.maxAlt - f.alt > 100) {
         const top = this.pts.reduce((a, p) => (p.alt > a.alt ? p : a), this.pts[0] ?? { ms: now, lat: f.lat, lon: f.lon, alt: f.alt });
         r.burst = { lat: top.lat, lon: top.lon, alt: top.alt, ms: top.ms };
         events.push(`${r.serial} burst at ${Math.round(top.alt)} m`);
@@ -85,8 +101,11 @@ class Sonde {
       if (r.phase === 'descent' || r.phase === 'landed') {
         if (!this.landedSince) this.landedSince = now;
         if (now - this.landedSince > 20_000) r.phase = 'landed';
-      } else if (!this.ascended) r.phase = 'ground';
+      } else if (!this.ascended && this.climbInit) { r.phase = 'ground'; if (++this.still >= 10) this.padAlt = f.alt; }   // FORK: + the height it stands at
     }
+    // FORK: its own fall speed, freed of the thin air: a steady number to forecast with, from the parachute's first minute on
+    if (r.phase === 'descent' && climb !== undefined && climb < -1) { const v = -climb / fallFactor(f.alt); this.fallN++; this.fall0 += (v - this.fall0) / Math.min(this.fallN, 45); r.fall0 = this.fall0; }
+    if (r.phase === 'landed') { const q = r.rest ?? { lat: 0, lon: 0, alt: 0, n: 0 }, n = q.n + 1, m = Math.min(n, 600); r.rest = { lat: q.lat + (f.lat - q.lat) / m, lon: q.lon + (f.lon - q.lon) / m, alt: q.alt + (f.alt - q.alt) / m, n }; } else delete r.rest;
     if (r.phase === 'landed' && was !== 'landed') events.push(`${r.serial} landed at ${f.lat.toFixed(5)}, ${f.lon.toFixed(5)}`);
     if (r.phase === 'ascent' && was === 'ground') events.push(`${r.serial} launched`);
     // the track: a point every 2 s or 25 m of height, at most 1500 (thinned evenly beyond that)
@@ -98,39 +117,19 @@ class Sonde {
     r.predict = this.predict(f.lat, f.lon, f.alt);
   }
 
-  /** The wind in a layer, from the nearest layer measured. */
-  private wind(alt: number): [number, number] {
-    if (!this.winds.size) return [0, 0];
-    const L = Math.floor(alt / LAYER);
-    let best: { n: number; e: number; k: number } | undefined, bd = Infinity;
-    for (const [k, w] of this.winds) { const d = Math.abs(k - L); if (d < bd) { bd = d; best = w; } }
-    return best ? [best.n / best.k, best.e / best.k] : [0, 0];
-  }
-
+  /** FORK: the forecast (land.ts) in place of upstream's: it took the lowest height heard for the ground, also while falling through it. */
+  forecast(): void { const r = this.row; if (r.lat !== undefined && r.lon !== undefined && r.alt !== undefined) r.predict = this.predict(r.lat, r.lon, r.alt); }
   private predict(lat: number, lon: number, alt: number): SondePrediction | undefined {
-    const r = this.row;
+    const r = this.row, h = this.help;
     if (r.phase === 'landed' || r.phase === 'ground' || r.phase === '') return undefined;
-    const ground = this.minAlt < 4000 && this.ascended ? Math.max(0, Math.min(this.minAlt, 3000)) : 0;
-    const path: [number, number][] = [[lat, lon]];
-    let la = lat, lo = lon, h = alt, t = 0;
-    const step = (dh: number, rate: number) => {
-      const dt = Math.abs(dh) / Math.max(rate, 0.5), [wn, we] = this.wind(h);
-      la += wn * dt / 111_320; lo += we * dt / (111_320 * Math.max(0.05, Math.cos(la * Math.PI / 180)));
-      h += dh; t += dt;
-    };
-    let burstAlt = r.burst?.alt ?? Math.max(DEFAULT_BURST, alt + 1500);
-    if (r.phase === 'ascent') {
-      const asc = this.climbAvg > 1 ? this.climbAvg : DEFAULT_ASCENT;
-      burstAlt = Math.max(burstAlt, alt);
-      while (h < burstAlt) { step(Math.min(100, burstAlt - h), asc); if (path.length < 600) path.push([la, lo]); }
-    }
-    // the parachute falls at v0 at sea level, faster as the air thins: v = v0 * exp(h / 2H)
-    let v0 = DEFAULT_DESCENT;
-    if (r.phase === 'descent' && this.climbAvg < -1 && alt < 25_000) v0 = Math.max(2, Math.min(15, -this.climbAvg * Math.exp(-alt / (2 * SCALE_H))));
-    let guard = 0;
-    while (h > ground && guard++ < 2000) { step(-Math.min(100, h - ground), v0 * Math.exp(h / (2 * SCALE_H))); if (guard % 3 === 0) path.push([la, lo]); }
-    path.push([la, lo]);
-    return { lat: la, lon: lo, inS: Math.round(t), burstAlt: Math.round(burstAlt), path };
+    if (h.winds) this.winds.setForecast(h.winds);
+    // the ground at the landing: looked up, or where it stood before launch, or low country unless the climb began lower
+    const ground = Math.min(alt, h.ground ?? this.padAlt ?? Math.max(0, this.climbMin));
+    const up = r.phase === 'ascent', burst = r.burst?.alt ?? Math.max(h.burst ?? DEFAULT_BURST, alt + 1500);
+    // the first minute after the burst is a tumble: the usual speed counts for half a minute's worth of its own
+    const usual = h.fall ?? DEFAULT_DESCENT, v0 = up || !this.fallN ? usual : Math.max(2, Math.min(25, (this.fall0 * this.fallN + usual * 15) / (this.fallN + 15)));
+    const l = landing({ lat, lon, alt, climb: up ? (this.climbAvg > 1 ? this.climbAvg : DEFAULT_ASCENT) : 0, burst, burst_known: !up, v0, v0_known: !up && this.fallN > 30, ground }, this.winds);
+    return { lat: l.lat, lon: l.lon, inS: l.inS, burstAlt: Math.round(burst), path: l.legs.map(p => [p[0], p[1]]), doubt: l.doubt, from: l.from, ground: Math.round(ground), legs: l.legs };
   }
 }
 
@@ -142,10 +141,16 @@ export class SondeTracker {
     if (f.serial.startsWith(f.type + '-') && f.serial.length > f.type.length + 1) f = { ...f, serial: f.serial.slice(f.type.length + 1) };
     const key = `${f.type}:${f.serial}`;
     let s = this.sondes.get(key);
-    if (!s) { s = new Sonde(f, hz, now); this.sondes.set(key, s); }
+    if (!s) { s = new Sonde(f, hz, now); this.sondes.set(key, s); s.help = this.helps.get(f.serial) ?? {}; }   // FORK: help
     s.add(f, hz, level, now, this.events);
     return s.row;
   }
   rows(_now: number): SondeRow[] { return [...this.sondes.values()].map(s => s.row).sort((a, b) => b.lastMs - a.lastMs); }
   clear(): void { this.sondes.clear(); }
+  // FORK: what others know about a sonde (it may come before the sonde is heard again)
+  private readonly helps = new Map<string, SondeHelp>();
+  help(serial: string, h: SondeHelp): void {
+    const all = { ...this.helps.get(serial), ...h }; this.helps.set(serial, all);
+    for (const s of this.sondes.values()) if (s.row.serial === serial) { s.help = all; s.forecast(); }
+  }
 }
