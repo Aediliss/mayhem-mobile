@@ -72,8 +72,12 @@ void Receiver::start_radio() {
     if (!radio_) return;
     radio_->stop();
     if (radio_->kind() != RadioKind::File) center_ = center_for(tuned_.load());
-    drain_ = true;         // what is queued was taken at the old rate
-    chain_dirty_ = true;   // before the first new sample
+    chain_dirty_ = true;
+    {
+        std::lock_guard<std::mutex> lk(block_m_);
+        discard_ = false;
+        drain_ = true;
+    }
     apply_gain();
     std::string err = rate_mismatch();
     if (!radio_->start(center_.load(), rate_.load(), [this](const int8_t* iq, size_t n) {
@@ -110,9 +114,13 @@ void Receiver::feed(const int8_t* iq, size_t bytes) { iq_.write(iq, bytes); }
 
 void Receiver::set_demod(Demod d) {
     if (d == demod_.load()) return;
-    demod_ = d;
     const uint32_t rate = d == Demod::ADSB ? kAdsbRate : kRate;
-    if (rate == rate_.load()) { tune(tuned_.load()); return; }
+    if (rate == rate_.load()) { demod_ = d; tune(tuned_.load()); return; }
+    if (radio_ && radio_->kind() != RadioKind::File) {
+        std::lock_guard<std::mutex> lk(block_m_);   // before the new mode shows: no old block may run through its filters
+        discard_ = true;
+    }
+    demod_ = d;
     rate_ = rate;
     if (radio_ && radio_->kind() != RadioKind::File) { start_radio(); return; }   // a new rate needs the stream restarted
     tune(tuned_.load());
@@ -194,7 +202,12 @@ void Receiver::dsp_loop() {
         }
         size_t n;
         while (run_ && (n = iq_.read(chunk.data(), kChunk)) > 0) {
-            if (drain_.exchange(false)) { iq_.clear(); continue; }   // this block and the rest
+            std::lock_guard<std::mutex> lk(block_m_);
+            if (discard_ || drain_) {   // this block and the rest
+                iq_.clear();
+                drain_ = false;
+                continue;
+            }
             process(chunk.data(), n);
         }
     }

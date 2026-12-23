@@ -97,7 +97,9 @@ private:
     std::atomic<uint64_t> center_{162'550'000};
     std::atomic<uint32_t> rate_{kRate};
     std::atomic<bool> chain_dirty_{true};
-    std::atomic<bool> drain_{false};      // the queued IQ is from before a restart: the DSP thread drops it
+    std::mutex block_m_;                  // held by the DSP thread over each block it takes
+    bool discard_ = false;                // with block_m_: the radio is restarting, whatever is queued is the old stream's
+    bool drain_ = false;                  // with block_m_: so is what is still queued when the new one starts
     std::atomic<float> volume_{0.7f};
     std::atomic<float> level_db_{-120};
     int lna_ = 32, vga_ = 24;
