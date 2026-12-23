@@ -1777,8 +1777,14 @@ for "or later" first.
   preamble at four places in the sample, reads the bits together, and tries the ten least sure both ways when the address is that of an aircraft already heard; a new aircraft
   needs two frames. One real aircraft in 12 s of recording: 9 messages before, 17 now (readsb, on the recording at 2.4 MS/s: 24). Made-up frames beginning
   anywhere: 82 % before and all of them now at 20 dB, 46 % and 65 % at 12 dB. Nine minutes of noise gave none. It costs three times the
-  processor time (15 % of one core on a MacBook). Hardware, not yet run: live beside the old one with many aircraft; a phone.
+  processor time (15 % of one core on a MacBook). Then from a better place, three 12 s recordings with
+  five aircraft: 32, 101 and 154 messages before, 57, 157 and 229 now, no aircraft made up; live, 20 aircraft on the map in 90 s. Hardware, not yet run: a phone.
 - **Airband: interference is not a station** (`besideHz` in `web/src/dsp/cb/engine.ts`, set by `airband/engine.ts`, so the Military app's air channels too;
   `web/test/airband-interference.test.ts`): on a real antenna SCAN BAND logged 10 transmissions in 15 s, all of them humps of a power supply's noise about 50 kHz wide. A channel is
   now measured against the noise beside it: none on the same recording, none in a minute live. A real voice mixed in as a made-up AM station is heard as before on quiet
-  channels; on top of a hump one may need up to about 6 dB more. Hardware, not yet run: a real aircraft or tower voice (none was on the air).
+  channels; on top of a hump one may need up to about 6 dB more. From a better place real
+  transmissions were received and logged (not listened to, so the sound of a voice is still to be judged by ear).
+- **Airband: a wandering whistle is not a talker** (`carrierShare` in `web/src/dsp/cb/probe.ts`, asked for by `airband/engine.ts`; `web/test/airband-smeared-carrier.test.ts`): a power
+  supply's whistle that wanders by kilohertz was logged as talking for minutes. A transmitter's carrier holds most of its signal's power (0.8 to 0.97 measured on
+  real ones), the whistle 0.07 to 0.27; under 0.3 it is no station. A 30 s recording replayed from ten starting points: the whistle passed once before, never now, and the real
+  transmission in it was kept to the second. CB is unchanged.

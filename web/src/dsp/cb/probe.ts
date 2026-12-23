@@ -31,7 +31,7 @@ export const SSB_RATIO = 4;
 export const CARRIER_HELD = 0.6;
 /** Our sideband guard: steady lines stand [TONE_DB] over their neighborhood, and may hold at most [TONE_SHARE]. */
 export const TONE_DB = 20, TONE_SHARE = 0.5;
-const TONE_X = Math.pow(10, TONE_DB / 10), SIDE_BAND = 25, SIDE_FROM = 300, SIDE_TO = 3_000, EDGE_FROM = 3_200, EDGE_TO = 4_800, TONE_CARRIER_HZ = 40;
+const TONE_X = Math.pow(10, TONE_DB / 10), SIDE_BAND = 25, SIDE_FROM = 300, SIDE_TO = 3_000, EDGE_FROM = 3_200, EDGE_TO = 4_800, TONE_CARRIER_HZ = 40, CORE_HZ = 60;
 /** SSB's level is its power over this long (s). */
 export const SSB_AGC_S = 0.3;
 /** Audio is clipped here (the carrier's level is 1), and faded in and out over this long (ms). */
@@ -148,6 +148,11 @@ export class CbProbe implements WatchProbe {
   /** Whether [side] holds more power a Hz just past the voice band (3.2 to 4.8 kHz) than in it: the skirt of something
    *  strong beyond the band, not a voice (a transmitter's audio stops near 3 kHz). */
   skirt(side: 'USB' | 'LSB'): boolean { const j = side === 'USB' ? 0 : 1; return this.edgeOut[j] > this.edgeIn[j]; }
+  /** FORK: the power over the noise within [CORE_HZ] of the followed carrier, and within [SIDE_TO] of it with the carrier. */
+  private coreP = 0; private wholeP = 0;
+  /** FORK: how much of the signal is its carrier, 0 to 1 (NaN before a half second). AM keeps at least two thirds there however loud
+   *  the voice; a switching supply's whistle wanders over kilohertz and keeps a tenth. */
+  get carrierShare(): number { return this.wholeP > 0 ? this.coreP / this.wholeP : NaN; }
   private toneBlock(): void {
     const N = this.tI.length, re = this.tI.slice(), im = this.tQ.slice(), w = hann(N);
     for (let k = 0; k < N; k++) { re[k] *= w[k]; im[k] *= w[k]; }
@@ -155,6 +160,13 @@ export class CbProbe implements WatchProbe {
     const bh = this.fs / N, G = Math.max(1, Math.round(SIDE_BAND / bh)), lo = Math.round(SIDE_FROM / bh), hi = Math.round(SIDE_TO / bh);
     const o0 = Math.round(EDGE_FROM / bh), o1 = Math.min(N / 2 - 1, Math.round(EDGE_TO / bh));
     const car = this.trk.have ? this.trk.hz : NaN;
+    if (this.trk.have) {
+      const c = Math.round(car / bh), at = (b: number) => { const k = ((c + b) % N + N) % N; return re[k] * re[k] + im[k] * im[k]; }, meds: number[] = [];
+      for (let b = -hi; b + G <= hi; b += G) { const g: number[] = []; for (let j = 0; j < G; j++) g.push(at(b + j)); meds.push(median(g)); }
+      const mean = (meds.sort((x, y) => x - y)[Math.floor(meds.length / 5)] || 0) / Math.LN2;   // a noise bin's mean over its median
+      let core = 0, whole = 0; for (let b = -hi; b <= hi; b++) { const x = at(b) - mean; whole += x; if (Math.abs(b * bh) <= CORE_HZ) core += x; }
+      if (core > 0) { this.coreP += core; this.wholeP += Math.max(core, whole); }
+    }
     for (const sgn of [1, -1]) {
       // band medians, then each bin against the median of the bands around it
       const pw: number[] = []; for (let b = lo; b <= hi; b++) { const k = (sgn * b + N) % N; pw.push(re[k] * re[k] + im[k] * im[k]); }
