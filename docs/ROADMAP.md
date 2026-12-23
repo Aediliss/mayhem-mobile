@@ -236,7 +236,7 @@ Native C++ / LVGL app for the M5Stack CardputerZero, HackRF and RTL-SDR, in the 
 | [x] | Scaffold from CardputerZero/Template; radios via dlopen (HackRF, RTL-SDR, recordings); receiver threads; miniaudio out; `.deb` + store manifest; CI | [CardputerZero/Template](https://github.com/CardputerZero/Template), libhackrf / librtlsdr (dlopen), miniaudio | MIT ✔, GPL-2.0-or-later ✔ (run-time load), public domain / MIT-0 ✔ |
 | [x] | Audio (WFM / NFM / AM, seek, typed frequency), Spectrum (1.92 MHz waterfall) | own | n/a |
 | [x] | Weather Radio: 7 NOAA channels watched at once, SAME decoder (port of `web/src/dsp/same.ts`), attention tone | own (upstream web code, GPL-3.0) | GPL-3.0 ✔ |
-| [ ] | Flights: ADS-B 1090 (port `web/src/dsp/adsb.ts`; needs 2 Msps centred on 1090, its own rate) | own | |
+| [x] | Flights: ADS-B and Mode S on 1090 MHz (ports of `web/src/dsp/adsb.ts` and `modes.ts`; 2 Msps centred on 1090, its own rate) | own (upstream web code, GPL-3.0); Comm-B inference after [pyModeS](https://github.com/junzis/pyModeS) | GPL-3.0 ✔ |
 | [ ] | Pagers: POCSAG / FLEX (port `pocsag.ts`, `flex.ts`, `pagerhunt.ts`) | own | |
 | [ ] | Devices: 315 / 433 MHz OOK/FSK (port `web/src/dsp/r433/` with the US devices first) | own | |
 | [ ] | Dispatch: P25 control channel (port `web/src/dsp/fleet/`); voice later | own | |
@@ -1642,6 +1642,13 @@ for "or later" first.
   simulator with a synthetic recording (two NOAA stations, a tornado warning): Weather Radio picks WX1 and shows the
   alert. Hardware: install the `.deb`, plug in the H4M Pro in HackRF mode, open Weather Radio (black whip at 44 cm,
   upright) and wait for Wednesday's RWT; check `top` shows the app under one core in Audio WFM.
+- **CardputerZero Flights, 0.2.0** (`cardputer/sdr/adsb.*`, `modes.*`, `src/ui/flights.cpp`; `sdr/tests/adsb_tests.cpp`): published
+  frames and built ones, sent as pulse-position int8 IQ at 2 Msps through the receiver, give the right call sign, altitude,
+  position, speed, squawk and selected altitude; 14 dB over the noise, off tune and between samples still decodes; every
+  single-bit error is repaired; one frame alone and 6 s of noise make no aircraft. Same results as arm64 under qemu. 5 % of
+  an x86 core. Not ported: Mode A/C, MLAT, one-frame positions, the map. The radio restarts at 2 Msps on opening Flights and
+  at 1.92 on leaving. Hardware, not yet run: open Flights by a window (whip collapsed, about 20 cm) with the H4M Pro and with an
+  RTL-SDR, compare with the web app's Flights; go Flights, Audio, Flights a few times: sound and aircraft both come back.
 - **Several radios at once** (`web/multi.html`, `web/src/multi/`, `web/test/multi.test.ts`; design in
   `docs/superpowers/specs/2026-12-22-several-radios-design.md`): one panel (a copy of the app) per radio, up to four. A
   signal tapped in Search or Looking Glass plays on another radio while the search goes on; SEND does the same from any
