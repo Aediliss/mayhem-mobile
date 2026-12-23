@@ -28,15 +28,23 @@ export interface Panel { n: number; radio: string; app: string | null }
 export function heldBy(panels: Panel[], n: number, id: string): number | '' {
   return panels.find(p => p.n !== n && p.radio === id)?.n ?? '';
 }
-/** Whether panel `n` should connect to a radio that just appeared: its own, or the HackRF its PortaPack came back as. */
-export function comesBack(panels: Panel[], n: number, id: string, switching: boolean): boolean {
+/** A PortaPack plugged in again starts as a serial device, not as the HackRF its panel holds: the panel missing a HackRF gets it. */
+const missesHackRf = (p: Panel) => familyOf(p.radio) === 'hackrf' && !isSerialId(p.radio);
+/**
+ * Whether panel `n` should connect to a radio that just appeared: its own, the HackRF its PortaPack came back as, or that
+ * PortaPack plugged in again. `down`: the panels with no radio running.
+ */
+export function comesBack(panels: Panel[], n: number, id: string, switching: boolean, down: number[] = []): boolean {
   const me = panels.find(p => p.n === n);
   if (!me || heldBy(panels, n, id) !== '') return false;
+  if (isSerialId(id) && me.radio !== id) return panels.find(p => down.includes(p.n) && missesHackRf(p))?.n === n;
   return me.radio === id || (switching && isSerialId(me.radio) && familyOf(id) === 'hackrf' && !isSerialId(id));
 }
 /** The panels to open with: last time's whose radios are here, then a new one for each radio not yet in one. */
 export function openingPanels(saved: Panel[], here: string[], max: number): Panel[] {
   const out: Panel[] = [], used = new Set<string>();
+  const back = here.filter(id => isSerialId(id) && !saved.some(p => p.radio === id));
+  saved = saved.map(p => !here.includes(p.radio) && missesHackRf(p) && back.length ? { ...p, radio: back.shift()! } : p);
   for (const p of saved) if (here.includes(p.radio) && !used.has(p.radio) && out.length < max) { used.add(p.radio); out.push({ ...p, n: out.length + 1 }); }
   for (const id of here) if (!used.has(id) && out.length < max) { used.add(id); out.push({ n: out.length + 1, radio: id, app: null }); }
   return out;

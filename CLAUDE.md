@@ -36,7 +36,7 @@ All three of check / build / test must pass before an item is marked done. CI: `
   undoes (`modForMode`), at the app's channel (`state.ham.freq` in Ham Radio, else `state.freq`). AUDIO IN: `#rm-audioin`.
 - Several radios (`multi/`): `multi.html` holds one iframe of the app per radio (`?panel=N`). `multi/deck.ts` is the panel's
   side (null on the ordinary page, imported FIRST in main.ts: it gives the panel per-radio saved settings), `multi/main.ts`
-  the page, `multi/plan.ts` the rules. Panel-only behaviour in main.ts hangs off `deck?.`; keep it that way.
+  the page, `multi/plan.ts` the rules, `multi/espsdr.ts` + `watcher.ts` an ESP32 board's panel (Web Serial, not a `Radio`). Panel-only behaviour in main.ts hangs off `deck?.`; keep it that way.
 - Voice recording (`voice/`): taps the player node in `ensureAudio` (before MUTE); `voiceMeta()` in main.ts says
   what each app has on the air (Dispatch: `nowPlaying`; Repeaters: the playing tile). Files in OPFS `voice/`.
 - Capture: upstream's worker recorder writes `.c8` + `.txt`; `capture-sigmf.ts` adds `.sigmf-meta` and the `.sigmf`
@@ -106,7 +106,7 @@ Copy how `btle`, `ais` or `pager` are wired:
 9. Hardware limits in UI text: HackRF 1 MHz–6 GHz, ≤20 Msps, 8-bit. RTL-SDR ~24–1766 MHz (HF via V3 direct
    sampling / V4 upconverter), ~2.4 Msps. PortaPack H4M must be in HackRF mode (the app switches it over serial).
 
-Fork touch points outside `// FORK:` comments: `web/version.json` (release URL), deleted workflows (`android-*.yml`, `play-*.yml`, `release.yml`),
+Fork touch points outside `// FORK:` comments: `web/version.json` (release URL), `web/package.json` (the bundle script also builds `multi`), deleted workflows (`android-*.yml`, `play-*.yml`, `release.yml`),
 the fork-only `cardputer/` folder and `.github/workflows/cardputer.yml`.
 Name: the fork keeps upstream's name, **Mayhem Mobile** (wordmark, title, manifest as upstream has them), so its changes can go
 upstream as they are. `web/src/fork.ts` holds only where this build's source lives (the footer's and About's source link,

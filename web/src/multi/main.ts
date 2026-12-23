@@ -97,7 +97,7 @@ const shell: Shell = {
     return 0;
   },
   holder: (n, id) => heldBy(panels, n, id) || 0,
-  comesBack: (n, id, switching) => comesBack(panels, n, id, switching),
+  comesBack: (n, id, switching) => comesBack(panels, n, id, switching, panels.filter(p => !api(p)?.state().running).map(p => p.n)),
   heard: (n, evs) => { for (const ev of evs) listDirty = heard.add(n, ev) || listDirty; },
   handOff: send,
   offer: (n, app, title) => {
@@ -157,17 +157,27 @@ async function addRadio(): Promise<void> {
   front = add(id, null).n; draw();
 }
 
-type Serial = { requestPort(o: unknown): Promise<SerialLike> };
+type Serial = { requestPort(o: unknown): Promise<SerialLike>; getPorts(): Promise<(SerialLike & { connected?: boolean })[]> };
 const serial = (navigator as unknown as { serial?: Serial }).serial;
 const inUse = new WeakSet<SerialLike>();
+/** The port to try again with: Chrome can give a board that was plugged in again a new one, and the old one never opens. */
+async function portAgain(old: SerialLike): Promise<SerialLike> {
+  const all = await serial!.getPorts(), was = old.getInfo?.(), here = all.find(p => p === old);
+  if (here && here.connected !== false) return old;
+  const next = all.find(p => !inUse.has(p) && p.connected !== false && p.getInfo?.().usbVendorId === was?.usbVendorId && p.getInfo?.().usbProductId === was?.usbProductId)
+    ?? await serial!.requestPort({ filters: ESP_FILTERS });
+  if (next !== old && inUse.has(next)) throw new Error('That board has a panel already.');
+  inUse.delete(old); inUse.add(next);
+  return next;
+}
 async function addBoard(): Promise<void> {
   if (panels.length + boards.length >= MAX) { say(`${MAX} panels is the most this page runs.`, undefined, 6000); return; }
   let port: SerialLike;
   try { port = await serial!.requestPort({ filters: ESP_FILTERS }); } catch { return; /* chooser closed */ }
   if (inUse.has(port)) { say('That board has a panel already.', undefined, 6000); return; }
   inUse.add(port);
-  const n = nextN++, w: Watcher = new Watcher(n, port, text => { listDirty = heard.add(n, { t: new Date().toISOString(), app: 'esp32', kind: 'line', text }) || listDirty; }, () => draw(), async () => {
-    await w.close(); inUse.delete(port); w.el.remove(); boards = boards.filter(x => x !== w); heard.drop(n); listDirty = true;
+  const n = nextN++, w: Watcher = new Watcher(n, port, text => { listDirty = heard.add(n, { t: new Date().toISOString(), app: 'esp32', kind: 'line', text }) || listDirty; }, () => draw(), portAgain, async () => {
+    await w.close(); inUse.delete(w.port); w.el.remove(); boards = boards.filter(x => x !== w); heard.drop(n); listDirty = true;
     if (front === n) front = panels[0]?.n ?? boards[0]?.n ?? 0;
     draw();
   });

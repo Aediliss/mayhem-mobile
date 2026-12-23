@@ -11,7 +11,7 @@ export class Watcher {
   name = 'ESP32';
   private board: EspBoard; private mhz = 2442; private rate = 0; private closing = false; private again = false; private loop: Promise<void> = Promise.resolve();
   private row: Float32Array | null = null; private peak: Float32Array | null = null; private said = 0;
-  constructor(readonly n: number, port: SerialLike, private readonly heard: (text: string) => void, private readonly changed: () => void, onClose: () => void) {
+  constructor(readonly n: number, public port: SerialLike, private readonly heard: (text: string) => void, private readonly changed: () => void, private readonly portAgain: (old: SerialLike) => Promise<SerialLike>, onClose: () => void) {
     this.board = new EspBoard(port);
     this.el.className = 'pn esp';
     this.el.innerHTML = `<div class="ph" style="cursor:default"><span class="no">${n}</span><div><b>ESP32</b><small></small></div><button data-close aria-label="close panel ${n}">✕</button></div>
@@ -53,7 +53,9 @@ export class Watcher {
     this.el.classList.add('off'); this.head('not connected', false);
     const busy = e.name === 'InvalidStateError' || e.name === 'NetworkError';
     this.say(busy ? 'Another program or tab has this board open. Close it there, then try again.' : e.message);
-    const go = document.createElement('button'); go.textContent = 'TRY AGAIN'; go.className = 'on'; go.onclick = () => { void this.loop.then(() => this.start()); };
+    const go = document.createElement('button'); go.textContent = 'TRY AGAIN'; go.className = 'on'; go.onclick = async () => {
+      try { await this.loop; const p = await this.portAgain(this.port); if (this.closing) return; this.port = p; this.board = new EspBoard(p); this.start(); } catch { /* chooser closed: the button is still there */ }
+    };
     const p = document.createElement('p'), a = document.createElement('a'); a.href = INSTALLER; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'ESP-SDR installer';
     p.append('No firmware yet? The ', a, ' puts it on from the browser. It replaces whatever the board runs now, so keep a copy of anything you want back, and pick a spare board.');
     this.q('.esay').append(document.createElement('br'), go, p);

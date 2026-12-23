@@ -27,6 +27,11 @@ test('the HackRF a PortaPack comes back as goes to the panel that switched it', 
   assert.equal(comesBack(p, 1, H, true), true); assert.equal(comesBack(p, 1, H, false), false); assert.equal(comesBack(p, 2, H, true), false);
   assert.equal(comesBack([...p, { n: 3, radio: H, app: null }], 1, H, true), false, 'not one another panel has');
 });
+test('a PortaPack plugged in again goes back to its panel, and keeps its app after a reload', () => {
+  const p: Panel[] = [{ n: 1, radio: H, app: 'search' }, { n: 2, radio: R, app: null }];
+  assert.equal(comesBack(p, 1, S, false, [1]), true); assert.equal(comesBack(p, 2, S, false, [1, 2]), false); assert.equal(comesBack(p, 1, S, false, []), false, 'its HackRF still runs: another PortaPack');
+  assert.deepEqual(openingPanels(p, [S, R], 4), [{ n: 1, radio: S, app: 'search' }, { n: 2, radio: R, app: null }]);
+});
 test('opening: last time\'s panels whose radios are here, then one for each other radio', () => {
   assert.deepEqual(openingPanels([{ n: 4, radio: R, app: 'adsb' }, { n: 5, radio: 'gone', app: 'ais' }], [H, R], 4), [{ n: 1, radio: R, app: 'adsb' }, { n: 2, radio: H, app: null }]);
   assert.equal(openingPanels([], [H, R, 'a', 'b', 'c'], 4).length, 4);

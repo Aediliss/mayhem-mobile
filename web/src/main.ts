@@ -578,7 +578,7 @@ function toggleMute(): void {
 function radioCame(connected: boolean): void {
   if (connected) hideHint(); else lastHealth = '';
   // a page opened with an allowed radio plugged in connects without a click, and the browser holds the sound until one
-  if (connected && !deck?.quiet) setTimeout(() => { if (audioCtx?.state === 'suspended' && radio?.running) { showHint(new Error('Your radio is on. Click anywhere to hear it.')); addEventListener('pointerdown', hideHint, { once: true }); } }, 1_500);
+  if (connected && !deck?.quiet) setTimeout(() => { if (audioCtx?.state === 'suspended' && radio?.running) { showHint(new Error('Your radio is on. Click anywhere to hear it.')); addEventListener('click', hideHint, { once: true }); } }, 1_500);   // click, not pointerdown: hiding it moves the page, and the press missed what it was on
   const said = q('#lamp b')?.textContent;
   if (connected && said === 'NO RADIO') setLamp(state.app ? 'LISTENING' : 'LIVE', state.app ? 'amber' : 'ok', !!state.app);
   else if (!connected && (said === 'LISTENING' || said === 'LIVE')) setLamp('NO RADIO');
@@ -15112,6 +15112,7 @@ function renderAcCard(a: Aircraft | undefined): void {
 }
 function refreshHits(): void {
   const el = q('#hits'); const s = state.sweep; if (!el || !s) return;
+  if (el.matches(':active')) return;   // FORK: a hit replaced between press and release never got its tap
   const row = lastSweepRow; if (!row.length) return;
   const sorted = Float32Array.from(row).sort(); const floor = sorted[sorted.length >> 1];
   const hits: [number, string][] = [];

@@ -1648,7 +1648,8 @@ for "or later" first.
   app; one combined list; an app a dongle can't run is offered to the HackRF. Checked in Chrome with simulated radios: a
   HackRF at 20 Msps beside an RTL-SDR loses no samples at 60 frames a second; each panel opens only its own radio;
   another panel's radio is refused before it is opened; unplugging one leaves the other running; an H4M in Mayhem mode
-  switches in its own panel; two dongles with one serial number get a panel each. Hardware, not yet run: H4M Pro and an
+  switches in its own panel, and returns to it with its app when plugged in again or after a reload; real mouse
+  clicks under Chrome's normal autoplay rules move the sound; two dongles with one serial number get a panel each. Hardware, not yet run: H4M Pro and an
   RTL-SDR Blog V3 on separate USB ports; Search 144-148 MHz on one, tap a hit, hear it on the other; watch for lost
   samples on a hub.
 - **ESP32 watcher** (`web/src/multi/espsdr.ts`, `watcher.ts`; tests in `web/test/multi.test.ts`): an ESP32 running
