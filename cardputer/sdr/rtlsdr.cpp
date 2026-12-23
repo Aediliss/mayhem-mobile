@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <thread>
 #include <type_traits>
@@ -75,13 +76,15 @@ public:
         apply_gain();
         L.reset(dev_);
         running_ = true;
-        thread_ = std::thread([this] { lib().read_async(dev_, &RtlSdr::rx, this, 12, 64 * 1024); });
+        done_ = false;
+        thread_ = std::thread([this] { lib().read_async(dev_, &RtlSdr::rx, this, 12, 64 * 1024); done_ = true; });
         return true;
     }
     void stop() override {
         if (!running_) return;
         running_ = false;
-        lib().cancel(dev_);
+        // a cancel that comes before read_async has begun is ignored by the library, so ask until the thread is done
+        while (!done_) { lib().cancel(dev_); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
         if (thread_.joinable()) thread_.join();
     }
     bool set_freq(uint64_t hz) override { return hz <= 0xFFFFFFFFULL && lib().set_freq(dev_, static_cast<uint32_t>(hz)) == 0; }
@@ -111,7 +114,7 @@ private:
 
     rtlsdr_dev* dev_;
     IqCallback cb_;
-    std::atomic<bool> running_{false};
+    std::atomic<bool> running_{false}, done_{true};
     std::thread thread_;
     std::vector<int> gains_;
     std::vector<int8_t> conv_;

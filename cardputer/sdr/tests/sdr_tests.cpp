@@ -4,6 +4,7 @@
 #include "../receiver.h"
 #include "../same.h"
 #include "../spectrum.h"
+#include "check.h"
 
 #include <cmath>
 #include <cstdio>
@@ -11,10 +12,9 @@
 #include <string>
 #include <vector>
 
-namespace {
-
 int failures = 0, checks = 0;
-#define CHECK(cond, ...) do { ++checks; if (!(cond)) { ++failures; std::printf("FAIL %s:%d: %s  ", __FILE__, __LINE__, #cond); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
+
+namespace {
 
 constexpr double kRate = sdr::Receiver::kRate;
 constexpr double kTwoPi = 6.283185307179586;
@@ -218,6 +218,7 @@ int main() {
     test_same_parser();
     test_same_roundtrip();
     test_same_negative();
+    adsb_tests();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

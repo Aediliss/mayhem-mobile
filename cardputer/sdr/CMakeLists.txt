@@ -30,7 +30,7 @@ endif()
 
 add_library(mayhem_sdr STATIC
     radio.cpp hackrf.cpp rtlsdr.cpp
-    dsp.cpp spectrum.cpp same.cpp receiver.cpp
+    dsp.cpp spectrum.cpp same.cpp modes.cpp adsb.cpp receiver.cpp
     audio_out.cpp
 )
 target_include_directories(mayhem_sdr PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${miniaudio_SOURCE_DIR})
@@ -41,7 +41,7 @@ target_compile_options(mayhem_sdr PRIVATE -Wall -Wextra -Wno-unused-parameter)
 option(MAYHEM_SDR_TESTS "Build the DSP round-trip tests" ON)
 if(MAYHEM_SDR_TESTS AND NOT CMAKE_CROSSCOMPILING)
     enable_testing()
-    add_executable(sdr_tests tests/sdr_tests.cpp)
+    add_executable(sdr_tests tests/sdr_tests.cpp tests/adsb_tests.cpp)
     target_link_libraries(sdr_tests PRIVATE mayhem_sdr)
     add_test(NAME sdr_tests COMMAND sdr_tests)
 endif()

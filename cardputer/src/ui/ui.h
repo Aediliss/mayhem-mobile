@@ -88,6 +88,7 @@ uint64_t parse_mhz(const std::string& s);
 std::unique_ptr<Screen> make_launcher(Ui& ui);
 std::unique_ptr<Screen> make_spectrum(Ui& ui);
 std::unique_ptr<Screen> make_audio(Ui& ui, bool weather);
+std::unique_ptr<Screen> make_flights(Ui& ui);
 std::unique_ptr<Screen> make_coming(Ui& ui, AppId id);
 
 } // namespace ui
