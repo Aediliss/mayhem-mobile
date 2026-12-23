@@ -119,7 +119,7 @@ export class ChaseMeter {
 
 /** A chase outlives the page: a phone drops the tab while the map app is in front. What was last known, without the long track. */
 const KEEP_MS = 6 * 3_600_000;
-export const saveChase = (s: SondeRow): string => JSON.stringify({ ...s, track: s.track.slice(-60) });
+export const saveChase = (s: SondeRow): string => JSON.stringify({ ...s, track: s.track.slice(-60), times: undefined });
 export function loadChase(text: string | null, now: number): SondeRow | null {
   try {
     const s = JSON.parse(text ?? 'null') as SondeRow | null;

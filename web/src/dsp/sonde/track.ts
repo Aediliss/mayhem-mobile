@@ -24,6 +24,7 @@ export interface SondeRow {
   maxAlt?: number; phase: SondePhase; burst?: { lat: number; lon: number; alt: number; ms: number };
   track: [number, number, number][]; predict?: SondePrediction; fields: SondeField[]; fixed: number;
   rest?: { lat: number; lon: number; alt: number; n: number };   // FORK: down and still heard: the mean of its fixes (GPS wanders)
+  times?: number[]; fixMs?: number;                              // FORK: when each point of the track, and the last position, was heard
   fall0?: number;                                                // FORK: its fall speed reduced to sea level, m/s
 }
 
@@ -62,7 +63,7 @@ class Sonde {
     if (f.lat === undefined || f.lon === undefined || f.alt === undefined || !Number.isFinite(f.lat) || !Number.isFinite(f.lon)) return;
     if (Math.abs(f.lat) < 1e-6 && Math.abs(f.lon) < 1e-6) return;
     const prev = this.pts[this.pts.length - 1];
-    r.lat = f.lat; r.lon = f.lon; r.alt = f.alt;
+    r.lat = f.lat; r.lon = f.lon; r.alt = f.alt; r.fixMs = now;   // FORK: + fixMs
     r.vH = f.vH; r.heading = f.heading;
     let climb = f.climb;
     // FORK: types that send no climb rate: over 4 s and more, so that GPS jitter does not turn the phase over
@@ -113,7 +114,7 @@ class Sonde {
       this.pts.push({ ms: now, lat: f.lat, lon: f.lon, alt: f.alt });
       if (this.pts.length > 1500) this.pts = this.pts.filter((_, i) => i % 2 === 0 || i === this.pts.length - 1);
     }
-    r.track = this.pts.map(p => [p.lat, p.lon, Math.round(p.alt)]);
+    r.track = this.pts.map(p => [p.lat, p.lon, Math.round(p.alt)]); r.times = this.pts.map(p => p.ms);   // FORK: + times
     r.predict = this.predict(f.lat, f.lon, f.alt);
   }
 

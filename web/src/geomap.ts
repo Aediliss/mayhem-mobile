@@ -154,6 +154,7 @@ export class GeoMap {
   private radar: any = null; private radarCells: RadarCell[] = []; private radarColors: string[] = [];
   private readonly images = new Map<string, { layer: any; url: string }>(); private imageDefs: GeoImage[] = [];
   private shapes: any[] = []; private shapeDefs: GeoShape[] = []; private tapMark: any = null; private fitPts: [number, number][] = [];
+  private fitUnder = 0;   // FORK: goes with fitPts
   private readonly btn: HTMLButtonElement;
   private readonly emptyEl: HTMLElement;
   constructor(private readonly host: HTMLElement, private readonly opts: GeoOpts) {
@@ -188,7 +189,7 @@ export class GeoMap {
     if (this.radarCells.length) this.setRadar(this.radarCells, this.radarColors);
     if (this.shapeDefs.length) this.setShapes(this.shapeDefs);
     if (this.imageDefs.length) this.setImages(this.imageDefs);
-    if (this.fitPts.length) this.fitTo(this.fitPts);
+    if (this.fitPts.length) this.fitTo(this.fitPts, this.fitUnder /* FORK */);
   }
   get ready(): boolean { return !!this.map; }
   private lastLocate: '' | 'fit' | 'home' | 'ref' = '';
@@ -261,10 +262,10 @@ export class GeoMap {
     this.map.fitBounds(pts, { padding: this.opts.fitPins ? [70, 70] : [40, 40], maxZoom: this.opts.fitPins ? 17 : 11 });
   }
   /** Frames these points (an area and your position with it); remembered until the map is up. */
-  fitTo(pts: [number, number][]): void {
-    this.fitPts = pts;
+  fitTo(pts: [number, number][], under = 0): void {   // FORK: [under]: pixels at the bottom that something covers
+    this.fitPts = pts; this.fitUnder = under;
     if (!this.map || !pts.length) return;
-    this.map.invalidateSize(); this.map.fitBounds(pts, { padding: [28, 28], maxZoom: 15 });
+    this.map.invalidateSize(); this.map.fitBounds(pts, { paddingTopLeft: [28, 28], paddingBottomRight: [28, 28 + under], maxZoom: 15 });
   }
   center(lat: number, lon: number, minZoom = 9): void {
     if (!this.map) return;

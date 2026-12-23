@@ -2655,6 +2655,17 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   .cz-top { grid-column: 1 / -1; } .cz-side { overflow-y: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .cz-bar i { transition: none; } }
+/* FORK: balloons others hear, and the flights kept (flights-ui.ts) */
+.sd-near { border-color: color-mix(in srgb, var(--accent2) 55%, transparent); margin: 0 0 8px; }
+.sd-near .sd-site { background: none; border-width: 1px 0 0; border-radius: 0; font: inherit; color: var(--ink); text-align: left; min-height: 44px; width: 100%; cursor: pointer; }
+.sd-near .sd-site.sel .sd-sn b { color: var(--accent); } .sd-near .sd-site.dim { opacity: .7; }
+.sd-nnote { grid-column: 1 / -1; font-size: 11px; line-height: 1.4; color: var(--muted); margin-bottom: 4px; }
+.sd-near .sd-sn { flex: none; max-width: 55%; } .sd-near .sd-sn b { font-size: 14px; } .sd-near .sd-sw { white-space: normal; }
+.sd-sites.sd-near { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.sd-fhead, .sd-fnote { grid-column: 1 / -1; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.sd-fhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .sd-fhead .chip { min-height: 40px; }
+#sd-flights { align-content: start; } #sd-flights[hidden] { display: none; }
+.geo.others { opacity: .85; } .geo.others svg { filter: none; }
 /* FORK: Fox Hunt's bearings and their map (foxmap-ui.ts) */
 .fx { display: grid; gap: 8px; padding: 10px; grid-template-columns: minmax(0, 1fr); } .fx [hidden] { display: none !important; }
 .fx-add { min-height: 44px; } .fx-add:disabled { opacity: .45; }
