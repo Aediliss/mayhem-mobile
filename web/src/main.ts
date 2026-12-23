@@ -163,6 +163,8 @@ import { TEA1_SIEVE_NAME, tea1Best, type Tea1Found, type Tea1Slot } from './tea1
 import type { Iden as FleetIden } from './dsp/fleet/tsbk.js';
 import { hamSpots, loadLayers, saveLayers, visibleSpots, gridRing, freqText, bandLabel, spotLayer, type HamSpot, type HamLayer } from './ham-spots.js';   // FORK: + spotLayer
 import { dvSpots } from './dv-spots.js';   // FORK: D-STAR / Fusion positions → Ham Map
+import { js8Stop } from './js8-ui.js';   // FORK: leaving JS8 drops what is still queued
+import { PttHold, type MicOpened } from './learn/ptt-hold.js';   // FORK: push-to-talk sends only while held
 import { renderJs8, js8Dial, js8SetDial, js8Speeds, js8OnDecodes, js8OnWaterfall, refreshJs8, type Js8Host } from './js8-ui.js';
 import type { Js8Decode } from './dsp/js8/decoder.js';
 import type { Js8Speed } from './dsp/js8/modes.js';
@@ -1326,6 +1328,9 @@ function open(app: AppId | null): void {
   if (state.scanning && app !== 'audio') setScanning(false);
   if (state.prowl.on && app !== 'prowl') prowlPause();      // the hunt owns the receiver; anything else takes it back   // FORK: pause, not stop: leaving is not STOP, so it hunts again on the next visit
   const prev = state.app;
+  // FORK: nothing is left on the air behind you: push-to-talk ends with any redraw, everything else with the app that sent it
+  pttStop();
+  if (prev !== app) { if (prev === 'js8') js8Stop(); if (tx.active) tx.stop(); }
   if (prev === 'duplex' && app !== 'duplex') duplexUi.close();   // the sweep's tone ends with the app
   if (prev === 'doppler' && app !== 'doppler') radarUi.close();       // and the radar's
   // and whatever else: a Duplex or Radar tone is never left on behind another app
@@ -3736,7 +3741,7 @@ async function ensureMic(): Promise<boolean> {
     const src = ctx.createMediaStreamSource(stream);
     micNode = new AudioWorkletNode(ctx, 'mayhem-mic', { numberOfOutputs: 0 });
     micRing = new Float32Array(48_000 * 2); micR = 0; micW = 0;
-    micNode.port.onmessage = (e) => { const a = e.data as Float32Array; for (let i = 0; i < a.length; i++) { micRing![micW] = a[i]; micW = (micW + 1) % micRing!.length; } };
+    micNode.port.onmessage = (e) => { if (!micRing) return; /* FORK: a last block can land after releaseMic() */ const a = e.data as Float32Array; for (let i = 0; i < a.length; i++) { micRing![micW] = a[i]; micW = (micW + 1) % micRing!.length; } };
     src.connect(micNode);
     return true;
   } catch (e) { log(`mic: ${(e as Error).message}`); return false; }
@@ -3748,18 +3753,31 @@ function releaseMic(): void {
 }
 const micReader = { read: () => { if (!micRing || micR === micW) return 0; const v = micRing[micR]; micR = (micR + 1) % micRing.length; return v; } };
 let pttButton: HTMLElement | null = null;
+/** FORK: the press being held, and the microphone it opened. The first press only answers the browser's question. */
+let micAsked = false;   // once a visit: a browser that always says 'prompt' must not block every press
+const pttHold = new PttHold(async (): Promise<MicOpened> => {
+  const asks = !micAsked && await navigator.permissions?.query({ name: 'microphone' as PermissionName }).then(p => p.state === 'prompt', () => false);
+  if (!await ensureMic()) return 'failed';
+  micAsked = true;
+  return asks ? 'asked' : 'open';
+}, () => releaseMic());
+window.addEventListener('blur', () => pttStop());   // the key or finger can come up over another window, unseen
+document.addEventListener('visibilitychange', () => { if (document.hidden) pttStop(); });
 function pttStart(freqHz?: number, toneHz?: number, button?: HTMLElement): void {
   const h = state.ham; if (h.ptt.on) return;
   if (tx.needsPrompt) { showTxSafetyPrompt(); return; }
-  void ensureMic().then(ok => {
-    if (!ok) { txStatus('no microphone'); return; }
+  if (pttHold.held) return;   // FORK: a held key repeats
+  void pttHold.press().then(got => {   // FORK: was ensureMic(): the button may be up again by the time the microphone is open
+    if (got === 'nomic') { txStatus('no microphone'); return; }
+    if (got === 'asked') { txStatus('microphone ready: hold to talk'); return; }
+    if (got !== 'go') return;
     micR = micW;                                             // drop whatever buffered while idle
     const f = freqHz ?? (h.rev ? h.freq : (repeaterInput(h.freq) ?? h.freq));   // talk on the repeater input when listening to an output
     const tone = toneHz ?? h.ptt.tone;
     if (tx.fmVoice(f, h.ptt.dev, tone, micReader)) { h.ptt.on = true; pttButton = button ?? q('#ptt'); if (pttButton) { pttButton.classList.add('on'); pttButton.textContent = `TX ${(f / 1e6).toFixed(4)}${tone ? ` · ${tone.toFixed(1)} Hz` : ''}`; } }
   });
 }
-function pttStop(): void { const h = state.ham; releaseMic(); if (!h.ptt.on) return; tx.stop(); h.ptt.on = false; const b = pttButton; if (b) { b.classList.remove('on'); b.textContent = b.id === 'sat-ptt' ? 'PUSH TO TALK · UPLINK' : 'PUSH TO TALK'; } }
+function pttStop(): void { const h = state.ham; pttHold.release(); /* FORK: was releaseMic() */ if (!h.ptt.on) return; tx.stop(); h.ptt.on = false; const b = pttButton; if (b) { b.classList.remove('on'); b.textContent = b.id === 'sat-ptt' ? 'PUSH TO TALK · UPLINK' : 'PUSH TO TALK'; } }
 /** The digital decoders as tiles, with what each one is for. */
 /** FORK: FT4's and WSPR's dial frequencies (USB), and the FT8/FT4/WSPR dial buttons */
 const FT4_DIALS: [string, number][] = [['80m', 3_575_000], ['40m', 7_047_500], ['30m', 10_140_000], ['20m', 14_080_000], ['17m', 18_104_000], ['15m', 21_140_000], ['12m', 24_919_000], ['10m', 28_180_000], ['6m', 50_318_000]];
@@ -13767,6 +13785,7 @@ const TX_MODES: [string, string, number][] = [['Signal', 'test carrier', 0], ['T
   ['Replay', 'IQ capture', TX_REPLAY], ['MDC', 'PTT-ID', 7], ['QC-II', 'two-tone', 8], ['SubGHz', 'Flipper .sub', 9], ['KeeLoq', 'HCS301', 10], ['Noise', 'OOK noise', 11], ['Brute', 'PT2262', 12], ['Hopper', 'hop list', 13], ['ADS-B', 'DF17', 14]];
 /** A capture from the Capture app, read from this browser's storage with the frequency and rate its sidecar gives. */
 async function replayCapture(name: string): Promise<void> {
+  const from = state.app;   // FORK: reading a big capture takes a while
   try {
     const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('captures');
     const iq = new Int8Array(await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer());
@@ -13775,6 +13794,7 @@ async function replayCapture(name: string): Promise<void> {
     const num = (k: string) => Number(new RegExp(`^${k}=(\\d+(?:\\.\\d+)?)`, 'm').exec(txt)?.[1] ?? NaN);
     const hz = num('center_frequency'), rate = num('sample_rate');
     if (!(hz > 0) || !(rate > 0)) { txStatus(`${name}: its .txt sidecar gives no frequency and rate to replay on`); return; }
+    if (state.app !== from) return;   // FORK: left meanwhile: do not start sending behind another app
     tx.replay(name, iq, hz, rate);
   } catch (e) { txStatus(`${name}: ${(e as Error).message}`); }
 }

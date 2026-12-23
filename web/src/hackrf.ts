@@ -237,6 +237,7 @@ export class HackRf implements Radio {
       await this.ctrlOut(REQ.AMP_ENABLE, job.amp ? 1 : 0, 0, undefined, 'AMP');
       await this.ctrlIn(REQ.SET_TXVGA_GAIN, 0, Math.min(47, Math.max(0, job.txVgaDb)), 1, 'TXVGA');
       await sleep(40);
+      if (this.txCancel) return;   // FORK: stopped before it began: nothing goes on the air (finally still puts the radio back)
       await this.setTransceiverMode(MODE_TRANSMIT);
       const buf = new Int8Array(32768);
       const N = 4; const inflight: Promise<USBOutTransferResult>[] = [];
