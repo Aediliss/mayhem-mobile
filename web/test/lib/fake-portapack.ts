@@ -12,6 +12,8 @@ export class FakePortaPack {
   /** The version word this firmware accepts in a .ppma (byte 12). */
   version = 0x1234;
   lines: string[] = [];
+  /** Files on the card that applist leaves out all the same. */
+  hidden: string[] = [];
   /** Faults. */
   dropAfter = Infinity; roomLeft = Infinity; spoilWrites = 0; spoilReads = 0; dead = false;
   /** Each write from the page takes this long. */
@@ -64,6 +66,10 @@ export class FakePortaPack {
       return /\.ppma$/i.test(k) ? u(8) === 3 && u(12) === this.version : /\.ppmp$/i.test(k) && u(0) <= 4;
     }).map(([k]) => k.slice(6).replace(/\.\w+$/, ''));
   }
+  private title(app: string): string {
+    const k = this.find(`/APPS/${app}.ppma`), d = this.sd.get(k ?? this.find(`/APPS/${app}.ppmp`)!)!, at = k ? 16 : 4;
+    return String.fromCharCode(...d.subarray(at, at + 16)).split('\0')[0];
+  }
   private run(l: string): void {
     this.lines.push(l);
     const [cmd, ...args] = l.split(/[ \t]+/).filter(Boolean), p = args.join(' ');
@@ -96,7 +102,7 @@ export class FakePortaPack {
         if (this.spoilReads > 0 && d.length) { this.spoilReads--; d[d.length >> 1] ^= 4; }
         this.say(d); if (d.length === n) this.say('\r\nok\r\n'); break;
       }
-      case 'applist': this.say('audio Audio [RX]\r\n'); for (const a of this.listed()) this.say(`${a} Some App ${a.length % 2 ? '[RX]\r\n' : ''}`); ok(); break;   // games get no line end
+      case 'applist': this.say('audio Audio [RX]\r\n'); for (const a of this.listed()) if (!this.hidden.includes(a)) this.say(`${a} ${this.title(a)} ${a.length % 2 ? '[RX]\r\n' : ''}`); ok(); break;   // games get no line end
       default: this.say(`${cmd} ?\r\n`);
     }
   }

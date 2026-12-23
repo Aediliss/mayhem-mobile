@@ -69,16 +69,24 @@ async function writeApp(sh: PpShell, path: string, data: Uint8Array, at: (n: num
   }
   throw new Error(`${path.slice(DIR.length + 1)} did not read back the same after two writes. The SD card may be failing.`);
 }
-/** A name for the test file that no file of the person's has. One that a cut-off copy of ours
- *  left with its first bytes still blank is used again; anything else, even an empty file, is not ours to touch. */
+/** A name for the test file that no file of the person's has. One that a cut-off copy of ours left is used again: the
+ *  test app's very length (or the blank bytes alone), its first bytes still blank. Anything else is not ours to touch. */
 async function probePath(sh: PpShell, data: Uint8Array): Promise<string> {
   for (let i = 1; i <= 9; i++) {
     const path = `${DIR}/${PROBE}${i > 1 ? i : ''}.ppma`, size = await sh.size(path);
-    if (size === null || (size >= HEAD && await holds(sh, path, blank, 0))) return path;
+    if (size === null || ((size === HEAD || size === data.length) && await holds(sh, path, blank, 0))) return path;
   }
   throw new Error(`The APPS folder already has files named ${PROBE}.ppma to ${PROBE}9.ppma.`);
 }
-const listed = async (sh: PpShell) => new Set((await sh.cmd('applist', 30_000)).toLowerCase().split(/\s+/));   // some rows come without a line end; a file keeps the case it had
+/** Which files Mayhem lists. A row is the file's name and the title in its header, and rows of some menus come without a
+ *  line end, so each is looked for as that pair: a name alone could be a word of another app's title. */
+async function listed(sh: PpShell): Promise<(file: string, data: Uint8Array) => boolean> {
+  const flat = (s: string) => s.toLowerCase().replace(/\s+/g, ' '), all = flat(` ${await sh.cmd('applist', 30_000)} `);   // a file keeps the letter case it had
+  return (file, data) => {
+    const at = /\.ppma$/i.test(file) ? 16 : 4, title = /^[ -~]*/.exec(String.fromCharCode(...data.subarray(at, at + 16)))![0];
+    return all.includes(flat(` ${file.replace(/\.\w+$/, '')} ${title}${data[at + title.length] === 0 ? ' ' : ''}`));
+  };
+}
 
 export async function copyApps(sh: PpShell, pkg: { apps: TarEntry[]; kind: BoardKind; version: string }, h: AppsHooks): Promise<AppsResult> {
   let copied = 0, same = 0, writing = '';
@@ -107,7 +115,7 @@ export async function copyApps(sh: PpShell, pkg: { apps: TarEntry[]; kind: Board
     const test = await probePath(sh, probe.data);
     writing = test;
     await writeApp(sh, test, probe.data, () => undefined, h.log);
-    const fits = (await listed(sh)).has(test.slice(DIR.length + 1, -5));
+    const fits = (await listed(sh))(test.slice(DIR.length + 1), probe.data);
     await sh.ok(`unlink ${writing}`, 'Removing the test file'); writing = '';
     if (!fits) return no('Not copied', `The Mayhem running on the PortaPack is not ${pkg.version}, the one these apps are for. Restart it so the new firmware starts, then try again. None of your files were changed.`);
     h.log(`SD card: this Mayhem takes the apps of ${pkg.version}`);
@@ -122,7 +130,7 @@ export async function copyApps(sh: PpShell, pkg: { apps: TarEntry[]; kind: Board
       base += 2 * f.data.length;
       h.progress(base, total, i + 1, files.length, f.name);
     }
-    const seen = await listed(sh), lost = files.filter(f => !seen.has(f.name.replace(/\.\w+$/, '').toLowerCase()));
+    const seen = await listed(sh), lost = files.filter(f => !seen(f.name, f.data));
     if (lost.length) return no('Copied, but not all are listed', `Every file reads back right, but Mayhem does not list ${lost.slice(0, 5).map(f => f.name).join(', ')}${lost.length > 5 ? ` and ${lost.length - 5} more` : ''}. Restart the PortaPack and look in its menus.`);
     return { ok: true, copied, same, title: 'SD card apps are up to date', detail: `${copied} copied${same ? `, ${same} already right` : ''}. Every byte was read back, and Mayhem lists all ${files.length}.${plan.others ? ` ${plan.others} other file${plan.others === 1 ? '' : 's'} in APPS left as ${plan.others === 1 ? 'it was' : 'they were'} (one made for another Mayhem shows as outdated in the menus).` : ''}` };
   } catch (e) {

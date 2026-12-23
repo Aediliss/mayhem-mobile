@@ -11,6 +11,8 @@ function app(name: string, size: number, seed: number, version = V): { name: str
   for (let i = 0; i < size; i++) { x = (x * 1103515245 + 12345) >>> 0; d[i] = x >>> 16; }
   const v = new DataView(d.buffer);
   if (name.endsWith('.ppmp')) v.setUint32(0, 2, true); else { v.setUint32(8, 3, true); v.setUint32(12, version, true); }
+  const at = name.endsWith('.ppmp') ? 4 : 16, title = `${name === 'acars_rx.ppma' ? 'Not snake' : `The ${name.slice(0, 6)}`}\0`;   // one title names another app
+  for (let i = 0; i < title.length; i++) d[at + i] = title.charCodeAt(i);
   return { name: `APPS/${name}`, data: d };
 }
 const apps = [app('acars_rx.ppma', 9001, 1), app('pacman_app.ppmp', 5000, 2), app('snake.ppma', 1456, 3), app('adult_toys_controller.ppma', 2048 + 64, 4), app('tiny.ppma', 1025, 5)];
@@ -68,12 +70,17 @@ test('a file of yours that has the test file\'s name is neither written nor dele
   const sh = await shell(pp), r = await copyApps(sh, pkg, hooks()); await sh.shut();
   assert.equal(r.ok, true, r.detail); assert.equal(pp.sd.get('/APPS/MMCHECK.ppma'), mine); assert.ok(!pp.sd.has('/APPS/mmcheck2.ppma')); holdsAll(pp);
 });
-test('nor is an empty one, or one that is the same as the test app', async () => {
-  for (const mine of [new Uint8Array(0), apps[4].data.slice()]) {
+test('nor is an empty one, one that is the same as the test app, or one of another length that begins blank', async () => {
+  for (const mine of [new Uint8Array(0), apps[4].data.slice(), new Uint8Array(500).fill(0xff)]) {
     const pp = new FakePortaPack(); pp.sd.set('/APPS/mmcheck.ppma', mine);
     const sh = await shell(pp), r = await copyApps(sh, pkg, hooks()); await sh.shut();
     assert.equal(r.ok, true, r.detail); assert.equal(pp.sd.get('/APPS/mmcheck.ppma'), mine);
   }
+});
+test('an app Mayhem does not list is told, even when another app\'s title has its name in it', async () => {
+  const pp = new FakePortaPack(); pp.hidden = ['snake'];
+  const r = await copyApps(await shell(pp), pkg, hooks());
+  assert.equal(r.ok, false); assert.match(r.detail, /does not list snake\.ppma\./); holdsAll(pp);
 });
 test('a bad write is written again; a card that keeps failing says so and leaves no half app', async () => {
   const once = new FakePortaPack(); once.spoilWrites = 3;

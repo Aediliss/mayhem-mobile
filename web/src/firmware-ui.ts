@@ -61,6 +61,7 @@ export class FirmwareUi {
   private apps: { version: string; pkg: Package; kind: BoardKind /* FORK */ } | null = null;
   /** FORK: the SD card copy, once the flash holds the firmware these apps are for. */
   private sd: { state: StageState; pct: number; line: string; stop: boolean; result: { ok: boolean; title: string; detail: string } | null } | null = null;
+  private sdFor = '';   // FORK: the serial number of the HackRF whose update offered that copy
   private guardText = 'WRITING THE FLASH. Do not unplug the HackRF or close this page.';   // FORK
   private dfuKind: BoardKind = 'pro';
   private dfuState: { pct: number; msg: string; ok: boolean | null; zadig: boolean } = { pct: 0, msg: '', ok: null, zadig: false };
@@ -283,7 +284,7 @@ export class FirmwareUi {
   private lastBackup: Uint8Array | null = null;
   private decorate(r: FlowResult): FlowResult & { extra?: string; actions?: [string, string][] } {
     if (r.backup) this.lastBackup = r.backup;
-    if (r.ok && this.apps && (r.written === 'complete' || r.same)) this.sd = { state: null, pct: 0, line: '', stop: false, result: null };   // FORK: also when the firmware was already on it
+    if (r.ok && this.apps && (r.written === 'complete' || r.same)) { this.sd = { state: null, pct: 0, line: '', stop: false, result: null }; this.sdFor = this.dev?.serialNumber ?? ''; }   // FORK: also when the firmware was already on it
     const actions: [string, string][] = [];
     let extra = '';
     if (!r.ok && r.next === 'restore') {
@@ -471,6 +472,7 @@ export class FirmwareUi {
     if (!d.opened) await d.open();
     if (!d.configuration) await d.selectConfiguration(1);
     this.dev = d;
+    if (this.sd && this.sdFor !== (d.serialNumber ?? '')) { this.sd = null; this.apps = null; this.result = null; }   // FORK: another HackRF, so not the one these apps were fetched for
     this.flasher = new HackRfFlasher(d);
     this.status = 'Reading the board...'; this.draw();
     try { this.ident = await identify(this.flasher, d); }
