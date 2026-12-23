@@ -188,6 +188,7 @@ import { productsOf, radarBlocks, textOf, parseMetar, stationOf, hazardBlocks, i
 import { decodeDownlink, type UatTarget } from './dsp/uat/traffic.js';
 import { mmsiInfo, shipTypeName, navStatusName, atonTypeName } from './ais-info.js';
 import { BANDS, NON_HAM, bandOf, segmentOf, repeaterInput, serviceTitle } from './bands.js';
+import { ftxContact } from './ftx-line.js';   // FORK
 import { HOP_DRAIN_MS, HOP_LOOK_MS, bandHops, bandPick, channelScore, dialStays, fmGridParity, hopMiddles, recordView, viewScores } from './band-look.js';
 import { BANDS as LORA_BANDS, stepDown as loraStepDown, MESHCORE as LORA_MESHCORE } from './dsp/lora/plan.js';
 import { LoraLocal } from './dsp/lora/local.js';
@@ -379,7 +380,7 @@ const state = {
   // Always FM on a fresh load. The strip still moves it, and that lasts as long as the tab does.
   launchBand: 'fm',
   viewLo: 0,                                   // the plain receiver's span center (radio LO); state.freq is the channel
-  ham: { freq: 146_520_000, mode: 'NFM' as HamMode, lo: 300, hi: 6000, pitch: 600, agc: 'slow' as AgcMode, nr: false, anf: false, squelch: 0, volume: 1, shift: 0, rev: false, back: 0,
+  ham: { freq: 146_520_000, mode: 'NFM' as HamMode, lo: 300, hi: 6250 /* FORK */, pitch: 600, agc: 'slow' as AgcMode, nr: false, anf: false, squelch: 0, volume: 1, shift: 0, rev: false, back: 0,
     db: -120, floor: -120, open: true, tone: 0, toneDb: 0, dcs: 0, dcsInv: false, gain: 1, audioPeak: 0,
     digi: { mode: 'off' as 'off' | 'auto' | 'cw' | 'rtty' | 'psk31' | 'ft8' | 'ft4' | 'wspr' | 'fst4w' | 'fst4' | 'jt65' | 'jt9' | 'wefax' | 'msk144' | 'psk63' | 'psk125' | 'qpsk31' | 'hell' | 'olivia' | 'contestia' | 'mfsk16' | 'mfsk32' | 'dominoex' | 'thor' | 'packet' | 'ale' | 'selcall' | 'q65' | 'horus' | 'afsk' | 'funcube' | 'wwv' | 'freedv' | 'freedv700d' | 'freedv700e' | 'ardop' | 'hamdrm' /* FORK */ | 'dmr' | 'p25' | 'sstv', dmrSlot: 0, dmr: null as DmrStatus | null, p25: null as P25Status | null, text: '', winner: '', conf: [] as [string, number][], wpm: 0, pskHz: 1000, rttyBaud: 45.45, rttyShift: 170, rttyRev: false, ft8: [] as { utc: string; snr: number; dt: number; hz: number; text: string }[], wefaxLpm: 120 /* FORK: WEFAX */, fst4Period: 60, fst4wPeriod: 120, fst4Rx: 1500 /* FORK: FST4 / FST4W */, jt65Sub: 1 /* FORK: JT65 A / B / C */, olivia: '8/250' /* FORK: Olivia / Contestia tones/bandwidth */, ifkSpeed: 11 /* FORK: DominoEX / Thor speed */, q65Period: 60, q65Sub: 0 /* FORK: Q65 T/R and submode */, afsk: 'bell202' /* FORK: AFSK RX preset */ },
     sat: { sel: 25544, svc: 0, view: 'track' as 'track' | 'orbcomm' | 'packet', tles: new Map<number, Tle>(), track: false, dopplerOn: true, passes: [] as Pass[], status: '', packets: [] as string[],
@@ -766,12 +767,15 @@ function removeBookmark(i: number): void { bookmarks.splice(i, 1); saveBookmarks
 function goBookmark(b: Bookmark): void { setMode(b.mode); tune(b.hz); }
 /** Recall a favorite the way it was heard: the right receiver, its settings, then the frequency. */
 function openBookmark(b: Bookmark): void {
-  if (b.app && b.app !== state.app) open(b.app);
+  // FORK: a favorite saved with a decoder (FT8, say) comes back with it
+  const digi = b.app === 'ham' && b.ham?.digi && b.ham.digi !== 'off' ? b.ham.digi as typeof state.ham.digi.mode : null;
+  if (digi) { state.ham.digi.mode = digi; state.ham.tab = 'digi'; }
+  if (b.app && (b.app !== state.app || digi)) open(b.app);
   if (typeof b.lna === 'number' && typeof b.vga === 'number') { if (b.agc === false) manualGains(b.lna, b.vga, !!b.amp); else setGains(b.lna, b.vga, !!b.amp); }
   if (b.app === 'ham' && b.ham) {
     const h = state.ham;
+    hamSetMode(b.ham.mode);   // FORK: first: it sets the mode's usual filter, over the saved one when it came last
     h.lo = b.ham.lo; h.hi = b.ham.hi; h.squelch = b.ham.squelch; h.agc = b.ham.agc; h.nr = b.ham.nr; h.anf = b.ham.anf;
-    hamSetMode(b.ham.mode);
     hamTune(b.hz);
     refreshHamUi();
     return;
@@ -1363,7 +1367,7 @@ function open(app: AppId | null): void {
   const dial = state.dial || state.radioFreq;
   // HAM keeps its own last frequency. It takes the shared dial only when you arrive FROM THE LAUNCHER, where a
   // tap is an explicit "go here"; coming from Audio it must not be dropped onto a broadcast station.
-  if (state.dial && app === 'ham' && prev === null) state.ham.freq = state.dial;
+  if (state.dial && app === 'ham' && prev === null && (launchTapped || bandOf(state.dial))) hamArrive(state.dial);   // FORK: not on the broadcast station Audio was left on, unless you tapped it
   state.app = app;
   ensureWorker();
   switch (app) {
@@ -2706,7 +2710,7 @@ function fitSignal(s: SeenSignal): void {
     if (want === 'CW') hamSetWidth(bw < 180 ? 100 : bw < 400 ? 250 : bw < 800 ? 500 : 1000);
     else if (want === 'USB' || want === 'LSB') hamSetWidth(Math.max(1800, Math.min(3500, Math.round(bw / 100) * 100)));
     else if (want === 'AM') hamSetWidth(Math.max(4000, Math.min(10_000, Math.ceil(bw / 1000) * 1000)));
-    else hamSetWidth(bw <= 8500 ? 8000 : bw <= 13_000 ? 12_500 : bw <= 17_000 ? 16_000 : bw <= 26_000 ? 25_000 : Math.min(48_000, Math.ceil(bw / 1000) * 1000));
+    else hamSetWidth(/* FORK: was 8 kHz below 8.5: a quiet moment measures narrow, and speech then distorts */ bw <= 13_000 ? 12_500 : bw <= 17_000 ? 16_000 : bw <= 26_000 ? 25_000 : Math.min(48_000, Math.ceil(bw / 1000) * 1000));
     return;
   }
   if (state.app === 'audio') {
@@ -2778,7 +2782,7 @@ function rasterStep(): number {
 /** One notch = the filter width rounded to the raster (never less than a raster step), so a notch never skips a signal the filter could hold. */
 function wheelStep(): number {
   const raster = rasterStep(), bw = hamRx() ? hamWidth() : CHANNEL_BW[state.mode];
-  if (state.app === 'sat') return raster;   // FORK
+  if (state.app === 'sat' || (state.app === 'ham' && state.ham.mode === 'NFM' && raster === 5_000)) return raster;   // FORK: on 2 m a filter's width would skip every second channel
   return Math.max(raster, Math.round(bw / raster) * raster);
 }
 /** Sticky window the span bar covers: 24 spans wide, re-centered only when the span nears its edge (on release). */
@@ -2935,6 +2939,7 @@ function hamGiveBack(): void {
   if (h.digi.mode !== k.digi) { h.digi.mode = k.digi as typeof h.digi.mode; digiSend(); }
 }
 function satAppOpen(): void {
+  plainAudio();   // FORK
   const h = state.ham;
   h.tab = 'sat';
   if (h.sat.view === 'orbcomm') {
@@ -2965,12 +2970,21 @@ function satStrip(): string {
   return segHtml([['track', 'TRACK'], ['packet', 'PACKET'], ['orbcomm', 'ORBCOMM']].map(([k, l]) => `<button class="${v === k ? 'on' : ''}" data-satview="${k}">${l}</button>`), 'sattabs');
 }
 
+/** FORK: Ham Radio opens on a frequency from elsewhere: in that band's mode, not in the one it was last used in. */
+function hamArrive(hz: number): void {
+  const h = state.ham, to = bandOf(hz) ?? NON_HAM.find(b => hz >= b.lo && hz <= b.hi), from = bandOf(h.freq);
+  h.freq = hz; h.rev = false; if (to && to.id !== from?.id) hamSetMode(to.mode);
+}
+/** FORK: DMR, P25 and FreeDV mute the plain audio while they run. Leaving them for a screen that plays it ends that; the mode
+ *  stays picked in DIGITAL and starts again there. */
+function plainAudio(): void { if (/^(dmr|p25|freedv)/.test(state.ham.digi.mode)) worker?.postMessage({ type: 'digital', mode: 'off' }); }
 function hamOpen(): void {
   const h = state.ham;
   if (h.tab === 'sat') h.tab = 'rx';                   // satellites left HAM and became their own app
   // a dongle starts at 24 MHz: a channel it cannot reach (FT8 at 14.074, say) opens on the 2 m calling frequency
   if (radio && !canTune(radio.limits, h.freq)) { h.freq = 146_520_000; h.rev = false; if (h.mode !== 'NFM') hamSetMode('NFM'); }
   if (h.tab === 'monitor') { monitorOpen(); return; }
+  if (h.tab === 'rx') plainAudio();   // FORK
   if (h.tab === 'digi' && (h.digi.mode === 'ft8' || h.digi.mode === 'ft4' || h.digi.mode === 'wspr' || h.digi.mode === 'fst4w' || h.digi.mode === 'fst4' || h.digi.mode === 'jt65' || h.digi.mode === 'jt9' || h.digi.mode === 'q65' || h.digi.mode === 'wefax' || h.digi.mode === 'msk144' /* FORK */) && h.mode !== 'USB') hamSetMode('USB');
   if (h.tab === 'digi' && (h.digi.mode === 'dmr' || h.digi.mode === 'p25') && h.mode !== 'NFM') hamSetMode('NFM');
   state.hamLo = hamLoFor(h.freq);
@@ -3093,7 +3107,7 @@ function refreshP25(): void {
 function refreshFt8(): void {
   const g = state.ham.digi, el = q('#ft8-list'); if (!el) return;
   el.innerHTML = g.ft8.length ? g.ft8.slice(0, 60).map((r, i) => `<div class="li tap ${i % 2 ? 'alt' : ''} ${/^CQ /.test(r.text) ? 'gold' : ''}" data-ft8i="${i}"><span class="row2"><span>${r.utc}  ${String(r.snr).padStart(3)}  ${r.dt.toFixed(1)}  ${r.hz}</span><span>${esc(r.text) /* FORK: a call in <brackets> was taken for markup and not shown */}</span></span></div>`).join('') : g.mode === 'msk144' ? '<div class="empty">MSK144 decodes each meteor ping (a fraction of a second of signal) as it comes — tune a calling frequency below in USB (1500 Hz audio) · 6 m and 2 m suit a HackRF or an RTL-SDR with a vertical or a small Yagi; pings are best around dawn and during showers · tap a decode to log the station</div>' /* FORK: MSK144 */ : g.mode === 'q65' ? '<div class="empty">Q65 decodes after each T/R period, signals 200-3000 Hz (echoes up to 5.5 s late for EME) · set the period and submode the band uses · tap a decode to log the station</div>' /* FORK: Q65 */ : g.mode === 'jt9' ? '<div class="empty">JT9 decodes 53 s into each minute, signals 200-2700 Hz (on WSJT-X\'s shared JT65 / JT9 dials JT9 usually sits above JT65) · tap a decode to log the station</div>' /* FORK: JT9 */ : g.mode === 'jt65' ? '<div class="empty">JT65 decodes 52 s into each minute, signals 200-2700 Hz · tune a JT65 dial below in USB (most HF activity is JT65A) · tap a decode to log the station</div>' /* FORK: JT65 */ : g.mode === 'fst4' ? '<div class="empty">FST4 decodes at the end of each period (choose it above: 15 s to 30 min) within 100 Hz of the Rx frequency · mostly on 2200 m and 630 m, where the long periods dig signals out far below the noise · tap a decode to log the station</div>' /* FORK: FST4 */ : g.mode === 'fst4w' ? '<div class="empty">FST4W beacons decode at the end of each period (120 s to 30 min, chosen above), a few dB below WSPR\'s floor — tune a WSPR dial below (USB; 1400-1600 Hz up) · each line is call, grid, transmit power in dBm (a hashed call has none) · HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter</div>' /* FORK: FST4W */ : g.mode === 'wspr' ? '<div class="empty">WSPR beacons decode 115 s into each even UTC minute — tune a WSPR dial below (USB; the beacons are 1400-1600 Hz up) · each line is call, grid, transmit power in dBm · HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter</div>' /* FORK: WSPR */ : g.mode === 'ft4' ? '<div class="empty">FT4 decodes appear every 7.5 s — tune a band\'s FT4 frequency in USB (the buttons below) · tap a decode to log the station</div>' /* FORK: FT4 */ : '<div class="empty">FT8 decodes appear every 15 s — tune a band\'s FT8 frequency in USB (the FT8 chip does that) · tap a decode to log the station</div>';
-  qa<HTMLElement>('[data-ft8i]', el).forEach(row => row.onclick = () => { const r = g.ft8[Number(row.dataset.ft8i)]; if (!r) return; const tok = r.text.replace(/^CQ (DX|POTA|SOTA|[A-Z]{2}) /, 'CQ ').split(/\s+/); const call = g.mode === 'wspr' || g.mode === 'fst4w' /* FORK: a WSPR / FST4W spot is "CALL GRID dBm" */ ? tok[0] : tok[0] === 'CQ' ? tok[1] : tok[1] ?? tok[0]; const grid = tok.find(x => /^[A-R]{2}\d{2}$/.test(x)) ?? ''; logPrefill({ call: (call ?? '').replace(/^<|>$/g, ''), grid, rstR: String(r.snr), rstS: '', mode: 'FT8', notes: r.text }); });
+  qa<HTMLElement>('[data-ft8i]', el).forEach(row => row.onclick = () => { const r = g.ft8[Number(row.dataset.ft8i)]; if (!r) return; const beacon = g.mode === 'wspr' || g.mode === 'fst4w'; logPrefill({ ...ftxContact(r.text, r.snr, beacon, state.ham.station.call.trim()) /* FORK: the call after CQ TEST, RR73 is no grid, your report is how strong you heard them */, mode: g.mode === 'auto' ? 'FT8' : g.mode.toUpperCase(), notes: r.text }); });
 }
 let ft8Timer = 0;
 function monitorSend(): void {
@@ -3165,7 +3179,7 @@ function hamSetMode(m: HamMode): void {
   else if (m === 'CW') { h.lo = 0; h.hi = 500; }
   else if (m === 'AM') { h.lo = 0; h.hi = 3000; }
   else if (m === 'WFM') { h.lo = 0; h.hi = 100_000; }   // ±100 kHz: the 200 kHz broadcast channel
-  else { h.lo = 0; h.hi = 6000; }
+  else { h.lo = 0; h.hi = 6250; }   // FORK: was 6000, a width no FILTER button has
   hamSend(); refreshHamUi();
 }
 function hamSetWidth(w: number): void {
@@ -3216,7 +3230,7 @@ function refreshHamCard(): void {
 function refreshHamMeter(): void {
   const h = state.ham, bar = q('#sbar'), val = q('#sval'), tone = q('#ham-tone');
   if (bar) { const dbm = hamDbm(); const s9 = h.freq >= 30e6 ? -93 : -73; const frac = Math.min(1, Math.max(0, (dbm - (s9 - 54)) / 114)); bar.style.width = `${(frac * 100).toFixed(1)}%`; bar.classList.toggle('hot', dbm > s9 + 30); }
-  if (val) val.textContent = `${sUnits(hamDbm(), h.freq)} · ${hamDbm().toFixed(0)} dBm est · +${(h.db - h.floor).toFixed(0)} dB · audio ${Math.round(h.audioPeak * 100)}%`;
+  if (val) val.textContent = `${sUnits(hamDbm(), h.freq)} · ${hamDbm().toFixed(0)} dBm est · +${Math.max(0, h.db - h.floor).toFixed(0)} dB · audio ${Math.round(h.audioPeak * 100)}%`;
   if (tone) {
     const parts: string[] = [];
     if (h.mode === 'NFM') { parts.push(h.open ? 'OPEN' : 'SQL'); if (h.tone) parts.push(`CTCSS ${h.tone.toFixed(1)}`); if (h.dcs) parts.push(`DCS ${String(h.dcs).padStart(3, '0')}${h.dcsInv ? 'I' : ''}`); if (!h.tone && !h.dcs && h.open) parts.push('no tone'); }
@@ -3259,7 +3273,7 @@ function refreshHamUi(): void {
   const seg = q('#ham-seg'); if (seg) seg.textContent = segmentOf(h.freq) || 'outside the amateur bands';
   const bp = q('#ham-bp'), bpKey = `${h.freq}|${h.tone}`; if (bp && bp.dataset.k !== bpKey) { bp.dataset.k = bpKey; bp.innerHTML = hamBandPlanHtml(h.freq); }
   const rep = q('#ham-rep'), rin = repeaterInput(h.freq);
-  if (rep) { (rep as HTMLElement).hidden = rin === null || h.mode !== 'NFM'; rep.textContent = 'REV'; rep.title = rin !== null ? `input ${(rin / 1e6).toFixed(4)} MHz` : ''; rep.classList.toggle('on', h.rev); }
+  if (rep) { (rep as HTMLElement).hidden = (rin === null && !h.rev /* FORK: it has to stay, to get back */) || h.mode !== 'NFM'; rep.textContent = 'REV'; rep.title = h.rev ? `back to ${(h.back / 1e6).toFixed(4)} MHz` : rin !== null ? `input ${(rin / 1e6).toFixed(4)} MHz` : ''; rep.classList.toggle('on', h.rev); }
   const steps = q('#ham-steps'); if (steps) { const st = band?.step ?? (h.freq < 30e6 ? 500 : 12_500); steps.innerHTML = [[-st * 10], [-st], [st], [st * 10]].map(([s]) => `<button class="chip" data-step="${s}">${s > 0 ? '+' : '−'}${Math.abs(s) >= 1e6 ? `${Math.abs(s) / 1e6}M` : Math.abs(s) >= 1e3 ? `${Math.abs(s) / 1e3}k` : Math.abs(s)}</button>`).join(''); qa<HTMLButtonElement>('[data-step]', steps).forEach(b => b.onclick = () => tune(state.freq + Number(b.dataset.step))); }
   refreshHamMeter();
 }
@@ -12883,6 +12897,8 @@ const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const compass = (deg: number) => COMPASS[Math.round(deg / 45) % 8];
 const sondeMins = (s: number) => s < 90 ? `${Math.max(0, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
 const SONDE_PHASE: Record<string, string> = { ground: 'ON THE GROUND', ascent: 'CLIMBING', descent: 'FALLING', landed: 'LANDED', '': 'NO FIX YET' };
+/** FORK: with a position but no climb or fall yet it is not "no fix". */
+const sondePhase = (s: SondeRow) => !s.phase && s.lat !== undefined ? 'HEARD' : SONDE_PHASE[s.phase] ?? '';
 function sondeFromHere(lat: number, lon: number): string {
   const me = state.home ?? lastKnownPos(); if (!me) return '';
   const [km, brg] = distBearing(me, { lat, lon });
@@ -12896,7 +12912,7 @@ function sondeCard(s: SondeRow, now: number): string {
   const landFrom = s.predict ? sondeFromHere(s.predict.lat, s.predict.lon) : s.lat !== undefined && s.lon !== undefined ? sondeFromHere(s.lat, s.lon) : '';
   const land = s.predict ? `lands in ${sondeMins(s.predict.inS)}${landFrom ? ` · ${landFrom} from you` : ''}` : s.phase === 'landed' ? `down${landFrom ? ` · ${landFrom} from you` : ''}` : '';
   return `<div class="mt-card ${sondeUi.sel === s.serial ? 'sel' : ''} ${live ? '' : 'dim'}" data-sonde="${esc(s.serial)}" data-fk="${esc(s.serial)}" data-fms="${s.lastMs}" style="--flash:${flash.toFixed(2)}">`
-    + `<div class="mt-h"><span class="mt-id" style="font-size:${s.serial.length > 8 ? 16 : 20}px">${esc(s.serial)}</span><span class="mt-k"><b>${esc(s.model ?? s.type)}</b><small class="${s.lat !== undefined ? 'pos' : ''}">${esc(SONDE_PHASE[s.phase] ?? '')}${s.burst ? ' · BURST' : ''}</small></span><span class="mt-live ${live ? 'on' : ''}"><i></i>${ago}</span></div>`
+    + `<div class="mt-h"><span class="mt-id" style="font-size:${s.serial.length > 8 ? 16 : 20}px">${esc(s.serial)}</span><span class="mt-k"><b>${esc(s.model ?? s.type)}</b><small class="${s.lat !== undefined ? 'pos' : ''}">${esc(sondePhase(s) /* FORK */)}${s.burst ? ' · BURST' : ''}</small></span><span class="mt-live ${live ? 'on' : ''}"><i></i>${ago}</span></div>`
     + `<div class="mt-clk"><b>${s.alt !== undefined ? U.altNumber(s.alt) : '—'}</b><small>${U.altWord()}</small><em>${esc(climb)}</em></div>`
     + `<div class="lr-name">${(s.hz / 1e6).toFixed(3)} MHz · ${s.frames} ${s.frames === 1 ? 'frame' : 'frames'}${s.vH !== undefined ? ` · ${U.fmtSpeedMs(s.vH)} ${s.heading !== undefined ? compass(s.heading) : ''}` : ''}</div>`
     + (ptu ? `<div class="lr-last">${esc(ptu)}</div>` : '')
@@ -12946,6 +12962,11 @@ function sondeSitesHtml(now: number): string {
   }).join('');
   return `<div class="sd-sites"><div class="sd-sh">LAUNCH SITES NEAR YOU</div>${rows}</div>`;
 }
+/** FORK: the way there, in the phone's map app: to the forecast landing place, else to where it was last heard. Opens on a tap only. */
+function sondeRoute(s: SondeRow): string {
+  const to = s.phase !== 'landed' && s.predict ? s.predict : s.lat !== undefined && s.lon !== undefined ? { lat: s.lat, lon: s.lon } : null;
+  return to ? `<a class="chip" target="_blank" rel="noopener noreferrer" style="text-decoration:none" title="Directions in your map app" href="https://www.google.com/maps/dir/?api=1&amp;destination=${to.lat.toFixed(5)},${to.lon.toFixed(5)}&amp;travelmode=driving">DIRECTIONS</a>` : '';
+}
 function sondeDetail(s: SondeRow, onMap: boolean): string {
   const f = (name: string, value: string | undefined | false) => value ? [{ name, value }] : [];
   const fix = s.lat !== undefined && s.lon !== undefined;
@@ -12953,7 +12974,7 @@ function sondeDetail(s: SondeRow, onMap: boolean): string {
   const all = [
     ...f('TYPE', s.model ?? s.type), ...f('FREQUENCY', `${(s.hz / 1e6).toFixed(4)} MHz`), ...f('SIGNAL', `+${s.level} dB`),
     ...f('FIRST HEARD', loraClock(s.firstMs)), ...f('LAST HEARD', loraClock(s.lastMs)), ...f('FRAMES', `${s.frames}`), ...f('FRAME NUMBER', s.frame !== undefined && `${s.frame}`),
-    ...f('GPS TIME', t && (s.date ? `${s.date} ${t}` : t)), ...f('FLIGHT', SONDE_PHASE[s.phase]),
+    ...f('GPS TIME', t && (s.date ? `${s.date} ${t}` : t)), ...f('FLIGHT', sondePhase(s) /* FORK */),
     ...f('POSITION', fix && `${s.lat!.toFixed(5)}, ${s.lon!.toFixed(5)}`), ...f('FROM YOU', fix && sondeFromHere(s.lat!, s.lon!)),
     ...f('ALTITUDE', s.alt !== undefined && U.fmtAlt(s.alt)), ...f('HIGHEST', s.maxAlt !== undefined && U.fmtAlt(s.maxAlt)),
     ...f('CLIMB', s.climb !== undefined && U.fmtClimb(s.climb)), ...f('GROUND SPEED', s.vH !== undefined && U.fmtSpeedMs(s.vH)),
@@ -12962,10 +12983,11 @@ function sondeDetail(s: SondeRow, onMap: boolean): string {
     ...f('BATTERY', s.battV !== undefined && `${s.battV.toFixed(1)} V`), ...f('BURST TIMER', s.killS !== undefined && sondeMins(s.killS)),
     ...f('BURST', s.burst && `${U.fmtAlt(s.burst.alt)} at ${loraClock(s.burst.ms)}`),
     ...f('PREDICTED LANDING', s.predict && `${s.predict.lat.toFixed(4)}, ${s.predict.lon.toFixed(4)} in ${sondeMins(s.predict.inS)}`),
+    ...f('LANDING WITHIN', s.predict && `about ${U.fmtDist(s.predict.doubt / 1000)} of there, three times in four`),   // FORK
     ...f('LANDING FROM YOU', s.predict && sondeFromHere(s.predict.lat, s.predict.lon)),
     ...f('ASSUMED BURST', s.predict && s.phase === 'ascent' && U.fmtAlt(s.predict.burstAlt)),
     ...f('ERRORS FIXED', s.fixed > 0 && `${s.fixed}`), ...s.fields.map(x => ({ name: x.name, value: U.fmtText(x.value) }))];
-  return `<div class="mt-dh"><b>${esc(s.serial)}</b><span>${esc(`${s.model ?? s.type} · ${SONDE_PHASE[s.phase] ?? ''}`)}</span>${onMap ? '<button class="chip" data-sdo="map">MAP</button>' : ''}${sondeUi.view !== 'sondes' ? '<button class="chip" data-sdo="cards">CARDS</button>' : ''}<button class="chip" data-sdo="close">✕</button></div>`
+  return `<div class="mt-dh"><b>${esc(s.serial)}</b><span>${esc(`${s.model ?? s.type} · ${sondePhase(s) /* FORK */}`)}</span>${sondeRoute(s) /* FORK */}${onMap ? '<button class="chip" data-sdo="map">MAP</button>' : ''}${sondeUi.view !== 'sondes' ? '<button class="chip" data-sdo="cards">CARDS</button>' : ''}<button class="chip" data-sdo="close">✕</button></div>`
     + `<div class="mt-fields">${all.map(x => `<div><b>${esc(x.name)}</b><span>${esc(x.value)}</span></div>`).join('')}</div>`;
 }
 /** What Sondes hears and how, as a short labeled panel instead of a paragraph. */
@@ -13063,7 +13085,7 @@ function refreshSondes(force = false): void {
   sondePill();
   const picked = sondes.find(s => s.serial === sondeUi.sel);
   det.hidden = !picked;
-  if (picked) { const top = det.scrollTop; det.innerHTML = sondeDetail(picked, picked.lat !== undefined); det.scrollTop = top; }
+  if (picked && !det.matches(':active') /* FORK: not under a finger: the tap would be lost */) { const top = det.scrollTop; det.innerHTML = sondeDetail(picked, picked.lat !== undefined); det.scrollTop = top; }
   if (sondeUi.view === 'map') {
     geo?.invalidate();
     const items: GeoItem[] = [];

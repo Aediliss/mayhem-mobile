@@ -2,6 +2,8 @@
 // is known. Upstream took the lowest height heard for the ground, also while falling through it: "lands in 0 s", 5 km short.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { nextLaunchMs } from '../src/sondehub.js';
+import { narrowWindows, SONDE_BANDS } from '../src/dsp/sonde/front.js';
 import { readFileSync } from 'node:fs';
 import { SondeTracker, type SondeRow } from '../src/dsp/sonde/track.js';
 import { Winds, alongLegs, fallFactor, landing } from '../src/dsp/sonde/land.js';
@@ -112,4 +114,17 @@ test('two hours later the climb is only an expectation: the wind of this moment 
 test('thin air: twice as fast at 11 km, eight times at 30 km; calm air comes straight down', () => {
   assert.ok(Math.abs(fallFactor(0) - 1) < 1e-6 && Math.abs(fallFactor(11_000) - 1.835) < 0.01 && Math.abs(fallFactor(30_000) - 8.2) < 0.2);
   const calm = landing({ lat: 10, lon: -150, alt: 1000, climb: 0, burst: 1000, burst_known: true, v0: 5, v0_known: true, ground: 0, ground_known: true }, new Winds()); assert.ok(calm.inS > 185 && calm.inS < 200); assert.equal(calm.lat, 10);
+});
+
+// FORK: a launch site's listed times start with the weekday (0 every day, 1 Monday to 7 Sunday)
+test('the next launch keeps to the weekday a site lists', () => {
+  const site = (times: string[]) => ({ id: 'x', name: 'x', lat: 0, lon: 0, types: [], times }), wed = Date.UTC(2026, 11, 23, 7);   // a Wednesday
+  assert.equal(nextLaunchMs(site(['0:12:00', '0:0:00']), wed), Date.UTC(2026, 11, 23, 11));
+  assert.equal(nextLaunchMs(site(['1:12:00']), wed), Date.UTC(2026, 11, 28, 11));
+  assert.equal(nextLaunchMs(site(['7:12:00']), wed), Date.UTC(2026, 11, 27, 11));
+  assert.equal(nextLaunchMs(site(['3:12:00']), wed), Date.UTC(2026, 11, 23, 11));
+  assert.equal(nextLaunchMs(site(['Irregular']), wed), null);
+});
+test('a slow radio still gets a finite list of windows over the whole band', () => {
+  for (const rate of [250_000, 400_000, 1_000_000, 2_400_000]) { const w = narrowWindows(SONDE_BANDS[0], rate); assert.ok(w.length > 1 && w.length < 100, `${rate}: ${w.length}`); }
 });

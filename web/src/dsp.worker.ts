@@ -74,6 +74,7 @@ import type { EyeDemod } from './dsp/liveeye/engine.js';
 import { fromIqFile, parseSub, rateFromName, synthesize } from './dsp/analyzer/files.js';
 import { IqRecorder } from './dsp/capture.js';
 import { HamDemod } from './dsp/ham/demod.js';
+import { noisePerHz } from './dsp/ham/noise.js';   // FORK
 import { COMB_TOP_HZ, CombNotch } from './dsp/hfcomb.js';
 import { BandMonitor } from './dsp/ham/monitor.js';
 import { HamPlusEngine } from './dsp/hamplus/engine.js';
@@ -902,6 +903,7 @@ function process(iq: Int8Array): void {
     acc.fill(0); frames = 0;
     sortBuf.set(pdb); sortBuf.sort();
     const median = sortBuf[bins >> 1];
+    if (processor === ham) ham.noise = noisePerHz(median, win, rate);   // FORK: what its squelch measures from
     floorEma = Number.isNaN(floorEma) ? median : floorEma + 0.2 * (median - floorEma);
     const base = floorEma - SPEC_FLOOR_PAD_DB;
     const out = new Float32Array(bins);

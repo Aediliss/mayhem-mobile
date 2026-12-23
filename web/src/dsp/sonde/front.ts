@@ -29,7 +29,7 @@ export const SONDE_NARROW = 2_400_000;
 export const wideCenter = (b: SondeBand) => Math.round((b.lo + b.hi) / 2 - 237_500);
 /** The windows a narrow radio steps through, keeping the inner ±0.9 MHz of each (the outer edge rolls off). */
 export function narrowWindows(b: SondeBand, rate: number): number[] {
-  const use = Math.min(rate * 0.75, rate - 400_000), out: number[] = [];
+  const use = Math.max(rate * 0.5, Math.min(rate * 0.75, rate - 400_000)) /* FORK: + the least: at 400 kHz and below this never ended */, out: number[] = [];
   for (let lo = b.lo; lo < b.hi; lo += use) out.push(Math.round(Math.min(lo + use / 2, b.hi - use / 2)) + 137_500);
   return out;
 }
@@ -129,8 +129,8 @@ export class SondeProcessor implements IqProcessor {
   private get mergeHz(): number { return this.band.id === '1680' ? 80_000 : 20_000; }
   get wide(): boolean { return this.rate >= 6_000_000; }
   /** Where others (SondeHub) hear balloons right now: a narrow radio goes to those windows first. */
-  private hints: number[] = [];
-  setHints(hz: number[]): void { this.hints = hz.filter(h => Number.isFinite(h) && h > 0); }
+  private hints: number[] = []; private hintsAt = 0;   // FORK: hintsAt
+  setHints(hz: number[]): void { this.hints = hz.filter(h => Number.isFinite(h) && h > 0); this.hintsAt = this.now(); }
   setBand(id: string): void {
     this.band = SONDE_BANDS.find(b => b.id === id) ?? SONDE_BANDS[0];
     this.chans = []; this.seen.clear(); this.banned.clear();
@@ -155,8 +155,9 @@ export class SondeProcessor implements IqProcessor {
 
   onIq(iq: Int8Array, rate: number): void {
     if (rate !== this.rate) this.reset(rate);
-    if (this.retuner.stale()) return;
     const n = iq.length >> 1;
+    this.samples += n;   // FORK: here, so what a retune throws away counts as time too; and what the radio dropped is made up for
+    if (this.retuner.stale()) { const behind = Date.now() - this.now(); if (behind > 1500) this.clockBase += behind; return; }
     if (this.re.length < n) { this.re = new Float32Array(n); this.im = new Float32Array(n); }
     const re = this.re, im = this.im;
     for (let i = 0; i < n; i++) { re[i] = iq[2 * i] / 128; im[i] = iq[2 * i + 1] / 128; }
@@ -167,7 +168,6 @@ export class SondeProcessor implements IqProcessor {
       for (let k = 0; k < this.N; k++) this.acc[k] += this.fre[k] * this.fre[k] + this.fim[k] * this.fim[k];
       this.accFrames++;
     }
-    this.samples += n;
     const now = this.now();
     for (const c of this.chans) c.push(re, im, n, now);
     if (now - this.lastLook >= 400 && this.accFrames >= 4) { this.look(now); this.lastLook = now; }
@@ -250,6 +250,7 @@ export class SondeProcessor implements IqProcessor {
   /** A narrow radio: step through the band's windows; stay while a sonde decodes or a fresh carrier is being tried. */
   private hop(now: number, n: number): void {
     if (this.windows.length < 2) return;
+    if (this.hints.length && now - this.hintsAt > 1_200_000) this.hints = [];   // FORK: they are asked for once: after 20 min those balloons are elsewhere, or down
     const decoding = this.chans.some(c => c.lastDecodeMs && now - c.lastDecodeMs < 30_000);
     const trying = this.chans.some(c => !c.lastDecodeMs && now - c.openedMs < 12_000 && !(c.plainMs && now - c.plainMs > 2000)); // FORK: a bare carrier is no reason to wait
     // a balloon others are hearing (SondeHub) says where to listen: step only through the windows that hold one

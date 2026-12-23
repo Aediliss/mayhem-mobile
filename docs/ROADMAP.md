@@ -1683,3 +1683,12 @@ for "or later" first.
   report for FT8. Fox Hunt: a direction looked at again takes the level heard now. Ham Map: digital voice positions open their card, and stations heard
   through a satellite stay beside those on the ground. Callsigns of US islands and bases. Checked in Chrome with a simulated radio before and after.
   Hardware, not yet run: a space station pass on 437.825 with TRACK DOPPLER; Fox Hunt on a known carrier from two places.
+- **Ham Radio: the squelch holds, and tuning lands on the channel** (`web/src/dsp/ham/noise.ts`, `web/src/ftx-line.ts`; `web/test/ham-radio.test.ts`):
+  the squelch and the "over noise" figure measure from the span's noise, not from the channel's own past, which climbed into a
+  station that kept talking and shut it off. 2 m tunes in 5 kHz steps (12.5 kHz missed most US repeaters), FM never narrows below 12.5 kHz by
+  itself, REV can be switched back, plain audio returns after DMR / P25 / FreeDV, favorites keep their filter and decoder, the app
+  no longer opens on Audio's broadcast station, and an FT8 line goes to the log with the right call, grid and reports. Audio's own squelch still
+  uses the old rule (its scanner leans on it).
+- **Weather Balloons, small things** (`web/test/sonde-land.test.ts`): how far off the landing may be, DIRECTIONS to it (Google Maps, on a tap only),
+  launch sites that fly on certain weekdays, DFM-09 / DFM-17 / iMet-4 named right, reported frequencies forgotten after 20 minutes.
+  Left for later: a chase screen, your own repeater list (CHIRP), LOG buttons in the ham apps.

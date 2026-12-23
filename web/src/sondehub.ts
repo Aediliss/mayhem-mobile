@@ -229,7 +229,7 @@ export function hubLaunchSite(sites: HubSite[], at: { lat: number; lon: number }
 
 /** SondeHub's short type codes as the names people know. */
 export function hubTypeName(t: string): string {
-  const m: Record<string, string> = { '41': 'RS41', '92': 'RS92', '11': 'LMS6', '82': 'LMS6-1680', '17': 'DFM-17', '09': 'DFM-09', '06': 'DFM-06', '52': 'RS92-NGP', '77': 'M10', '87': 'M20' };
+  const m: Record<string, string> = { '41': 'RS41', '92': 'RS92', '11': 'LMS6', '82': 'LMS6-1680', '17': 'DFM-09', '54': 'DFM-17', '34': 'iMet-4' /* FORK: WMO code table 3685 */, '09': 'DFM-09', '06': 'DFM-06', '52': 'RS92-NGP', '77': 'M10', '87': 'M20' };
   return m[t] ?? t;
 }
 
@@ -239,11 +239,13 @@ export function hubTypeName(t: string): string {
  * irregular.
  */
 export function nextLaunchMs(site: HubSite, now = Date.now()): number | null {
-  const hours = site.times.map(t => /^\d+:(\d{1,2}):(\d{2})$/.exec(t.trim())).filter((m): m is RegExpExecArray => !!m).map(m => Number(m[1]) + Number(m[2]) / 60);
+  // FORK: + the weekday, which comes first (0 every day, 1 Monday to 7 Sunday)
+  const hours = site.times.map(t => /^(\d+):(\d{1,2}):(\d{2})$/.exec(t.trim())).filter((m): m is RegExpExecArray => !!m).map(m => ({ day: Number(m[1]), h: Number(m[2]) + Number(m[3]) / 60 }));
   if (!hours.length) return null;
   const d = new Date(now), day0 = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
   let best: number | null = null;
-  for (let k = -1; k <= 1; k++) for (const h of hours) {
+  for (let k = -1; k <= 7; k++) for (const { day, h } of hours) {
+    if (day && new Date(day0 + k * DAY).getUTCDay() !== day % 7) continue;
     const launch = day0 + k * DAY + h * 3_600_000 - 3_600_000;
     // a launch counts as current for 90 minutes after it goes up (the balloon is still climbing)
     if (launch + 90 * 60_000 >= now && (best === null || launch < best)) best = launch;

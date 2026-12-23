@@ -77,6 +77,14 @@ export class HamDemod implements IqProcessor {
   private audioPeak = 0;
   private chPow = 0; private chN = 0; private floorDb = NaN; private sqOpen = true; private lastMeter = 0; private lastDb = -200;
   /** Something is on the channel (6 dB over the tracked floor), regardless of the squelch setting. */
+  /** FORK: the noise in the span, dB per Hz (noise.ts); NaN until the worker has a spectrum. `wasNoise`: at the last reading. */
+  noise = NaN; private wasNoise = -Infinity;
+  /** FORK: how wide the channel is that chPow measures, Hz. */
+  private widthHz(): number {
+    const p = this.params;
+    return p.mode === 'WFM' ? 0.9 * this.interRate * this.wfmDecim : p.mode === 'USB' || p.mode === 'LSB' ? (p.hi - p.lo) / 2 : p.mode === 'CW' ? Math.max(50, p.hi - p.lo) / 2 /* these two are measured after the real part is taken: half the power */
+      : 2 * (p.mode === 'NFM' ? Math.max(4000, p.hi, this.minHalf) : Math.max(2000, p.hi));
+  }
   get carrier(): boolean { return this.lastDb > this.floorDb + 6; }
   /** CTCSS tone being received (0 = none) — a sure sign of an analog voice channel. */
   get tone(): number { return this.sub.tone; }
@@ -229,8 +237,11 @@ export class HamDemod implements IqProcessor {
       this.lastMeter = now;
       const db = 10 * Math.log10(this.chPow / this.chN / (127 * 127) + 1e-12);
       this.chPow = 0; this.chN = 0; this.lastDb = db;
-      this.floorDb = Number.isNaN(this.floorDb) ? db : db < this.floorDb ? this.floorDb + 0.2 * (db - this.floorDb) : this.floorDb + 0.003 * (db - this.floorDb);
-      const open = p.squelchDb === 0 || p.mode !== 'NFM' || db > this.floorDb + p.squelchDb;
+      // FORK: the floor is the span's noise in this channel's width; the larger of two readings, for a gain step in between.
+      // Upstream's own (the channel's past) only until the first spectrum. Once open, 2 dB less keeps it open
+      if (!Number.isNaN(this.noise)) { this.floorDb = Math.max(this.noise, this.wasNoise) + 10 * Math.log10(this.widthHz()); this.wasNoise = this.noise; }
+      else this.floorDb = Number.isNaN(this.floorDb) ? db : db < this.floorDb ? this.floorDb + 0.2 * (db - this.floorDb) : this.floorDb + 0.003 * (db - this.floorDb);
+      const open = p.squelchDb === 0 || p.mode !== 'NFM' || db > this.floorDb + p.squelchDb - (this.sqOpen ? 2 : 0) /* FORK */;
       this.sqOpen = open;
       this.emit({ type: 'ham', db, floor: this.floorDb, open, tone: this.sub.tone, toneDb: this.sub.toneDb, dcs: this.sub.dcs, dcsInv: this.sub.dcsInverted, gain: this.agc.gain, audioPeak: this.audioPeak }); this.audioPeak = 0;
     }
