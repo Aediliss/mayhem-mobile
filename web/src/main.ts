@@ -63,6 +63,7 @@ import { ssnTree, ssnShort, type SsnLink, type SsnNode } from './dsp/r433/ssn.js
 import { CREDITS } from './credits.js';
 import { FileRadio, speedLabel } from './fileradio.js';   // FORK: play recordings (Phase 1)
 import { openIqSource } from './filesrc/open.js';   // FORK
+import { LOG_KEY, LOG_PAGE, qsoBand, qsoFreq, storeLog, saveFailText, mergeUnsaved, uniqueIds, importContacts, searchLog, type SaveFail } from './logbook.js';   // FORK
 import { AudioRadio, type AudioSource } from './audioradio.js';   // FORK: audio in (Phase 1)
 import { VoiceRecorder } from './voice/recorder.js';   // FORK: voice recording (Phase 1)
 import { bindVoiceSettings, voiceSettingsHtml } from './voice/ui.js';   // FORK
@@ -3663,8 +3664,42 @@ function renderSat(view: HTMLElement, tabs: string): void {
 }
 
 // ---- Logbook: contacts, callsign details, ADIF -------------------------------------------------------------------
-function loadLog(): Qso[] { try { const v = JSON.parse(localStorage.getItem('mayhem.logbook') ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
-function saveLog(): void { try { localStorage.setItem('mayhem.logbook', JSON.stringify(state.ham.log.entries)); } catch { /* ignore */ } }
+function loadLog(): Qso[] { try { const v = JSON.parse(localStorage.getItem('mayhem.logbook') ?? '[]'); return Array.isArray(v) ? uniqueIds(v) /* FORK */ : []; } catch { return []; } }
+// FORK: a save can fail (storage full or blocked): the contact stays in the list, marked, and the page says so until it is kept.
+let logFail: SaveFail = '', logFind = '', logShow = LOG_PAGE;
+const logUnsaved = new Set<string>(), logGone = new Set<string>();   // changed or new, and deleted, since the last save that worked
+const logStore = (entries: Qso[]): SaveFail => storeLog(entries, { setItem: (k, v) => localStorage.setItem(k, v) });
+const logLeave = (e: BeforeUnloadEvent): void => { e.preventDefault(); e.returnValue = ''; };
+/** Keep the log; [id] is the contact just made or changed. False when the browser would not. */
+function saveLog(id = ''): boolean {
+  if (id) logUnsaved.add(id);
+  return logSaved(logStore(state.ham.log.entries));
+}
+function logSaved(why: SaveFail): boolean {
+  logFail = why; if (!why) { logUnsaved.clear(); logGone.clear(); }
+  if (logFail) addEventListener('beforeunload', logLeave); else removeEventListener('beforeunload', logLeave);
+  logWarn(); return !logFail;
+}
+function logWarn(note = ''): void {
+  const el = q('#log-warn'); if (!el) return;
+  const n = logUnsaved.size; el.hidden = !logFail && !note;
+  el.innerHTML = (note ? `<div>${esc(note)}</div>` : '') + (logFail ? `<b>${n ? `${n} contact${n === 1 ? '' : 's'} NOT SAVED` : 'That change was NOT SAVED'}</b>: ${saveFailText(logFail)}. Closing or reloading the page loses ${n === 1 ? 'it' : n ? 'them' : 'it'}. EXPORT keeps the whole log as a file.${logFail === 'full' ? ' Then delete contacts you no longer need here to make room.' : ''}<div class="ctlrow"><button id="log-warn-export" class="act grow">EXPORT ADIF</button><button id="log-warn-retry" class="tog">TRY AGAIN</button></div>` : '');
+  const ex = q('#log-warn-export'), re = q('#log-warn-retry');
+  if (ex) ex.onclick = () => $('log-export').click();
+  if (re) re.onclick = () => { if (saveLog()) log('logbook saved'); logRefreshList(); };
+}
+/** Read a file into the log: all of it is kept, or nothing changes. */
+async function logImport(f: File): Promise<void> {
+  const h = state.ham, got = fromAdif(await f.text()), r = importContacts(h.log.entries, got);
+  if (r.added || r.filled) {
+    const why = logStore(r.entries);
+    if (why) { const t = `NOT IMPORTED: ${saveFailText(why)}, and ${f.name} does not fit. Your logbook is as it was.`; log(t); logWarn(t); return; }
+    h.log.entries = r.entries; logFind = ''; const box = q('#log-find') as HTMLInputElement | null; if (box) box.value = '';
+    logSaved('');
+  }
+  const t = got.length ? `imported ${r.added} contact${r.added === 1 ? '' : 's'} from ${f.name}${r.filled ? ` · ${r.filled} already here got their band` : ''}${got.length - r.added - r.filled ? ` · ${got.length - r.added - r.filled} already here` : ''}` : `no contacts found in ${f.name}: is it an ADIF file?`;
+  log(t); logRefreshList(); logWarn(t);
+}
 type Station = { call: string; grid: string; name: string; dmrId: string; aprsSsid: string; license: string };
 function stationEmpty(): Station { return { call: '', grid: '', name: '', dmrId: '', aprsSsid: '9', license: '' }; }
 function loadStation(): Station { try { return { ...stationEmpty(), ...JSON.parse(localStorage.getItem('mayhem.station') ?? '{}') }; } catch { return stationEmpty(); } }
@@ -3702,7 +3737,7 @@ function callInfoHtml(info: CallInfo | null, call: string): string {
     else if (info.grid) parts.push(`grid ${info.grid}`);
     parts.push(`<span class="dim">${info.source}</span>`);
   }
-  if (worked.length) { const w = worked[0]; parts.push(`<span class="gold">worked ${worked.length}× · last ${new Date(w.ts).toISOString().slice(0, 10)} ${bandOfHz(w.freq)} ${esc(w.mode)}${w.name ? ` · ${esc(w.name)}` : ''}</span>`); }
+  if (worked.length) { const w = worked[0]; parts.push(`<span class="gold">worked ${worked.length}× · last ${new Date(w.ts).toISOString().slice(0, 10)} ${esc(qsoBand(w)) /* FORK */} ${esc(w.mode)}${w.name ? ` · ${esc(w.name)}` : ''}</span>`); }
   else parts.push('<span class="dim">new one — not in the log yet</span>');
   return parts.join('<br>');
 }
@@ -3749,10 +3784,10 @@ function logSave(): void {
   const qso: Qso = existing ?? { id: `${Date.now()}-${call}`, call, ts: d.ts || Date.now(), freq: d.freq || h.freq /* FORK */, mode: d.mode || logModeNow(), rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '' };
   Object.assign(qso, { call, rstS: d.rstS || rstDefault(qso.mode), rstR: d.rstR || rstDefault(qso.mode), name: d.name, qth: d.qth, grid: d.grid, notes: d.notes, country: h.log.info?.country ?? qso.country });
   if (!existing) h.log.entries.unshift(qso);
-  saveLog();
+  const kept = saveLog(qso.id); if (!existing) { logFind = ''; const box = q('#log-find') as HTMLInputElement | null; if (box) box.value = ''; }   // FORK: the new one is in sight
   h.log.editing = ''; Object.assign(d, { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '', freq: 0, ts: 0 /* FORK */ }); h.log.info = null;
   renderLogForm(); logRefreshList();
-  log(`logged ${qso.call} · ${(qso.freq / 1e6).toFixed(4)} MHz ${qso.mode}`);
+  log(`${kept ? 'logged' : 'NOT SAVED:'} ${qso.call} · ${qsoFreq(qso)}${qso.freq ? ' MHz' : ''} ${qso.mode}`);   // FORK
 }
 /** Contacts on the map: every entry with a grid square, a line home to each, plus the callsign being looked up. */
 function logMap(): void {
@@ -3775,14 +3810,18 @@ function logEdit(id: string): void {
   h.log.editing = id; Object.assign(h.log.draft, { call: x.call, rstS: x.rstS, rstR: x.rstR, name: x.name, qth: x.qth, grid: x.grid, notes: x.notes, mode: x.mode, freq: 0, ts: 0 /* FORK */ }); h.log.info = null;
   renderLogForm();
 }
-function logDelete(id: string): void { const h = state.ham; h.log.entries = h.log.entries.filter(e => e.id !== id); saveLog(); if (h.log.editing === id) { h.log.editing = ''; renderLogForm(); } logRefreshList(); }
+function logDelete(id: string): void { const h = state.ham; h.log.entries = h.log.entries.filter(e => e.id !== id); logUnsaved.delete(id); logGone.add(id) /* FORK */; saveLog(); if (h.log.editing === id) { h.log.editing = ''; renderLogForm(); } logRefreshList(); }
 function download(name: string, text: BlobPart | BlobPart[], type = 'text/plain'): void { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(Array.isArray(text) ? text : [text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 function logRefreshList(): void {
   const h = state.ham, list = q('#log-list'), stats = q('#log-stats'); if (!list) return;
   const e = h.log.entries;
   if (stats) { const calls = new Set(e.map(x => parseCall(x.call).base)).size, ents = new Set(e.map(x => x.country ?? offlineInfo(x.call).country).filter(Boolean)).size; stats.textContent = e.length ? `${e.length} QSO${e.length === 1 ? '' : 's'} · ${calls} callsign${calls === 1 ? '' : 's'} · ${ents} entit${ents === 1 ? 'y' : 'ies'}` : 'empty'; }
-  list.innerHTML = e.length ? e.slice(0, 300).map((x, i) => { const d = new Date(x.ts); return `<div class="li tap ${i % 2 ? 'alt' : ''} ${x.id === h.log.editing ? 'gold' : ''}" data-qso="${esc(x.id)}"><span class="row2"><span><b>${esc(x.call)}</b> ${d.toISOString().slice(0, 16).replace('T', ' ')}z · ${(x.freq / 1e6).toFixed(4)} ${esc(x.mode)}${x.rstS || x.rstR ? ` · ${esc(x.rstS || '—')}/${esc(x.rstR || '—')}` : ''}</span><span>${esc([x.name, x.qth, x.grid, x.country].filter(Boolean).join(' · '))} <button class="x" data-del="${esc(x.id)}" title="delete">✕</button></span></span></div>`; }).join('') : '<div class="empty">no contacts yet — work someone and LOG IT, or import an ADIF</div>';
+  // FORK: search, and every contact within reach
+  const hits = searchLog(e, logFind), more = hits.length - logShow, count = q('#log-count'), find = q('#log-find'); if (find) find.hidden = !e.length;
+  if (count) { count.hidden = !logFind.trim() || !e.length; count.textContent = `${hits.length} of ${e.length} match`; }
+  list.innerHTML = e.length && !hits.length ? '<div class="empty">no contact has all of these words</div>' : e.length ? hits.slice(0, logShow).map((x, i) => { const d = new Date(x.ts); return `<div class="li tap ${i % 2 ? 'alt' : ''} ${x.id === h.log.editing ? 'gold' : ''}" data-qso="${esc(x.id)}"><span class="row2"><span><b>${esc(x.call)}</b> ${d.toISOString().slice(0, 16).replace('T', ' ')}z · ${esc(qsoFreq(x))} ${esc(x.mode)}${logUnsaved.has(x.id) ? ' <b class="unsaved">NOT SAVED</b>' : ''}${x.rstS || x.rstR ? ` · ${esc(x.rstS || '—')}/${esc(x.rstR || '—')}` : ''}</span><span>${esc([x.name, x.qth, x.grid, x.country].filter(Boolean).join(' · '))} <button class="x" data-del="${esc(x.id)}" title="delete">✕</button></span></span></div>`; }).join('') + (more > 0 ? `<button id="log-more" class="act grow">SHOW ${Math.min(more, LOG_PAGE)} MORE · ${more} older</button>` : '') : '<div class="empty">no contacts yet — work someone and LOG IT, or import an ADIF</div>';
   qa<HTMLElement>('[data-qso]', list).forEach(r => r.onclick = (ev) => { if ((ev.target as HTMLElement).dataset.del) return; logEdit(r.dataset.qso!); });
+  const mb = q('#log-more'); if (mb) mb.onclick = () => { logShow += LOG_PAGE; logRefreshList(); };   // FORK
   logMap();
   qa<HTMLElement>('[data-del]', list).forEach(b => b.onclick = (ev) => { ev.stopPropagation(); logDelete(b.dataset.del!); });
 }
@@ -3809,7 +3848,10 @@ function renderLog(view: HTMLElement, tabs: string): void {
       <div class="row"><input id="q-qth" class="txin" style="flex:2" placeholder="QTH"><input id="q-grid" class="txin" placeholder="grid" autocapitalize="characters"></div>
       <input id="q-notes" class="txin" placeholder="notes">
       <div class="ctlrow"><button id="q-save" class="act grow">LOG IT</button><button id="q-clear" class="tog">CLEAR</button></div>
-      <div class="caption">LOGBOOK · <span id="log-stats"></span> · tap a contact to edit it</div><div id="log-list" class="panel list"></div>
+      <div id="log-warn" class="notice logwarn" role="alert" hidden></div>${'' /* FORK */}
+      <div class="caption">LOGBOOK · <span id="log-stats"></span> · tap a contact to edit it</div>
+      <input id="log-find" class="txin" type="search" placeholder="search: call, name, place, band, mode, 2026-12…" aria-label="search the logbook" autocomplete="off" spellcheck="false"><div id="log-count" class="note" aria-live="polite"></div>${'' /* FORK */}
+      <div id="log-list" class="panel list"></div>
       <div class="caption">MAP · contacts by grid square, the callsign you are looking up in gold</div><div id="log-map" class="panel map"></div>
       <div class="row bandstrip"><button id="log-export" class="chip">EXPORT ADIF</button><button id="log-import" class="chip">IMPORT ADIF</button><button id="log-csv" class="chip">EXPORT CSV</button><button id="log-wipe" class="chip">DELETE ALL</button></div>
       <input id="log-file" type="file" accept=".adi,.adif,.txt" hidden>
@@ -3825,10 +3867,12 @@ function renderLog(view: HTMLElement, tabs: string): void {
   $('q-save').onclick = logSave;
   $('q-clear').onclick = () => { h.log.editing = ''; Object.assign(h.log.draft, { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '', freq: 0, ts: 0 /* FORK */ }); h.log.info = null; renderLogForm(); logRefreshList(); };
   $('log-export').onclick = () => download(`mayhem-log-${new Date().toISOString().slice(0, 10)}.adi`, toAdif(h.log.entries, s.call, myGrid()));
-  $('log-csv').onclick = () => download(`mayhem-log-${new Date().toISOString().slice(0, 10)}.csv`, 'call,utc,freq_mhz,band,mode,rst_sent,rst_rcvd,name,qth,grid,country,notes\n' + h.log.entries.map(x => [x.call, new Date(x.ts).toISOString(), (x.freq / 1e6).toFixed(6), bandOfHz(x.freq), x.mode, x.rstS, x.rstR, x.name, x.qth, x.grid, x.country ?? '', x.notes].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n') + '\n', 'text/csv');
+  $('log-csv').onclick = () => download(`mayhem-log-${new Date().toISOString().slice(0, 10)}.csv`, 'call,utc,freq_mhz,band,mode,rst_sent,rst_rcvd,name,qth,grid,country,notes\n' + h.log.entries.map(x => [x.call, new Date(x.ts).toISOString(), x.freq ? (x.freq / 1e6).toFixed(6) : '', qsoBand(x) /* FORK */, x.mode, x.rstS, x.rstR, x.name, x.qth, x.grid, x.country ?? '', x.notes].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n') + '\n', 'text/csv');
   $('log-import').onclick = () => ($('log-file') as HTMLInputElement).click();
-  ($('log-file') as HTMLInputElement).onchange = async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; const got = fromAdif(await f.text()); const same = (x: Qso) => `${x.call}|${Math.floor(x.ts / 60_000)}|${bandOfHz(x.freq)}`; /* FORK */ const have = new Set(h.log.entries.map(same)); let n = 0; for (const x of got) if (!have.has(same(x))) { have.add(same(x)); h.log.entries.push(x); n++; } h.log.entries.sort((a, b) => b.ts - a.ts); saveLog(); logRefreshList(); log(`imported ${n} contacts from ${f.name}`); };
-  $('log-wipe').onclick = () => { if (confirm(`Delete all ${h.log.entries.length} contacts? Export an ADIF first if you want to keep them.`)) { h.log.entries = []; saveLog(); logRefreshList(); } };
+  ($('log-file') as HTMLInputElement).onchange = async (e) => { const el = e.target as HTMLInputElement, f = el.files?.[0]; if (f) await logImport(f); el.value = ''; };   // FORK: the same file can be picked again
+  $('log-wipe').onclick = () => { if (confirm(`Delete all ${h.log.entries.length} contacts? Export an ADIF first if you want to keep them.`)) { h.log.entries.forEach(x => logGone.add(x.id)); h.log.entries = []; logUnsaved.clear() /* FORK */; saveLog(); logRefreshList(); } };
+  const find = $('log-find') as HTMLInputElement; find.value = logFind; logShow = LOG_PAGE; find.oninput = () => { logFind = find.value; logShow = LOG_PAGE; $('log-list').scrollTop = 0; logRefreshList(); };   // FORK
+  logWarn();   // FORK
   renderLogForm(); logRefreshList(); refreshHamUi();
   if (h.log.draft.call && !h.log.info) void logLookup();
 }
@@ -16919,7 +16963,7 @@ function init(): void {
 function initMulti(): void {
   addEventListener('storage', e => {   // another panel or tab saved one of these whole lists: carry on from its copy, not over it
     if (e.key === 'mayhem.bookmarks') bookmarks = loadBookmarks();
-    else if (e.key === 'mayhem.logbook') state.ham.log.entries = loadLog();
+    else if (e.key === LOG_KEY) { state.ham.log.entries = mergeUnsaved(loadLog(), state.ham.log.entries, logUnsaved, logGone); if (logFail) saveLog(); logRefreshList(); }
     else if (e.key === LAUNCH_KEY) Object.assign(launchPrefs, loadLaunch(e.newValue));
     else if (e.key === BAR_KEY) Object.assign(barPrefs, loadBar(e.newValue, BAR_DEFAULT, groupOf));
   });

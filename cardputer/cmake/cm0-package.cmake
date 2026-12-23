@@ -13,7 +13,7 @@ set(APP_DEBIAN_PACKAGE_NAME "mayhem-cz" CACHE STRING "Debian package name (match
 set(APP_DEBIAN_REVISION "1" CACHE STRING "Debian package revision")
 set(APP_DEBIAN_ARCHITECTURE "arm64" CACHE STRING "Debian package architecture")
 set(APP_MAINTAINER "Aediliss <Aediliss@users.noreply.github.com>" CACHE STRING "Debian package maintainer")
-set(APP_PACKAGE_DESCRIPTION "Mayhem: HackRF / RTL-SDR receivers - FM, AM, NOAA weather radio with SAME alerts, spectrum" CACHE STRING "Debian package summary")
+set(APP_PACKAGE_DESCRIPTION "Mayhem: HackRF / RTL-SDR receivers - FM, AM, NOAA weather radio with SAME alerts, ADS-B flights, spectrum" CACHE STRING "Debian package summary")
 
 set(APP_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/package")
 configure_file("${CMAKE_CURRENT_LIST_DIR}/templates/app.desktop.in" "${APP_GENERATED_DIR}/${PROJECT_NAME}.desktop" @ONLY)

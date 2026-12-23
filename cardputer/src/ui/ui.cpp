@@ -107,6 +107,7 @@ void Ui::open_now(AppId id) {
         case AppId::Audio: show(make_audio(*this, false), false); break;
         case AppId::Weather: show(make_audio(*this, true), false); break;
         case AppId::Spectrum: show(make_spectrum(*this), false); break;
+        case AppId::Flights: show(make_flights(*this), false); break;
         default: show(make_coming(*this, id), false); break;
     }
 }
@@ -155,7 +156,7 @@ const AppRow kApps[] = {
     {AppId::Audio, "Audio", "FM  AM  NFM  scanner audio", true},
     {AppId::Weather, "Weather Radio", "NOAA WX  SAME alerts", true},
     {AppId::Dispatch, "Dispatch", "P25 trunking  next", false},
-    {AppId::Flights, "Flights", "ADS-B 1090  next", false},
+    {AppId::Flights, "Flights", "ADS-B 1090  aircraft", true},
     {AppId::Devices, "Devices", "315 / 433 MHz  next", false},
     {AppId::Pagers, "Pagers", "POCSAG  FLEX  next", false},
     {AppId::Spectrum, "Spectrum", "waterfall  1.92 MHz", true},
@@ -215,7 +216,6 @@ public:
         const char* what = "";
         switch (id_) {
             case AppId::Dispatch: what = "P25 control channel: talkgroups, units and who is talking, with voice where it is not encrypted. Ported from the web app's Dispatch."; break;
-            case AppId::Flights: what = "ADS-B on 1090 MHz: every aircraft in range with call sign, height and speed. Use the black whip collapsed (about 20 cm)."; break;
             case AppId::Devices: what = "Car keys, remotes, tire sensors and weather stations on 315 and 433 MHz, as the web app's Devices does."; break;
             case AppId::Pagers: what = "POCSAG and FLEX pagers, 929-932 MHz in the US."; break;
             default: break;

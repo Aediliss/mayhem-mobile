@@ -2,6 +2,7 @@
 #include "receiver.h"
 
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 
 namespace sdr {
@@ -12,12 +13,19 @@ const char* demod_name(Demod d) {
         case Demod::WFM: return "WFM";
         case Demod::NFM: return "NFM";
         case Demod::AM: return "AM";
+        case Demod::ADSB: return "ADS-B";
     }
     return "?";
 }
 
 namespace {
 constexpr size_t kChunk = 64 * 1024;   // bytes of IQ per DSP pass: 17 ms at 1.92 Msps
+constexpr int kAdsbLna = 32, kAdsbVga = 32;   // and the amp on, as the web app's Flights sets a HackRF
+}
+
+int64_t Receiver::now_ms() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
 Receiver::Receiver() {
@@ -62,47 +70,81 @@ void Receiver::disconnect() {
 
 void Receiver::start_radio() {
     if (!radio_) return;
-    if (radio_->kind() != RadioKind::File) {
-        const Demod d = demod_.load();
-        center_ = d == Demod::None ? tuned_.load() : tuned_.load() - kOffset;
+    radio_->stop();
+    if (radio_->kind() != RadioKind::File) center_ = center_for(tuned_.load());
+    chain_dirty_ = true;
+    {
+        std::lock_guard<std::mutex> lk(block_m_);
+        discard_ = false;
+        drain_ = true;
     }
-    radio_->set_gain(lna_, vga_, amp_);
-    std::string err;
-    if (!radio_->start(center_.load(), kRate, [this](const int8_t* iq, size_t n) {
+    apply_gain();
+    std::string err = rate_mismatch();
+    if (!radio_->start(center_.load(), rate_.load(), [this](const int8_t* iq, size_t n) {
             iq_.write(iq, n);
             if (iq_.size() >= kChunk) wake_.notify_one();
         }, err)) {
+        if (err.empty()) err = "the radio would not start";
+    }
+    {
         std::lock_guard<std::mutex> lk(out_m_);
         message_ = err;
     }
-    chain_dirty_ = true;
+}
+
+std::string Receiver::rate_mismatch() const {
+    if (!radio_ || radio_->kind() != RadioKind::File || radio_->limits().max_rate == rate_.load()) return {};
+    char b[96];
+    std::snprintf(b, sizeof b, "This recording is at %.2f Msps and this app needs %.2f", radio_->limits().max_rate / 1e6, rate_.load() / 1e6);
+    return b;
+}
+
+uint64_t Receiver::center_for(uint64_t hz) const {
+    const Demod d = demod_.load();
+    return d == Demod::None || d == Demod::ADSB ? hz : hz - kOffset;
+}
+
+void Receiver::apply_gain() {
+    if (!radio_) return;
+    if (demod_.load() == Demod::ADSB) radio_->set_gain(kAdsbLna, kAdsbVga, true);
+    else radio_->set_gain(lna_, vga_, amp_);
 }
 
 void Receiver::feed(const int8_t* iq, size_t bytes) { iq_.write(iq, bytes); }
 
 void Receiver::set_demod(Demod d) {
     if (d == demod_.load()) return;
+    const uint32_t rate = d == Demod::ADSB ? kAdsbRate : kRate;
+    if (rate == rate_.load()) { demod_ = d; tune(tuned_.load()); return; }
+    if (radio_ && radio_->kind() != RadioKind::File) {
+        std::lock_guard<std::mutex> lk(block_m_);   // before the new mode shows: no old block may run through its filters
+        discard_ = true;
+    }
     demod_ = d;
+    rate_ = rate;
+    if (radio_ && radio_->kind() != RadioKind::File) { start_radio(); return; }   // a new rate needs the stream restarted
     tune(tuned_.load());
+    std::lock_guard<std::mutex> lk(out_m_);
+    if (radio_) message_ = rate_mismatch();   // a recording keeps the rate it was made at
 }
 
 void Receiver::tune(uint64_t hz) {
     tuned_ = hz;
     if (radio_ && radio_->kind() != RadioKind::File) {
-        const uint64_t c = demod_.load() == Demod::None ? hz : hz - kOffset;
+        const uint64_t c = center_for(hz);
         if (c != center_.load()) {
             center_ = c;
             radio_->set_freq(c);
         }
     } else if (!radio_) {
-        center_ = demod_.load() == Demod::None ? hz : hz - kOffset;
+        center_ = center_for(hz);
     }
     chain_dirty_ = true;
 }
 
 void Receiver::set_gain(int lna_db, int vga_db, bool amp) {
     lna_ = lna_db; vga_ = vga_db; amp_ = amp;
-    if (radio_) radio_->set_gain(lna_db, vga_db, amp);
+    apply_gain();
 }
 
 ReceiverStatus Receiver::status() {
@@ -115,7 +157,7 @@ ReceiverStatus Receiver::status() {
     }
     s.center_hz = center_.load();
     s.tuned_hz = tuned_.load();
-    s.rate = kRate;
+    s.rate = rate_.load();
     s.level_db = level_db_.load();
     return s;
 }
@@ -133,6 +175,17 @@ std::vector<dsp::SameEvent> Receiver::take_same() {
     return out;
 }
 
+std::vector<dsp::Aircraft> Receiver::aircraft(uint64_t* frames) {
+    std::lock_guard<std::mutex> lk(adsb_m_);
+    if (frames) *frames = adsb_.frames();
+    return adsb_.aircraft(now_ms());
+}
+
+void Receiver::clear_aircraft() {
+    std::lock_guard<std::mutex> lk(adsb_m_);
+    adsb_.clear();
+}
+
 void Receiver::read_audio(float* out, size_t n) {
     const size_t got = audio_.read(out, n);
     const float v = volume_.load();
@@ -148,7 +201,15 @@ void Receiver::dsp_loop() {
             wake_.wait_for(lk, std::chrono::milliseconds(30), [this] { return !run_ || iq_.size() >= kChunk; });
         }
         size_t n;
-        while (run_ && (n = iq_.read(chunk.data(), kChunk)) > 0) process(chunk.data(), n);
+        while (run_ && (n = iq_.read(chunk.data(), kChunk)) > 0) {
+            std::lock_guard<std::mutex> lk(block_m_);
+            if (discard_ || drain_) {   // this block and the rest
+                iq_.clear();
+                drain_ = false;
+                continue;
+            }
+            process(chunk.data(), n);
+        }
     }
 }
 
@@ -160,7 +221,11 @@ void Receiver::process_pending() {
 
 void Receiver::reset_chain() {
     chain_dirty_ = false;
-    const Demod d = demod_.load();
+    const Demod d = chain_ = demod_.load();
+    if (d == Demod::ADSB) {
+        std::lock_guard<std::mutex> lk(adsb_m_);
+        adsb_.reset();
+    }
     nco_.set(static_cast<double>(static_cast<int64_t>(tuned_.load()) - static_cast<int64_t>(center_.load())), kRate);
     dec1_ = dsp::Decimator(4, 31, 0.10f);                       // 1.92 M -> 480 k, keeps +-190 kHz
     dec2_ = dsp::Decimator(2, 47, 0.21f);                       // 480 k -> 240 k, keeps +-100 kHz (a WFM channel)
@@ -178,6 +243,11 @@ void Receiver::reset_chain() {
 void Receiver::process(const int8_t* iq, size_t bytes) {
     if (chain_dirty_) reset_chain();
     const size_t pairs = bytes / 2;
+    if (chain_ == Demod::ADSB) {
+        std::lock_guard<std::mutex> lk(adsb_m_);
+        adsb_.push(iq, pairs, now_ms());
+        return;
+    }
     buf_.resize(pairs);
     dsp::iq8_to_cf(iq, pairs, buf_.data());
 
@@ -195,7 +265,7 @@ void Receiver::process(const int8_t* iq, size_t bytes) {
         if (!used) break;
     }
 
-    const Demod d = demod_.load();
+    const Demod d = chain_;
     if (d == Demod::None) return;
 
     nco_.mix(buf_.data(), pairs);
