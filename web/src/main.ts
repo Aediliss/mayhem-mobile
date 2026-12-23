@@ -3662,12 +3662,16 @@ function renderSat(view: HTMLElement, tabs: string): void {
 function loadLog(): Qso[] { try { const v = JSON.parse(localStorage.getItem('mayhem.logbook') ?? '[]'); return Array.isArray(v) ? uniqueIds(v) /* FORK */ : []; } catch { return []; } }
 // FORK: a save can fail (storage full or blocked): the contact stays in the list, marked, and the page says so until it is kept.
 let logFail: SaveFail = '', logFind = '', logShow = LOG_PAGE;
-const logUnsaved = new Set<string>();
+const logUnsaved = new Set<string>(), logGone = new Set<string>();   // changed or new, and deleted, since the last save that worked
+const logStore = (entries: Qso[]): SaveFail => storeLog(entries, { setItem: (k, v) => localStorage.setItem(k, v) });
 const logLeave = (e: BeforeUnloadEvent): void => { e.preventDefault(); e.returnValue = ''; };
 /** Keep the log; [id] is the contact just made or changed. False when the browser would not. */
 function saveLog(id = ''): boolean {
-  logFail = storeLog(state.ham.log.entries, { setItem: (k, v) => localStorage.setItem(k, v) });
-  if (!logFail) logUnsaved.clear(); else if (id) logUnsaved.add(id);
+  if (id) logUnsaved.add(id);
+  return logSaved(logStore(state.ham.log.entries));
+}
+function logSaved(why: SaveFail): boolean {
+  logFail = why; if (!why) { logUnsaved.clear(); logGone.clear(); }
   if (logFail) addEventListener('beforeunload', logLeave); else removeEventListener('beforeunload', logLeave);
   logWarn(); return !logFail;
 }
@@ -3683,10 +3687,10 @@ function logWarn(note = ''): void {
 async function logImport(f: File): Promise<void> {
   const h = state.ham, got = fromAdif(await f.text()), r = importContacts(h.log.entries, got);
   if (r.added || r.filled) {
-    const why = storeLog(r.entries, { setItem: (k, v) => localStorage.setItem(k, v) });
+    const why = logStore(r.entries);
     if (why) { const t = `NOT IMPORTED: ${saveFailText(why)}, and ${f.name} does not fit. Your logbook is as it was.`; log(t); logWarn(t); return; }
     h.log.entries = r.entries; logFind = ''; const box = q('#log-find') as HTMLInputElement | null; if (box) box.value = '';
-    saveLog();
+    logSaved('');
   }
   const t = got.length ? `imported ${r.added} contact${r.added === 1 ? '' : 's'} from ${f.name}${r.filled ? ` · ${r.filled} already here got their band` : ''}${got.length - r.added - r.filled ? ` · ${got.length - r.added - r.filled} already here` : ''}` : `no contacts found in ${f.name}: is it an ADIF file?`;
   log(t); logRefreshList(); logWarn(t);
@@ -3801,7 +3805,7 @@ function logEdit(id: string): void {
   h.log.editing = id; Object.assign(h.log.draft, { call: x.call, rstS: x.rstS, rstR: x.rstR, name: x.name, qth: x.qth, grid: x.grid, notes: x.notes, mode: x.mode, freq: 0, ts: 0 /* FORK */ }); h.log.info = null;
   renderLogForm();
 }
-function logDelete(id: string): void { const h = state.ham; h.log.entries = h.log.entries.filter(e => e.id !== id); logUnsaved.delete(id) /* FORK */; saveLog(); if (h.log.editing === id) { h.log.editing = ''; renderLogForm(); } logRefreshList(); }
+function logDelete(id: string): void { const h = state.ham; h.log.entries = h.log.entries.filter(e => e.id !== id); logUnsaved.delete(id); logGone.add(id) /* FORK */; saveLog(); if (h.log.editing === id) { h.log.editing = ''; renderLogForm(); } logRefreshList(); }
 function download(name: string, text: BlobPart | BlobPart[], type = 'text/plain'): void { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(Array.isArray(text) ? text : [text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 function logRefreshList(): void {
   const h = state.ham, list = q('#log-list'), stats = q('#log-stats'); if (!list) return;
@@ -3861,7 +3865,7 @@ function renderLog(view: HTMLElement, tabs: string): void {
   $('log-csv').onclick = () => download(`mayhem-log-${new Date().toISOString().slice(0, 10)}.csv`, 'call,utc,freq_mhz,band,mode,rst_sent,rst_rcvd,name,qth,grid,country,notes\n' + h.log.entries.map(x => [x.call, new Date(x.ts).toISOString(), x.freq ? (x.freq / 1e6).toFixed(6) : '', qsoBand(x) /* FORK */, x.mode, x.rstS, x.rstR, x.name, x.qth, x.grid, x.country ?? '', x.notes].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n') + '\n', 'text/csv');
   $('log-import').onclick = () => ($('log-file') as HTMLInputElement).click();
   ($('log-file') as HTMLInputElement).onchange = async (e) => { const el = e.target as HTMLInputElement, f = el.files?.[0]; if (f) await logImport(f); el.value = ''; };   // FORK: the same file can be picked again
-  $('log-wipe').onclick = () => { if (confirm(`Delete all ${h.log.entries.length} contacts? Export an ADIF first if you want to keep them.`)) { h.log.entries = []; logUnsaved.clear() /* FORK */; saveLog(); logRefreshList(); } };
+  $('log-wipe').onclick = () => { if (confirm(`Delete all ${h.log.entries.length} contacts? Export an ADIF first if you want to keep them.`)) { h.log.entries.forEach(x => logGone.add(x.id)); h.log.entries = []; logUnsaved.clear() /* FORK */; saveLog(); logRefreshList(); } };
   const find = $('log-find') as HTMLInputElement; find.value = logFind; logShow = LOG_PAGE; find.oninput = () => { logFind = find.value; logShow = LOG_PAGE; $('log-list').scrollTop = 0; logRefreshList(); };   // FORK
   logWarn();   // FORK
   renderLogForm(); logRefreshList(); refreshHamUi();
@@ -16906,7 +16910,7 @@ function init(): void {
 function initMulti(): void {
   addEventListener('storage', e => {   // another panel or tab saved one of these whole lists: carry on from its copy, not over it
     if (e.key === 'mayhem.bookmarks') bookmarks = loadBookmarks();
-    else if (e.key === LOG_KEY) { state.ham.log.entries = mergeUnsaved(loadLog(), state.ham.log.entries, logUnsaved); if (logUnsaved.size) saveLog(); logRefreshList(); }
+    else if (e.key === LOG_KEY) { state.ham.log.entries = mergeUnsaved(loadLog(), state.ham.log.entries, logUnsaved, logGone); if (logFail) saveLog(); logRefreshList(); }
     else if (e.key === LAUNCH_KEY) Object.assign(launchPrefs, loadLaunch(e.newValue));
     else if (e.key === BAR_KEY) Object.assign(barPrefs, loadBar(e.newValue, BAR_DEFAULT, groupOf));
   });

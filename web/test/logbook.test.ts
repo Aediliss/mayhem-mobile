@@ -22,6 +22,7 @@ test('another tab\'s copy does not drop a contact still waiting to be saved', ()
   assert.deepEqual(mergeUnsaved([theirs, old], [waiting, old], new Set(['new'])).map(q => q.id), ['new', 'theirs', 'old']);
   assert.deepEqual(mergeUnsaved([old], [{ ...old, name: 'Ann' }], new Set(['old'])).map(q => q.name), ['Ann']);   // an edit
   assert.deepEqual(mergeUnsaved([theirs], [waiting, old], new Set()).map(q => q.id), ['theirs']);
+  assert.deepEqual(mergeUnsaved([theirs, old], [waiting], new Set(['new']), new Set(['old'])).map(q => q.id), ['new', 'theirs']);   // a deletion not saved yet
 });
 test('a band without a frequency stays a band, in and out', () => {
   const [q] = fromAdif(rec('W1TEST', '<BAND:3>20M'));

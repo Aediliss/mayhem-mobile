@@ -21,8 +21,9 @@ export function storeLog(entries: Qso[], store: Pick<Storage, 'setItem'>): SaveF
 }
 export const saveFailText = (f: SaveFail): string => f === 'full' ? 'this browser\'s storage for the app is full' : 'this browser does not let the app keep data';
 
-/** Another tab saved its copy: take it, with this page's contacts that could not be saved yet. */
-export function mergeUnsaved(stored: Qso[], mine: Qso[], unsaved: ReadonlySet<string>): Qso[] {
+/** Another tab saved its copy: take it, with what this page could not save yet: contacts made or changed, and [gone], the deleted. */
+export function mergeUnsaved(stored: Qso[], mine: Qso[], unsaved: ReadonlySet<string>, gone: ReadonlySet<string> = new Set()): Qso[] {
+  if (gone.size) stored = stored.filter(q => !gone.has(q.id));
   const keep = mine.filter(q => unsaved.has(q.id));
   return keep.length ? [...keep, ...stored.filter(q => !unsaved.has(q.id))].sort((a, b) => b.ts - a.ts) : stored;
 }
