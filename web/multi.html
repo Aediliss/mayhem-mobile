@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- FORK: several radios at once: one panel (a copy of the app) per radio. See src/multi/main.ts. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070a12">
+  <title>Several radios · Mayhem Mobile</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <style>
+    :root { --paper: #0a0d13; --surface: #141c2b; --panel: #1c2638; --line: #2a3348; --ink: #e8ecf4; --muted: #8d97ab; --accent: #4c8dff; --accent2: #ffaf00; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    body { display: flex; flex-direction: column; height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
+    button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-height: 36px; padding: 0 12px; cursor: pointer; }
+    button:hover { border-color: var(--accent); } button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button.on { background: var(--accent); border-color: var(--accent); color: #06101f; }
+    #top { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+    #top b { letter-spacing: 2px; margin-right: auto; }
+    #tabs { display: none; gap: 6px; padding: 0 8px 8px; } #tabs button { flex: 1; min-width: 0; min-height: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #say { display: flex; align-items: center; gap: 10px; margin: 0 12px 8px; padding: 8px 12px; border: 1px solid var(--accent2); border-radius: 10px; background: var(--surface); } #say span { flex: 1; }
+    #stage { position: relative; display: flex; flex: 1; gap: 8px; min-height: 0; padding: 0 8px 8px; }
+    .pn { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+    .pn.heard { border-color: var(--accent); }
+    .ph { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; cursor: pointer; }
+    .ph > div { flex: 1; min-width: 0; } .ph b, .ph small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ph small { color: var(--muted); }
+    .no { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--line); } .pn.live .no { background: #3ddc84; color: #06101f; }
+    iframe { flex: 1; width: 100%; border: 0; background: var(--paper); }
+    #list { display: flex; flex-direction: column; flex: 0 0 340px; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+    #list header { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; } #list header b { flex: 1; }
+    #rows { flex: 1; overflow: auto; } .row { display: grid; grid-template-columns: 22px 1fr; gap: 8px; padding: 7px 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .row small { color: var(--muted); }
+    #none { margin: auto; max-width: 460px; padding: 20px; text-align: center; line-height: 1.6; } #none p { color: var(--muted); }
+    @media (max-width: 899px) {
+      #top b { display: none; } #top button { flex: 1; min-height: 44px; padding: 0 6px; font-size: 11px; } #tabs { display: flex; }
+      #stage > * { position: absolute; inset: 0 8px 8px; } #stage > .back { visibility: hidden; }
+      .ph button { min-width: 44px; min-height: 44px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="top"><b>SEVERAL RADIOS</b><button id="add">ADD A RADIO</button><button id="all">COMBINED LIST</button><button id="back">ONE RADIO</button></div>
+  <div id="say" role="status" hidden><span></span><button data-yes></button><button data-no aria-label="close">✕</button></div>
+  <div id="tabs"></div>
+  <main id="stage">
+    <div id="none" hidden><h2>No radios yet</h2><p>Plug in your radios, then add each one here. Your browser asks once for each.</p><button id="add2" class="on">ADD A RADIO</button></div>
+    <section id="list" hidden><header><b>EVERY RADIO, ONE LIST</b><button id="clear">CLEAR</button></header><div id="rows"></div></section>
+  </main>
+  <script type="module" src="./build/multi.js"></script>
+</body>
+</html>

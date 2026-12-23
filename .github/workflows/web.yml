@@ -50,8 +50,8 @@ jobs:
         run: |
           set -e
           mkdir -p site/build
-          cp web/index.html web/privacy.html web/styles.css web/manifest.webmanifest web/sw.js web/audio-worklet.js web/mic-worklet.js web/icon.svg web/icon-maskable.svg site/
-          cp web/build/app.js web/build/dsp-worker.js site/build/
+          cp web/index.html web/multi.html web/privacy.html web/styles.css web/manifest.webmanifest web/sw.js web/audio-worklet.js web/mic-worklet.js web/icon.svg web/icon-maskable.svg site/
+          cp web/build/app.js web/build/dsp-worker.js web/build/multi.js site/build/
           if [ -d web/assets ]; then mkdir -p site/assets && cp -r web/assets/. site/assets/; fi
           # The version tracks upstream's versionName (app/build.gradle.kts) with a -fork suffix.
           V=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)

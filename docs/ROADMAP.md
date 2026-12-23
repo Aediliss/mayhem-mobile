@@ -1642,3 +1642,12 @@ for "or later" first.
   simulator with a synthetic recording (two NOAA stations, a tornado warning): Weather Radio picks WX1 and shows the
   alert. Hardware: install the `.deb`, plug in the H4M Pro in HackRF mode, open Weather Radio (black whip at 44 cm,
   upright) and wait for Wednesday's RWT; check `top` shows the app under one core in Audio WFM.
+- **Several radios at once** (`web/multi.html`, `web/src/multi/`, `web/test/multi.test.ts`; design in
+  `docs/superpowers/specs/2026-12-22-several-radios-design.md`): one panel (a copy of the app) per radio, up to four. A
+  signal tapped in Search or Looking Glass plays on another radio while the search goes on; SEND does the same from any
+  app; one combined list; an app a dongle can't run is offered to the HackRF. Checked in Chrome with simulated radios: a
+  HackRF at 20 Msps beside an RTL-SDR loses no samples at 60 frames a second; each panel opens only its own radio;
+  another panel's radio is refused before it is opened; unplugging one leaves the other running; an H4M in Mayhem mode
+  switches in its own panel; two dongles with one serial number get a panel each. Hardware, not yet run: H4M Pro and an
+  RTL-SDR Blog V3 on separate USB ports; Search 144-148 MHz on one, tap a hit, hear it on the other; watch for lost
+  samples on a hub.

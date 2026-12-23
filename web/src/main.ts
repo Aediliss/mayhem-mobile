@@ -1,4 +1,7 @@
 /** Mayhem Mobile — web. Launcher, screens, WebUSB radio, DSP worker, audio, skins. */
+import { deck } from './multi/deck.js';   // FORK: several radios: this page as one panel (null when it is not). FIRST: it gives the panel its own radio's saved settings
+import { initSeveral, openSeveral } from './multi/entry.js';   // FORK: several radios: the way in
+import { SEARCHING, radioIds } from './multi/plan.js';   // FORK: several radios
 import { hamdrmPanelHtml, hamdrmInfo, hamdrmFile, hamdrmRedraw } from './hamdrm-ui.js';   // FORK: digital SSTV
 import { wefaxTilesHtml, keepChart } from './ui/ham-panels.js';   // FORK: weather fax stations
 import { connectHelp, NO_ANSWER, ZADIG_SITE } from './ui/connect-help.js';   // FORK: plain words when a radio does not connect
@@ -345,7 +348,7 @@ const LAUNCH_KEY = 'mm.launch';
 const launchPrefs = (() => { try { return loadLaunch(localStorage.getItem(LAUNCH_KEY)); } catch { return loadLaunch(null); } })();
 function saveLaunchPrefs(): void { try { localStorage.setItem(LAUNCH_KEY, saveLaunch(launchPrefs)); } catch { /* storage blocked */ } }
 /** Whether the connected radio hides this app (an RTL-SDR hides TX and Troll; see app-visibility.ts). */
-const hiddenApp = (id: AppId | null | undefined) => appHidden(id, radio?.kind);
+const hiddenApp = (id: AppId | null | undefined) => appHidden(id, radio?.kind) || !!deck?.hides(id);   // FORK: + what a panel leaves to the ordinary page
 const FLIGHT_MSGS_KEY = 'mm.flightmsgs.band';
 /** The tile and the bar key open Flight Messages on the band you used last. */
 function openPicked(id: AppId): void {
@@ -568,14 +571,14 @@ function logHeader(): string {
 function logText(): string { return logHeader() + '\n\n' + diag.join('\n'); }
 function toggleMute(): void {
   state.muted = !state.muted;
-  if (muteGain) muteGain.gain.value = state.muted ? 0 : 1;
+  if (muteGain) muteGain.gain.value = state.muted || deck?.quiet ? 0 : 1;   // FORK: + a panel that is not the one heard
   refreshShell();
 }
 /** FORK: the moment a radio connects or goes: old help leaves the screen, and an open card stops saying the opposite. */
 function radioCame(connected: boolean): void {
   if (connected) hideHint(); else lastHealth = '';
   // a page opened with an allowed radio plugged in connects without a click, and the browser holds the sound until one
-  if (connected) setTimeout(() => { if (audioCtx?.state === 'suspended' && radio?.running) { showHint(new Error('Your radio is on. Click anywhere to hear it.')); addEventListener('pointerdown', hideHint, { once: true }); } }, 1_500);
+  if (connected && !deck?.quiet) setTimeout(() => { if (audioCtx?.state === 'suspended' && radio?.running) { showHint(new Error('Your radio is on. Click anywhere to hear it.')); addEventListener('pointerdown', hideHint, { once: true }); } }, 1_500);
   const said = q('#lamp b')?.textContent;
   if (connected && said === 'NO RADIO') setLamp(state.app ? 'LISTENING' : 'LIVE', state.app ? 'amber' : 'ok', !!state.app);
   else if (!connected && (said === 'LISTENING' || said === 'LIVE')) setLamp('NO RADIO');
@@ -1196,6 +1199,7 @@ function refreshSweepCard(progress: number, sweeps: number): void {
   setLamp(state.connected ? 'SWEEPING' : 'NO RADIO', state.connected ? 'amber' : '', state.connected);
 }
 function listen(hz: number, mode: Mode): void {
+  if (deck && SEARCHING.has(state.app ?? '') && deck.handOff(hz, mode)) return;   // FORK: several radios: another one listens, this one keeps searching
   state.radioFreq = Math.round(hz / 10_000) * 10_000; state.radioMode = mode;
   open('audio');
 }
@@ -1334,6 +1338,7 @@ function open(app: AppId | null): void {
   if ((app as string) === 'subghz' || (app as string) === 'tpms') app = 'devices';      // Sub-GHz and TPMS are part of Devices now
   if (hiddenApp(app)) app = null;                         // an app this radio hides (TX and Troll on an RTL-SDR) opens Home instead
   if (app === 'settings') { openSettings(); return; }
+  if (deck && app && radio && blockedBecause(APP_NEEDS[app], radio.limits) && deck.offer(app, appName(app))) return;   // FORK: several radios: another one can run it
   if (app === 'firmware') { void openFirmware(); return; }
   noteOpened(app);
   if (app === 'acars' || app === 'vdl2' || app === 'hfdl') { try { localStorage.setItem(FLIGHT_MSGS_KEY, app); } catch { /* no storage */ } }
@@ -15153,6 +15158,7 @@ function ensureWorker(): Worker {
   worker = new Worker('./build/dsp-worker.js', { type: 'module' });
   worker.addEventListener('message', (e: MessageEvent) => { if (e.data?.type === 'packet' && state.app === 'aprs') noteAprsHeard(e.data.line as string); });   // FORK: APRS digipeaters heard here (local/)
   worker.addEventListener('message', (e: MessageEvent) => { if (e.data?.type === 'gmrs') noteGmrsSnap(e.data); });   // FORK: GMRS repeaters heard here (local/)
+  deck?.tap(worker, () => ({ app: state.app ?? 'home', centerHz: spanCenter(), freqHz: state.freq }));   // FORK: several radios: the combined list
   exportBus.attach(worker, () => ({ app: state.app ?? 'home', centerHz: spanCenter(), freqHz: state.freq }));   // FORK: decode export bus
   (window as unknown as { mmFeed: (m: unknown) => void }).mmFeed = (m) => worker!.onmessage!({ data: m } as MessageEvent);   // support hook: inject a worker message
   (window as unknown as { mmWorker: (m: unknown) => void }).mmWorker = (m) => worker!.postMessage(m);                             // support hook: send the worker a message
@@ -15423,7 +15429,7 @@ async function ensureAudio(): Promise<void> {
     // 6 outputs where the device has them; the unused four stay silent and a stereo destination downmixes them away
     const node = playerNode = new AudioWorkletNode(audioCtx, 'mayhem-player', { outputChannelCount: [audioCtx.destination.maxChannelCount >= 6 ? 6 : 2] });
     appGain = audioCtx.createGain(); applyAppGain();
-    muteGain = audioCtx.createGain(); muteGain.gain.value = state.muted ? 0 : 1;
+    muteGain = audioCtx.createGain(); muteGain.gain.value = state.muted || deck?.quiet ? 0 : 1;   // FORK: + deck
     node.connect(appGain); appGain.connect(muteGain); muteGain.connect(audioCtx.destination);
     void voiceRec.attach(audioCtx, node);   // FORK: voice recording taps the speaker audio before MUTE
     // The worklet reports its pop counters here, about once a second when they change, so the health line can say
@@ -15508,6 +15514,7 @@ async function connect(dev?: USBDevice): Promise<void> {
     // A device this origin was already granted skips the chooser (and works without a click gesture).
     const d = dev ?? await preferredRadio()
       ?? await navigator.usb.requestDevice({ filters: radioFilters() });
+    const held = await deck?.take(d); if (held) { log(held); showHint(new Error(held)); return; }   // FORK: several radios: another panel has it
     lastTried = d; if (isHackRf(d) || isRtlSdr(d) || isPluto(d)) radioSetPref(d);
     if (isMayhemSerial(d)) {
       log('That is a PortaPack in Mayhem serial mode.');
@@ -16220,6 +16227,7 @@ async function grantedRadios(): Promise<USBDevice[]> {
 }
 /** The radio to open on its own: the last one used if it is plugged in, otherwise the first HackRF, then RTL-SDR. */
 async function preferredRadio(): Promise<USBDevice | undefined> {
+  if (deck) return deck.mine();   // FORK: several radios: a panel connects to its own radio only
   const ds = await grantedRadios();
   return ds.find(d => radioKey(d) === radioPrefKey()) ?? ds.find(isHackRf) ?? ds.find(isMayhemSerial) ?? ds.find(isPluto) ?? ds.find(d => RTLSDR_READY && isRtlSdr(d));
 }
@@ -16250,17 +16258,19 @@ async function drawRadioList(): Promise<void> {
   const box = q('#rp-radios'); if (!box) return;
   let ds: USBDevice[] = [];
   try { ds = await grantedRadios(); } catch { /* no WebUSB */ }
+  const held = await Promise.all(ds.map(d => deck?.holder(d) ?? 0));   // FORK: several radios: which panel has each
   const rows = ds.map((d, i) => {
     const on = d === radioDev && !!radio?.running;
     const sn = d.serialNumber ? `serial …${d.serialNumber.slice(-8)}` : 'no serial number';
     return `<div class="rp-dev ${on ? 'on' : ''}"><i></i><div><b>${esc(radioDevName(d))}</b><small>${esc(sn)}${on ? ' · running' : d.opened ? ' · busy' : ''}</small></div>`
-      + (on ? '<span class="rp-inuse">IN USE</span>' : `<button class="chip primary" data-rpuse="${i}">USE</button>`)
+      + (on ? '<span class="rp-inuse">IN USE</span>' : held[i] ? `<span class="rp-inuse">PANEL ${held[i]}</span>` /* FORK */ : `<button class="chip primary" data-rpuse="${i}">USE</button>`)
       + `<button class="chip" data-rpforget="${i}" title="this site forgets the radio; the chooser asks again next time">FORGET</button></div>`;
   }).join('');
-  box.innerHTML = `<div class="rp-devs"><div class="rp-devh"><b>RADIOS</b><small>${ds.length ? 'plugged in and allowed on this site · USE switches with no chooser' : 'none allowed on this site yet'}</small><button class="chip" data-rpadd>ADD A RADIO</button></div>${rows}</div>`;
+  box.innerHTML = `<div class="rp-devs"><div class="rp-devh"><b>RADIOS</b><small>${ds.length ? 'plugged in and allowed on this site · USE switches with no chooser' : 'none allowed on this site yet'}</small><button class="chip" data-rpadd>ADD A RADIO</button>${deck ? '' : '<button class="chip" data-rpmulti>SEVERAL AT ONCE</button>' /* FORK */}</div>${rows}</div>`;
   box.onclick = async e => {
     const t = e.target as HTMLElement;
     const use = t.closest<HTMLElement>('[data-rpuse]'), fg = t.closest<HTMLElement>('[data-rpforget]');
+    if (t.closest('[data-rpmulti]')) { await goSeveral(); return; }   // FORK
     if (t.closest('[data-rpoff]')) disconnectRadio();
     else if (use) await useRadio(ds[Number(use.dataset.rpuse)]);
     else if (fg) {
@@ -16633,7 +16643,7 @@ function init(): void {
   $('faves-btn').onclick = () => showFaves(true);
   $('settings-btn').onclick = () => (settingsOpen() ? closeSettings() : openSettings());
   $('chat-btn').onclick = toggleChatPanel;
-  void chatUi().then(m => m.watchUnread()).catch(() => {});
+  if (!deck) void chatUi().then(m => m.watchUnread()).catch(() => {});   // FORK: not once per panel
   initShell();
   // rocketgod.dev/NetRF/ and other links open the firmware tool straight away with #firmware (or #netrf)
   if (/^#(firmware|netrf)$/i.test(location.hash)) setTimeout(() => void openFirmware(), 0);
@@ -16694,7 +16704,7 @@ function init(): void {
   // the first view with whatever the defaults happened to be - mode WFM and a span centre of zero - so the
   // frequency picker computed its taps against nothing and appeared not to work until you had entered an app
   // and come back. Settings, BAR can have it open on the last app used instead of Home.
-  const first = startApp(barPrefs) as AppId | null;
+  const first = (deck ? deck.app : startApp(barPrefs)) as AppId | null;   // FORK: + deck
   if (first) { open(null); openPicked(first); } else open(null);
   if (supported) {
     // Already granted to this origin: open it without waiting to be asked. WebUSB allows that for a device the
@@ -16710,6 +16720,7 @@ function init(): void {
       log(`USB attached: ${d.productName ?? ''}`);
       if (radioPanelOpen()) void drawRadioList();
       if (radio?.running || radioUserOff || firmwareOpen()) return;
+      if (deck) { void deck.comesBack(d, ppSwitchedAt > 0).then(ok => { if (ok && !radio) { ppSwitchedAt = 0; void connect(d).catch(() => undefined); } }); return; }   // FORK: several radios
       // A PortaPack in Mayhem mode is switched to HackRF mode as soon as it is plugged in, and the HackRF it
       // reboots into is connected when it comes back, the same as the Android app does.
       if (isMayhemSerial(d)) { void connect(d).catch(() => undefined); return; }
@@ -16730,4 +16741,28 @@ function init(): void {
   log(`${FORK_NAME} web ready`);   // FORK: build identity
 }
 
+// FORK: several radios (multi/). In a panel: what the page around it may ask of this one. On the ordinary page: the way in.
+function initMulti(): void {
+  addEventListener('storage', e => {   // another panel or tab saved one of these whole lists: carry on from its copy, not over it
+    if (e.key === 'mayhem.bookmarks') bookmarks = loadBookmarks();
+    else if (e.key === 'mayhem.logbook') state.ham.log.entries = loadLog();
+    else if (e.key === LAUNCH_KEY) Object.assign(launchPrefs, loadLaunch(e.newValue));
+    else if (e.key === BAR_KEY) Object.assign(barPrefs, loadBar(e.newValue, BAR_DEFAULT, groupOf));
+  });
+  if (!deck) { if ('usb' in navigator) initSeveral(async () => (await grantedRadios()).length, () => void goSeveral()); return; }
+  deck.attach({
+    state: () => ({ app: state.app, title: state.app ? appName(state.app) : 'Home', hz: state.app === 'ham' ? state.ham.freq : state.freq, mode: state.app === 'ham' ? state.ham.mode : state.mode, label: radio?.running ? radio.label : '', running: !!radio?.running, limits: radio?.limits ?? null }),
+    listen: (hz, mode) => { closeSettings(); if (state.app !== 'audio') open('audio'); setMode(mode as Mode); tune(hz); },
+    open: app => { closeSettings(); deck!.stay = true; open(app as AppId); deck!.stay = false; },
+    sound: () => { if (muteGain) muteGain.gain.value = state.muted || deck!.quiet ? 0 : 1; if (!deck!.quiet) wakeAudio(); },
+    stop: async () => { radioUserOff = true; await radioRelease(); },
+  });
+}
+async function goSeveral(): Promise<void> {
+  const ds = await navigator.usb.getDevices(), i = radioDev ? ds.indexOf(radioDev) : -1, id = i >= 0 ? radioIds(ds)[i] : '';
+  await radioRelease();
+  openSeveral(state.app, id);
+}
+
 init();
+initMulti();   // FORK

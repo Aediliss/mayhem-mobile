@@ -34,6 +34,9 @@ All three of check / build / test must pass before an item is marked done. CI: `
   decoder is exported for free as `line` events; for a structured kind, map its worker message in `EventAdapter`.
 - Audio in (`audioradio.ts`, kind `'audio'`): audio → IQ (`audiosrc/audio2iq.ts`) in the mode the app's demodulator
   undoes (`modForMode`), at the app's channel (`state.ham.freq` in Ham Radio, else `state.freq`). AUDIO IN: `#rm-audioin`.
+- Several radios (`multi/`): `multi.html` holds one iframe of the app per radio (`?panel=N`). `multi/deck.ts` is the panel's
+  side (null on the ordinary page, imported FIRST in main.ts: it gives the panel per-radio saved settings), `multi/main.ts`
+  the page, `multi/plan.ts` the rules. Panel-only behaviour in main.ts hangs off `deck?.`; keep it that way.
 - Voice recording (`voice/`): taps the player node in `ensureAudio` (before MUTE); `voiceMeta()` in main.ts says
   what each app has on the air (Dispatch: `nowPlaying`; Repeaters: the playing tile). Files in OPFS `voice/`.
 - Capture: upstream's worker recorder writes `.c8` + `.txt`; `capture-sigmf.ts` adds `.sigmf-meta` and the `.sigmf`
