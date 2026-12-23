@@ -1694,7 +1694,6 @@ for "or later" first.
 - **Weather Balloons, small things** (`web/test/sonde-land.test.ts`): how far off the landing may be, DIRECTIONS to it (Google Maps, on a tap only),
   launch sites that fly on certain weekdays, DFM-09 / DFM-17 / iMet-4 named right, reported frequencies forgotten after 20 minutes.
   Page checked in Chrome with made-up balloons. Hardware, not yet run: DIRECTIONS on a phone during a real flight.
-  Left for later: your own repeater list (CHIRP), LOG buttons in the ham apps.
 - **Weather Balloons, the chase** (`web/src/chase.ts`, `chase-ui.ts`, the measuring in `dsp/sonde/front.ts`; `web/test/sonde-chase.test.ts`):
   CHASE in a balloon's details opens a screen over the page: a map with you, the balloon and the landing circle, a countdown that runs on
   when the signal is lost, the way there (the arrow turns with the compass, or with the course while moving), and a signal meter that takes
@@ -1704,3 +1703,9 @@ for "or later" first.
   SondeHub is not asked during a chase. Checked in Chrome at 360-1440 px with made-up balloons, and end to end with a made-up RS41 recording
   that goes silent. Hardware, not yet run: no real balloon has been chased. Try first: the meter on any RS41 on the bench from 100 m to 1 m
   (it must rise all the way, AMP and AGC on), the arrow against a real compass on Android and iPhone, then a whole flight.
+- **Your own repeater list, and LOG buttons** (`web/src/local/my-repeaters.ts`, `web/src/ham-log.ts`; `web/test/my-repeaters.test.ts`,
+  `web/test/ham-log.test.ts`): Repeaters loads a CHIRP CSV file (columns from CHIRP's `chirp_common.py`; no code taken), names the
+  channels heard from it, keeps it in the browser and removes it. Every cell is checked and escaped; a bad file says why and leaves the list as it
+  was. LOG in Repeaters (live bar, channel card, each log row), Ham Radio (RX, DIGITAL) and Satellites opens the logbook with the
+  frequency, mode and time heard, and the caller when the signal names one; nothing is saved until LOG IT. Digital voice goes to ADIF as DIGITALVOICE.
+  Checked in Chrome with made-up transmissions. Hardware, not yet run: LOG on a 2 m repeater, with a real CHIRP or RepeaterBook file loaded.

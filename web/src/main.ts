@@ -79,6 +79,8 @@ import { initLocalRepeaters } from './local/repeaters-ui.js';   // FORK: Wichita
 import { initLocalAirports } from './local/airports-ui.js';   // FORK: Wichita-area airports (local/)
 import { initBroadcast } from './local/broadcast-ui.js';   // FORK: Wichita-area FM and TV (local/)
 import { initAprsHeard, noteAprsHeard } from './local/aprs-heard-ui.js';   // FORK: APRS digipeaters heard here (local/)
+import { initMyRepeaters } from './local/my-repeaters-ui.js';   // FORK: your own repeater list (local/)
+import { hpContact, dialContact, clockMs } from './ham-log.js';   // FORK: LOG buttons
 import { initGmrsHeard, noteGmrsSnap } from './local/gmrs-heard-ui.js';   // FORK: GMRS repeaters heard here (local/)
 import { initDispatchLocal } from './local/dispatch-ui.js';   // FORK: Wichita-area dispatch system (local/)
 import { initLocalFold } from './local/fold.js';   // FORK: the local cards start folded (local/)
@@ -389,7 +391,7 @@ const state = {
       /** The satellites' own FM squelch, kept apart from Ham Radio's: off by default, since a pass is weak and brief. */
       squelch: 0 },
     img: { mode: '', width: 0, height: 0, line: 0, done: false, apt: 0, lrpt: { planes: {} as Record<number, Uint8Array>, lines: 0, stats: '' } },
-    log: { entries: loadLog(), draft: { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '' }, info: null as CallInfo | null, editing: '' },
+    log: { entries: loadLog(), draft: { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '', freq: 0, ts: 0 /* FORK: what a LOG button heard; 0: the dial, now */ }, info: null as CallInfo | null, editing: '' },
     station: loadStation(),
     ptt: { dev: 2500, tone: 0, on: false },
     tab: 'rx' as 'rx' | 'monitor' | 'digi' | 'sat' | 'tx' | 'log', mon: { spacing: 12_500, threshold: 8, mode: 'mix' as 'mix' | 'latest' | 'lock', lock: -1, wide: false, first: 0, count: 0, snr: new Float32Array(0), open: [] as number[], listening: [] as number[], tones: {} as Record<number, number>, dcs: {} as Record<number, number>, since: [] as number[], log: [] as string[] } },
@@ -3319,7 +3321,7 @@ function renderHam(view: HTMLElement): void {
         <div id="scope" class="panel"></div></section>
       <section class="controls">${tabs}
         ${digiGroupsHtml(DIGI_TILES, ([m, sub]) => `<button class="tl" data-digi="${m}"><b>${m.toUpperCase()}</b><small>${sub}</small></button>`) /* FORK: the modes under headings (ui/digi-groups.ts) */}
-        <div class="ctlrow"><span class="rl">MODE</span>${segHtml((['USB', 'LSB', 'CW', 'NFM'] as const).map(m => `<button data-hmode="${m}">${m}</button>`))}<button id="digi-clear" class="ib" title="clear" aria-label="clear">${CLEAR_SVG}</button></div>
+        <div class="ctlrow"><span class="rl">MODE</span>${segHtml((['USB', 'LSB', 'CW', 'NFM'] as const).map(m => `<button data-hmode="${m}">${m}</button>`))}<button id="digi-log" class="tog" title="to the logbook, with the frequency, mode and time">LOG</button>${'' /* FORK */}<button id="digi-clear" class="ib" title="clear" aria-label="clear">${CLEAR_SVG}</button></div>
         <div id="p25-panel" hidden><div class="caption">P25 · <span id="p25-head">searching for sync</span></div>
           <div class="panel dmrslot" id="p25-call"></div></div>
         <div id="dmr-panel" hidden><div class="caption">DMR · <span id="dmr-head">searching for sync</span></div>
@@ -3352,6 +3354,7 @@ function renderHam(view: HTMLElement): void {
     qa<HTMLButtonElement>('[data-pskhz]', view).forEach(b => b.onclick = () => { g.pskHz = Number(b.dataset.pskhz); digiSend(); });
     qa<HTMLButtonElement>('[data-rtty]', view).forEach(b => b.onclick = () => { const [bd, sh] = b.dataset.rtty!.split('/'); g.rttyBaud = Number(bd); g.rttyShift = Number(sh); digiSend(); });
     $('rtty-rev').onclick = () => { g.rttyRev = !g.rttyRev; digiSend(); };
+    $('digi-log').onclick = () => logDial();   // FORK
     $('digi-clear').onclick = () => { g.text = ''; g.ft8 = []; $('digi-text').textContent = ''; refreshFt8(); };
     bindFtDials(view);   // FORK: the dial buttons are rebuilt when FT8 ⇄ FT4 (digiSend)
     clearInterval(ft8Timer);
@@ -3396,6 +3399,7 @@ function renderHam(view: HTMLElement): void {
       <div id="ham-cw" class="hamfine"><div class="caption">CW PITCH · Hz</div><div class="row">${[500, 600, 700, 800].map(p => `<button class="chip" data-pitch="${p}">${p}</button>`).join('')}</div></div>
       <div class="ctlrow" id="ham-agcrow"><span class="rl">AGC</span>${segHtml((['off', 'fast', 'slow'] as AgcMode[]).map(a => `<button data-agc="${a}">${a.toUpperCase()}</button>`))}<button id="ham-nr" class="tog">NR</button><button id="ham-anf" class="tog">NOTCH</button></div>
       <div id="ham-sq" class="ctlrow"><span class="rl">SQL</span>${segHtml([0, 3, 6, 10, 15].map(d => `<button data-hsq="${d}">${d ? d : 'OFF'}</button>`))}<button id="ham-rep" class="tog" hidden>REV</button></div>
+      <div class="ctlrow"><button id="ham-log" class="tog grow" title="to the logbook, with the frequency, mode and time">LOG THIS CONTACT</button></div>${'' /* FORK */}
       <div class="hamfine"><div class="caption">VOLUME</div><input id="ham-vol" type="range" min="0" max="2" step="0.05" value="${h.volume}"></div>
       <div class="caption">BAND PLAN · tap a segment to go there</div><div id="ham-bp" class="bandplan"></div>
     </section>`;
@@ -3408,6 +3412,7 @@ function renderHam(view: HTMLElement): void {
   qa<HTMLButtonElement>('[data-pitch]', view).forEach(b => b.onclick = () => { h.pitch = Number(b.dataset.pitch); hamSend(); refreshHamUi(); });
   $('ham-nr').onclick = () => { h.nr = !h.nr; hamSend(); refreshHamUi(); };
   $('ham-anf').onclick = () => { h.anf = !h.anf; hamSend(); refreshHamUi(); };
+  $('ham-log').onclick = () => logDial();   // FORK
   $('ham-rep').onclick = () => { if (!h.rev) { const rin = repeaterInput(h.freq); if (rin === null) return; h.back = h.freq; h.rev = true; hamTune(rin); } else { h.rev = false; hamTune(h.back || h.freq); } };
   $<HTMLInputElement>('pbt').oninput = (e) => { h.shift = Number((e.target as HTMLInputElement).value); $('pbt-val').textContent = String(h.shift); hamSend(); };
   $<HTMLInputElement>('ham-vol').oninput = (e) => { h.volume = Number((e.target as HTMLInputElement).value); hamSend(); };
@@ -3615,7 +3620,7 @@ function renderSat(view: HTMLElement, tabs: string): void {
       <div class="rl offers">WHAT IT OFFERS · tap to set the receiver up for it</div>${hsHtml('<div id="sat-services" class="tiles auto"></div>')}
       <div id="sat-how" class="about"></div>
       <div id="sat-note" class="note"></div>
-      <div class="ctlrow"><button id="sat-track" class="act grow">LISTEN · TRACK DOPPLER</button><button id="sat-refresh" class="tog">TLE ↻</button></div>
+      <div class="ctlrow"><button id="sat-track" class="act grow">LISTEN · TRACK DOPPLER</button><button id="sat-log" class="tog" title="to the logbook, with the frequency, mode and time">LOG</button>${'' /* FORK */}<button id="sat-refresh" class="tog">TLE ↻</button></div>
       <div class="ctlrow" title="FM squelch: OFF hears everything, even a signal too weak to open it"><span class="rl">SQL</span>${segHtml([0, 3, 6, 10, 15].map(d => `<button data-satsq="${d}">${d ? d : 'OFF'}</button>`))}</div>
       <div id="sat-status" class="note">${s.status}</div>
       <button id="sat-ptt" class="chip ptt" hidden>PUSH TO TALK · UPLINK</button>
@@ -3636,6 +3641,7 @@ function renderSat(view: HTMLElement, tabs: string): void {
   const satSq = () => qa<HTMLButtonElement>('[data-satsq]').forEach(b => b.classList.toggle('on', Number(b.dataset.satsq) === s.squelch));
   qa<HTMLButtonElement>('[data-satsq]', view).forEach(b => b.onclick = () => { s.squelch = Number(b.dataset.satsq); hamSend(); satSq(); });
   satSq();
+  $('sat-log').onclick = () => logDial(satSel()?.def.name ?? '');   // FORK
   $('sat-refresh').onclick = () => { s.status = 'asking for newer orbits…'; satRefresh(); fetchTles(SATS.map(x => x.norad), true).then(m => { s.tles = m; s.status = tleText(m.size); satSkyAt = 0; satRefresh(true); }).catch(e => { s.status = `no newer orbits: ${(e as Error).message}`; satRefresh(); }); };   // FORK: the orbits in hand stay until better ones are here
   const ptt = $('sat-ptt');
   const satPtt = () => { const cur = satSel(), home = state.home; if (!cur || !cur.svc.up) return; const rr = home && cur.sgp ? look(cur.sgp, Date.now(), home.lat, home.lon).rangeRate : 0; pttStart(dopplerUp(cur.svc.up, rr), cur.svc.tone ?? 0, ptt); };
@@ -3647,7 +3653,7 @@ function renderSat(view: HTMLElement, tabs: string): void {
   geo = new GeoMap($('sat-map'), { home: state.home, onPick: () => undefined, log }); satTrackAt = 0;
   clearInterval(satTimer); satTimer = window.setInterval(() => { if (!q('#sat-now')) { clearInterval(satTimer); return; } satRefresh(); }, 1000);
   refreshHamUi(); satApplyService(); satRefresh(true);
-  const pk = q('#sat-packet-list'); if (pk) { pk.innerHTML = satPacketRows(); pk.onclick = (ev) => { const li = (ev.target as HTMLElement).closest('.li'); const m = li?.textContent?.match(/^\S+\s+([A-Z0-9-]+)>/); if (m) logPrefill({ call: m[1].replace(/-\d+$/, ''), mode: 'APRS', notes: li!.textContent!.slice(9) }); }; }
+  const pk = q('#sat-packet-list'); if (pk) { pk.innerHTML = satPacketRows(); pk.onclick = (ev) => { const li = (ev.target as HTMLElement).closest('.li'); const m = li?.textContent?.match(/^\S+\s+([A-Z0-9-]+)>/); if (m) logPrefill({ call: m[1].replace(/-\d+$/, ''), mode: 'APRS', freq: state.ham.freq, ts: clockMs(li!.textContent!.slice(0, 8), Date.now()) /* FORK: the satellite's, not the dial Ham Radio gets back */, notes: li!.textContent!.slice(9) }); }; }
 }
 
 // ---- Logbook: contacts, callsign details, ADIF -------------------------------------------------------------------
@@ -3669,7 +3675,7 @@ function logModeNow(): string {
   return h.mode === 'NFM' ? 'FM' : h.mode;
 }
 /** Conventional report for the mode: 59 for voice, 599 for CW and the keyboard modes, an SNR-style dB for FT8. */
-function rstDefault(mode: string): string { return /^(FM|NFM|AM|USB|LSB|SSB|DMR|DSTAR|YSF|P25|NXDN|M17|FREEDV.*)$/.test(mode) ? '59' : /^(FT8|FT4|FST4W?|JT\d+|Q65|WSPR|MSK144|JS8)/.test(mode) ? '' /* FORK: a measured dB, never an invented one */ : '599'; }
+function rstDefault(mode: string): string { return /^(FM|NFM|AM|USB|LSB|SSB|DMR|DSTAR|C4FM|DPMR|YSF|P25|NXDN|M17|FREEDV.*)$/.test(mode) ? '59' /* FORK: + C4FM, DPMR */ : /^(FT8|FT4|FST4W?|JT\d+|Q65|WSPR|MSK144|JS8)/.test(mode) ? '' /* FORK: a measured dB, never an invented one */ : '599'; }
 function myGrid(): string { const s = state.ham.station; if (s.grid) return s.grid.toUpperCase(); return state.home ? latLonToGrid(state.home.lat, state.home.lon) : ''; }
 function myLatLon(): { lat: number; lon: number } | null { const s = state.ham.station; if (s.grid) return gridToLatLon(s.grid); return state.home; }
 /** What we know about a callsign, as one line of HTML: entity, worked-before, distance and bearing. */
@@ -3712,11 +3718,18 @@ async function logLookup(): Promise<void> {
   logRefreshInfo();
 }
 function logPrefill(p: Partial<typeof state.ham.log.draft>): void {
-  const h = state.ham; Object.assign(h.log.draft, { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '' }, p); h.log.editing = ''; h.log.info = null;
+  const h = state.ham; Object.assign(h.log.draft, { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '', freq: 0, ts: 0 /* FORK */ }, p); h.log.editing = ''; h.log.info = null;
   h.tab = 'log'; open('ham');
 }
 /** FORK: the mode the report boxes were filled for. */
 let logShown = '';
+/** FORK: a LOG button on a receiver: the dial, its mode, now, and the tone heard. */
+function logDial(through = ''): void { const h = state.ham; logPrefill(dialContact(h.freq, logModeNow(), Date.now(), h.mode === 'NFM' && h.open ? h.tone : 0, through)); }
+/** FORK: when and where the contact in the form is: what a LOG button heard, else the dial and the time now. */
+function logWhen(): string {
+  const h = state.ham, d = h.log.draft, hz = d.freq || h.freq, at = new Date(d.ts || Date.now()).toISOString(), day = at.slice(0, 10) === new Date().toISOString().slice(0, 10) ? '' : `${at.slice(0, 10)} `;
+  return `${d.ts ? 'heard' : 'now'} · ${day}${at.slice(11, 16)}z · ${(hz / 1e6).toFixed(4)} MHz · ${d.mode || logModeNow()} · ${bandOfHz(hz) || 'out of band'}`;
+}
 function logDraftFromForm(): void {
   const d = state.ham.log.draft, v = (id: string) => (q(id) as HTMLInputElement | null)?.value ?? '';
   const def = rstDefault(d.mode || logShown || logModeNow()), typed = (x: string) => x === def ? '' : x;   // FORK: an untouched default is not kept: another mode has another one
@@ -3727,11 +3740,11 @@ function logSave(): void {
   const d = h.log.draft, call = parseCall(d.call).call;
   if (!call) { const el = q('#q-info'); if (el) el.innerHTML = '<span class="gold">a callsign, at least</span>'; return; }
   const existing = h.log.editing ? h.log.entries.find(x => x.id === h.log.editing) : undefined;
-  const qso: Qso = existing ?? { id: `${Date.now()}-${call}`, call, ts: Date.now(), freq: h.freq, mode: d.mode || logModeNow(), rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '' };
+  const qso: Qso = existing ?? { id: `${Date.now()}-${call}`, call, ts: d.ts || Date.now(), freq: d.freq || h.freq /* FORK */, mode: d.mode || logModeNow(), rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '' };
   Object.assign(qso, { call, rstS: d.rstS || rstDefault(qso.mode), rstR: d.rstR || rstDefault(qso.mode), name: d.name, qth: d.qth, grid: d.grid, notes: d.notes, country: h.log.info?.country ?? qso.country });
   if (!existing) h.log.entries.unshift(qso);
   saveLog();
-  h.log.editing = ''; Object.assign(d, { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '' }); h.log.info = null;
+  h.log.editing = ''; Object.assign(d, { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '', freq: 0, ts: 0 /* FORK */ }); h.log.info = null;
   renderLogForm(); logRefreshList();
   log(`logged ${qso.call} · ${(qso.freq / 1e6).toFixed(4)} MHz ${qso.mode}`);
 }
@@ -3753,7 +3766,7 @@ function logMap(): void {
 }
 function logEdit(id: string): void {
   const h = state.ham, x = h.log.entries.find(e => e.id === id); if (!x) return;
-  h.log.editing = id; Object.assign(h.log.draft, { call: x.call, rstS: x.rstS, rstR: x.rstR, name: x.name, qth: x.qth, grid: x.grid, notes: x.notes, mode: x.mode }); h.log.info = null;
+  h.log.editing = id; Object.assign(h.log.draft, { call: x.call, rstS: x.rstS, rstR: x.rstR, name: x.name, qth: x.qth, grid: x.grid, notes: x.notes, mode: x.mode, freq: 0, ts: 0 /* FORK */ }); h.log.info = null;
   renderLogForm();
 }
 function logDelete(id: string): void { const h = state.ham; h.log.entries = h.log.entries.filter(e => e.id !== id); saveLog(); if (h.log.editing === id) { h.log.editing = ''; renderLogForm(); } logRefreshList(); }
@@ -3772,7 +3785,7 @@ function renderLogForm(): void {
   logShown = d.mode || logModeNow();   // FORK
   set('#q-call', d.call); set('#q-rsts', d.rstS || rstDefault(d.mode || logModeNow())); set('#q-rstr', d.rstR || rstDefault(d.mode || logModeNow())); set('#q-name', d.name); set('#q-qth', d.qth); set('#q-grid', d.grid); set('#q-notes', d.notes);
   const btn = q('#q-save'); if (btn) btn.textContent = h.log.editing ? 'SAVE CHANGES' : 'LOG IT';
-  const when = q('#log-when'); if (when) when.textContent = h.log.editing ? 'editing an earlier contact' : `now · ${new Date().toISOString().slice(11, 16)}z · ${(h.freq / 1e6).toFixed(4)} MHz · ${d.mode || logModeNow()} · ${bandOfHz(h.freq) || 'out of band'}`;
+  const when = q('#log-when'); if (when) when.textContent = h.log.editing ? 'editing an earlier contact' : logWhen() /* FORK */;
   logRefreshInfo();
 }
 function renderLog(view: HTMLElement, tabs: string): void {
@@ -3797,14 +3810,14 @@ function renderLog(view: HTMLElement, tabs: string): void {
     </section>`;
   scope = attach(tunableScope('scope', 200));
   geo = new GeoMap($('log-map'), { home: myLatLon(), onPick: id => { if (id !== 'lookup') logEdit(id); }, log });
-  qa<HTMLButtonElement>('[data-hamtab]', view).forEach(b => b.onclick = () => { logDraftFromForm(); h.tab = b.dataset.hamtab as typeof h.tab; open('ham'); });
+  qa<HTMLButtonElement>('[data-hamtab]', view).forEach(b => b.onclick = () => { logDraftFromForm(); if (!h.log.draft.call) Object.assign(h.log.draft, { mode: '', freq: 0, ts: 0 }); /* FORK: nobody logged: the next one starts from the dial */ h.tab = b.dataset.hamtab as typeof h.tab; open('ham'); });
   const callIn = $('q-call') as HTMLInputElement;
   callIn.oninput = () => { callIn.value = callIn.value.toUpperCase(); h.log.info = null; logRefreshInfo(); };
   callIn.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); void logLookup(); } };
   $('q-lookup').onclick = () => void logLookup();
   $('q-qrz').onclick = () => { const c = parseCall(callIn.value).base; if (c) window.open(`https://www.qrz.com/db/${c}`, '_blank', 'noopener'); };
   $('q-save').onclick = logSave;
-  $('q-clear').onclick = () => { h.log.editing = ''; Object.assign(h.log.draft, { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '' }); h.log.info = null; renderLogForm(); logRefreshList(); };
+  $('q-clear').onclick = () => { h.log.editing = ''; Object.assign(h.log.draft, { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '', freq: 0, ts: 0 /* FORK */ }); h.log.info = null; renderLogForm(); logRefreshList(); };
   $('log-export').onclick = () => download(`mayhem-log-${new Date().toISOString().slice(0, 10)}.adi`, toAdif(h.log.entries, s.call, myGrid()));
   $('log-csv').onclick = () => download(`mayhem-log-${new Date().toISOString().slice(0, 10)}.csv`, 'call,utc,freq_mhz,band,mode,rst_sent,rst_rcvd,name,qth,grid,country,notes\n' + h.log.entries.map(x => [x.call, new Date(x.ts).toISOString(), (x.freq / 1e6).toFixed(6), bandOfHz(x.freq), x.mode, x.rstS, x.rstR, x.name, x.qth, x.grid, x.country ?? '', x.notes].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n') + '\n', 'text/csv');
   $('log-import').onclick = () => ($('log-file') as HTMLInputElement).click();
@@ -7613,6 +7626,7 @@ function renderHamPlus(view: HTMLElement): void {
     const pr = t.closest<HTMLElement>('[data-hppref]'); if (pr) { const [k, ...rest] = pr.dataset.hppref!.split(':'); hpPref(k as 'mute' | 'prio', rest.join(':')); return; }
     if (t.closest('[data-hpnext]')) { hpSend({ cmd: 'next' }); return; }
     const all = t.closest<HTMLElement>('[data-hpall]'); if (all) { hpUi.open.add(Number(all.dataset.hpall)); refreshHamPlus(true); return; }
+    const lg = t.closest<HTMLElement>('[data-hplog]'); if (lg) { const c = hpContact(hpUi.snap, lg.dataset.hplog!, hpRes); if (c) logPrefill(c); else hpNote('no longer in the log'); return; }   // FORK
     if (t.closest('[data-hpexport]')) { hpExport(); return; }
     const cv = t.closest<HTMLElement>('[data-hpconv]'); if (cv) { hpReplay(cv.dataset.hpconv!.split(',').map(Number), cv.dataset.hplabel ?? '', 'conv'); return; }
     const pl = t.closest<HTMLElement>('[data-hpplay]'); if (pl) { hpReplay([Number(pl.dataset.hpplay)], pl.dataset.hplabel ?? '', 'tx'); return; }
@@ -16739,6 +16753,7 @@ function init(): void {
   initLocalAirports({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: Wichita-area airports (local/)
   initBroadcast({ tune: hz => tune(hz), setMode: m => setMode(m as Mode), atscHold: ch => atscHoldOn(ch) });   // FORK: Wichita-area FM and TV (local/)
   initAprsHeard();   // FORK: APRS digipeaters heard here (local/)
+  initMyRepeaters({ listen: hz => { open('audio'); setMode('NFM'); tune(hz); }, changed: () => refreshHamPlus(true), log });   // FORK: your own repeater list (local/)
   initGmrsHeard();   // FORK: GMRS repeaters heard here (local/)
   initDispatchLocal();   // FORK: Wichita-area dispatch system (local/)
   initLocalFold();   // FORK: the local cards start folded (local/)

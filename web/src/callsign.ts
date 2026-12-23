@@ -174,7 +174,7 @@ export function bandOfHz(hz: number): string {
   return '';
 }
 export interface Qso { id: string; call: string; ts: number; freq: number; mode: string; rstS: string; rstR: string; name: string; qth: string; grid: string; notes: string; country?: string }
-const ADIF_MODES: Record<string, [string, string]> = { NFM: ['FM', ''], FM: ['FM', ''], USB: ['SSB', 'USB'], LSB: ['SSB', 'LSB'], SSB: ['SSB', ''], CW: ['CW', ''], AM: ['AM', ''], FT8: ['FT8', ''], PSK31: ['PSK', 'PSK31'], RTTY: ['RTTY', ''], SSTV: ['SSTV', ''], DMR: ['DIGITALVOICE', 'DMR'], APRS: ['PKT', ''] };
+const ADIF_MODES: Record<string, [string, string]> = { NFM: ['FM', ''], FM: ['FM', ''], USB: ['SSB', 'USB'], LSB: ['SSB', 'LSB'], SSB: ['SSB', ''], CW: ['CW', ''], AM: ['AM', ''], FT8: ['FT8', ''], PSK31: ['PSK', 'PSK31'], RTTY: ['RTTY', ''], SSTV: ['SSTV', ''], DMR: ['DIGITALVOICE', 'DMR'], DSTAR: ['DIGITALVOICE', 'DSTAR'], C4FM: ['DIGITALVOICE', 'C4FM'], M17: ['DIGITALVOICE', 'M17'] /* FORK: the LOG buttons write these */, APRS: ['PKT', ''] };
 export function toAdif(qsos: Qso[], myCall: string, myGrid: string): string {
   const f = (k: string, v: string | number | undefined) => v === undefined || v === '' ? '' : `<${k}:${String(v).length}>${v}`;
   const head = `Mayhem Mobile logbook\n${f('ADIF_VER', '3.1.4')}${f('PROGRAMID', 'MayhemMobile')}<EOH>\n`;
