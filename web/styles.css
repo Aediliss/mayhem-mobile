@@ -2654,6 +2654,14 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   .cz-top { grid-column: 1 / -1; } .cz-side { overflow-y: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .cz-bar i { transition: none; } }
+/* FORK: Fox Hunt's bearings and their map (foxmap-ui.ts) */
+.fx { display: grid; gap: 8px; padding: 10px; grid-template-columns: minmax(0, 1fr); } .fx [hidden] { display: none !important; }
+.fx-add { min-height: 44px; } .fx-add:disabled { opacity: .45; }
+.fx-say { font-size: 13px; line-height: 1.4; color: var(--ink); } .fx-say b { color: var(--accent2); }
+.fx .fx-map { height: clamp(240px, 42vh, 420px); }
+.fx-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink); border-top: 1px solid var(--line); } .fx-row span { flex: 1; min-width: 0; } .fx-row small { color: var(--muted); } .fx-row.odd b { color: var(--danger); }
+.fx-row .ib { flex: none; min-width: 44px; min-height: 40px; }
+.fx-end { display: flex; gap: 8px; } .fx-end > * { flex: 1; min-height: 44px; }
 /* Sondes about panel: the types as chips, then one labeled line per fact */
 .sd-about { border: 1px solid var(--line); border-radius: var(--r); padding: 9px 11px; background: color-mix(in srgb, var(--surface) 70%, transparent); display: flex; flex-direction: column; gap: 4px; }
 .sd-types { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 4px; }
