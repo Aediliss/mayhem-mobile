@@ -1709,6 +1709,12 @@ for "or later" first.
   SondeHub is not asked during a chase. Checked in Chrome at 360-1440 px with made-up balloons, and end to end with a made-up RS41 recording
   that goes silent. Hardware, not yet run: no real balloon has been chased. Try first: the meter on any RS41 on the bench from 100 m to 1 m
   (it must rise all the way, AMP and AGC on), the arrow against a real compass on Android and iPhone, then a whole flight.
+- **Logbook: nothing lost quietly, and any contact found** (`web/src/logbook.ts`; `web/test/logbook.test.ts`): when the browser will not keep a
+  contact (storage full or blocked) it stays in the list marked NOT SAVED, with EXPORT ADIF and TRY AGAIN, and leaving the page asks first. An import
+  that does not fit changes nothing and says so. Search by call, name, place, band, mode or date; SHOW MORE reaches the oldest. A contact with a band and no
+  frequency keeps the band, on screen and in ADIF; importing the same file again repairs those that came in before. Two bands in one second no longer
+  share an id (deleting one deleted both). Checked in Chrome, phone and desktop, with made-up contacts and storage really filled. Not yet run: a
+  real phone, and a real log from another program.
 - **Your own repeater list, and LOG buttons** (`web/src/local/my-repeaters.ts`, `web/src/ham-log.ts`; `web/test/my-repeaters.test.ts`,
   `web/test/ham-log.test.ts`): Repeaters loads a CHIRP CSV file (columns from CHIRP's `chirp_common.py`; no code taken), names the
   channels heard from it, keeps it in the browser and removes it. Every cell is checked and escaped; a bad file says why and leaves the list as it

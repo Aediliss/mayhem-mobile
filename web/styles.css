@@ -298,6 +298,7 @@ button { font: inherit; }
 .stepper span { flex: 2; font-weight: 700; font-size: 12px; text-align: center; }
 .caption { color: var(--muted); font-size: 9px; letter-spacing: 2px; margin: 10px 2px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notice { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--accent2); border-radius: var(--r); background: color-mix(in srgb, var(--accent2) 8%, transparent); }
+.logwarn { font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; } .logwarn:has(button) { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); } .logwarn > b, .list .unsaved { color: var(--danger); } #log-more { width: 100%; margin-top: 6px; }   /* FORK */
 .info { flex: 2; align-self: center; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .log { margin-top: 6px; padding: 8px; }

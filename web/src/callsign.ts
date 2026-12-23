@@ -173,7 +173,7 @@ export function bandOfHz(hz: number): string {
   for (const [lo, hi, b] of t) if (m >= lo && m <= hi) return b;
   return '';
 }
-export interface Qso { id: string; call: string; ts: number; freq: number; mode: string; rstS: string; rstR: string; name: string; qth: string; grid: string; notes: string; country?: string }
+export interface Qso { id: string; call: string; ts: number; freq: number; mode: string; rstS: string; rstR: string; name: string; qth: string; grid: string; notes: string; country?: string; band?: string /* FORK: from a file that gives no frequency on a band of ours */ }
 const ADIF_MODES: Record<string, [string, string]> = { NFM: ['FM', ''], FM: ['FM', ''], USB: ['SSB', 'USB'], LSB: ['SSB', 'LSB'], SSB: ['SSB', ''], CW: ['CW', ''], AM: ['AM', ''], FT8: ['FT8', ''], PSK31: ['PSK', 'PSK31'], RTTY: ['RTTY', ''], SSTV: ['SSTV', ''], DMR: ['DIGITALVOICE', 'DMR'], DSTAR: ['DIGITALVOICE', 'DSTAR'], C4FM: ['DIGITALVOICE', 'C4FM'], M17: ['DIGITALVOICE', 'M17'] /* FORK: the LOG buttons write these */, APRS: ['PKT', ''] };
 export function toAdif(qsos: Qso[], myCall: string, myGrid: string): string {
   const f = (k: string, v: string | number | undefined) => v === undefined || v === '' ? '' : `<${k}:${String(v).length}>${v}`;
@@ -181,7 +181,7 @@ export function toAdif(qsos: Qso[], myCall: string, myGrid: string): string {
   return head + qsos.map(q => {
     const d = new Date(q.ts), date = d.toISOString().slice(0, 10).replace(/-/g, ''), time = d.toISOString().slice(11, 19).replace(/:/g, '');   // FORK: with the seconds: 6 digits, as ADIF allows
     const [mode, sub] = ADIF_MODES[q.mode.toUpperCase()] ?? [q.mode.toUpperCase(), ''];
-    return f('CALL', q.call) + f('QSO_DATE', date) + f('TIME_ON', time) + f('BAND', bandOfHz(q.freq)) + f('FREQ', (q.freq / 1e6).toFixed(6)) + f('MODE', mode) + f('SUBMODE', sub) + f('RST_SENT', q.rstS) + f('RST_RCVD', q.rstR) + f('NAME', q.name) + f('QTH', q.qth) + f('GRIDSQUARE', q.grid) + f('COUNTRY', q.country) + f('COMMENT', q.notes) + f('STATION_CALLSIGN', myCall) + f('MY_GRIDSQUARE', myGrid) + '<EOR>';
+    return f('CALL', q.call) + f('QSO_DATE', date) + f('TIME_ON', time) + f('BAND', bandOfHz(q.freq) || q.band) + f('FREQ', q.freq ? (q.freq / 1e6).toFixed(6) : '') /* FORK: never 0 MHz */ + f('MODE', mode) + f('SUBMODE', sub) + f('RST_SENT', q.rstS) + f('RST_RCVD', q.rstR) + f('NAME', q.name) + f('QTH', q.qth) + f('GRIDSQUARE', q.grid) + f('COUNTRY', q.country) + f('COMMENT', q.notes) + f('STATION_CALLSIGN', myCall) + f('MY_GRIDSQUARE', myGrid) + '<EOR>';
   }).join('\n') + '\n';
 }
 export function fromAdif(text: string): Qso[] {
@@ -195,7 +195,8 @@ export function fromAdif(text: string): Qso[] {
     const date = fields.QSO_DATE ?? '19700101', time = (fields.TIME_ON ?? '0000').padEnd(6, '0');
     const ts = Date.UTC(Number(date.slice(0, 4)), Number(date.slice(4, 6)) - 1, Number(date.slice(6, 8)), Number(time.slice(0, 2)), Number(time.slice(2, 4)), Number(time.slice(4, 6)));
     const mode = fields.SUBMODE || fields.MODE || '';
-    out.push({ id: `${ts}-${fields.CALL}`, call: fields.CALL.toUpperCase(), ts, freq: fields.FREQ ? Math.round(Number(fields.FREQ) * 1e6) : 0, mode: mode === 'SSB' ? 'USB' : mode /* FORK: FM stays FM, as LOG IT writes it */, rstS: fields.RST_SENT ?? '', rstR: fields.RST_RCVD ?? '', name: fields.NAME ?? '', qth: fields.QTH ?? '', grid: fields.GRIDSQUARE ?? '', notes: fields.COMMENT ?? fields.NOTES ?? '', country: fields.COUNTRY });
+    const hz = Math.round(Number(fields.FREQ) * 1e6), freq = hz > 0 ? hz : 0, band = bandOfHz(freq) ? undefined : (fields.BAND ?? '').trim().toLowerCase() || undefined;   // FORK
+    out.push({ id: `${ts}-${fields.CALL}`, call: fields.CALL.toUpperCase(), ts: ts || 0 /* FORK: a date nobody can read */, freq, band, mode: mode === 'SSB' ? 'USB' : mode /* FORK: FM stays FM, as LOG IT writes it */, rstS: fields.RST_SENT ?? '', rstR: fields.RST_RCVD ?? '', name: fields.NAME ?? '', qth: fields.QTH ?? '', grid: fields.GRIDSQUARE ?? '', notes: fields.COMMENT ?? fields.NOTES ?? '', country: fields.COUNTRY });
   }
   return out;
 }
