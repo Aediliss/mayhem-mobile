@@ -5,7 +5,7 @@
  * balloon's place, when you tap DIRECTIONS. Receive only.
  */
 import { GeoMap, GEO_ROUGH_M, mapStart, type GeoItem } from './geomap.js';
-import { headingOf } from './foxhunt.js';
+import { screenAngle, screenHeading } from './foxhunt.js';
 import * as U from './units.js';
 import type { SondeRow } from './dsp/sonde/track.js';
 import { ChaseMeter, arrowDeg, countdown, facingOf, freshest, loadChase, mapsUrl, onFoot, ring, saveChase, targetOf, wayTo, type Fix, type MeterMsg, type Target } from './chase.js';
@@ -86,8 +86,8 @@ export class ChaseUi {
     if (!this.perm) navigator.permissions?.query({ name: 'geolocation' as PermissionName }).then(p => { if (!this.s) return; this.perm = p; p.onchange = () => { if (p.state === 'granted' && this.where !== 'ok') this.locate(); }; }).catch(() => undefined);
   }
   private readonly turned = (e: Event): void => {
-    const h = headingOf(e as DeviceOrientationEvent & { webkitCompassHeading?: number }); if (h === null) return;
-    this.compass = (h + (screen.orientation?.angle ?? 0)) % 360;   // held sideways, the top of the screen is another side of the phone
+    const h = screenHeading(e as DeviceOrientationEvent & { webkitCompassHeading?: number }, screenAngle()); if (h === null) return;
+    this.compass = h;
     if (Date.now() - this.compassMs > 100) { this.compassMs = Date.now(); this.drawWay(); }
   };
   /** The screen stays lit: a phone that sleeps stops the radio. The browser drops the lock whenever the page is hidden. */

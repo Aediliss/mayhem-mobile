@@ -111,7 +111,8 @@ import type { JamAlert, JamStatus } from './dsp/jam.js';   // FORK: jamming dete
 import { GPS_FS, GPS_L1_HZ, type GpsResult } from './dsp/gps/acq.js';   // FORK: GPS L1 monitor
 import type { SurveyPass } from './dsp/survey.js';   // FORK: Site Survey
 import { SiteSurvey, type SiteData } from './site-survey.js';   // FORK: Site Survey
-import { FoxPlot, headingOf } from './foxhunt.js';   // FORK: Fox Hunt
+import { FoxPlot, screenAngle, screenHeading } from './foxhunt.js';   // FORK: Fox Hunt
+import { FoxMapUi } from './foxmap-ui.js';   // FORK: its map
 import type { HorusPacket } from './dsp/ham/horus.js';   // FORK: Horus Binary
 import { AFSK_PRESETS } from './dsp/ham/afsk.js';   // FORK: AFSK RX presets
 import type { NrfFrame } from './dsp/nrf24.js';   // FORK: nRF24
@@ -5491,9 +5492,10 @@ function foxTune(): void {
   const u = foxUi, [lna, vga, amp] = FOX_GAIN[u.gain];
   configure('NONE', u.hz + FOX_SHIFT, 2e6, lna, vga, amp, 'fox', { foxOffsetHz: -FOX_SHIFT, foxBw: u.bw });
 }
+const foxMap = new FoxMapUi({ now: () => ({ bearing: foxUi.plot.best(), hz: foxUi.hz }), taken: () => { foxUi.plot.clear(); refreshFox(); }, log });
 function foxOrient(e: Event): void {
   if (state.app !== 'fox') { foxListen(false); return; }
-  const h = headingOf(e as DeviceOrientationEvent & { webkitCompassHeading?: number });
+  const h = screenHeading(e as DeviceOrientationEvent & { webkitCompassHeading?: number }, screenAngle());
   if (h !== null) foxUi.heading = h;
 }
 function foxListen(on: boolean): void {
@@ -5504,7 +5506,7 @@ function foxListen(on: boolean): void {
 function onFox(levelDb: number, snrDb: number): void {
   const u = foxUi; u.level = levelDb; u.snr = snrDb; u.peak = Math.max(u.peak, levelDb);
   const h = u.src === 'manual' ? u.manual : u.heading;
-  if (h !== null && snrDb > 3) u.plot.add(h, levelDb);
+  if (h !== null) u.plot.add(h, levelDb, Date.now(), snrDb > 3);
   if (state.app === 'fox' && Date.now() - u.drawn > 200) { u.drawn = Date.now(); refreshFox(); }
 }
 function renderFox(view: HTMLElement): void {
@@ -5518,7 +5520,8 @@ function renderFox(view: HTMLElement): void {
       ${u.src === 'manual' ? `<div class="ctlrow"><span class="rl">HEADING</span><input id="fx-man" type="range" min="0" max="359" value="${u.manual}" style="flex:1"><b id="fx-manv">${u.manual}°</b></div>` : ''}
       <div id="fx-now" class="panel"></div>
       <div id="fx-polar" class="panel" style="display:flex;justify-content:center"></div>
-      <div class="note about">Fox hunting by signal level, receive only. Tune the fox's frequency and channel width; the meter reads that channel's level (the strongest moment of each 100 ms, so a fox that keys on and off reads at its on level) and how far it stands over the noise. Turn a full circle slowly: each 10° sector keeps the strongest level heard while pointing there, and the bearing is where it peaks (PEAK: a directional antenna, or the radio held against your chest so your body shadows it from behind) or dips (NULL: a loop or a null antenna). The heading comes from the phone's compass (COMPASS; iPhone and iPad ask permission; keep the phone flat and away from metal) or the slider (MANUAL, on a computer). Close to the fox, the level saturates: GAIN LOW, then an attenuator. Take bearings from two or three places and cross them on a map.</div>
+      <div id="fx-map"></div>
+      <div class="note about">Fox hunting by signal level, receive only. Tune the fox's frequency and channel width; the meter reads that channel's level (the strongest moment of each 100 ms, so a fox that keys on and off reads at its on level) and how far it stands over the noise. Turn a full circle slowly: each 10° sector keeps the strongest level heard while pointing there, and the bearing is where it peaks (PEAK: a directional antenna, or the radio held against your chest so your body shadows it from behind) or dips (NULL: a loop or a null antenna; a plain loop dips both ways, so both are given). A bearing shows only once the whole circle was looked at and one side stands out; walls and cars reflect, so turn twice and trust what comes out the same. The heading comes from the phone's compass (COMPASS; iPhone and iPad ask permission; keep the phone flat and away from metal; upright or sideways) or the slider (MANUAL: set what a compass reads). Close to the fox, the level saturates: GAIN LOW, then an attenuator. ADD THIS BEARING puts it on the map from where you stand, turned from the compass's north to the map's; go some way to the side, take another, and the lines cross where the fox is. Bearings stay on this device for a day; the map pictures come from OpenStreetMap.</div>
     </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
   const retune = () => { u.plot.clear(); u.peak = -200; foxTune(); render('fox'); };
@@ -5537,28 +5540,30 @@ function renderFox(view: HTMLElement): void {
   $('fx-clear').onclick = () => { u.plot.clear(); u.peak = -200; refreshFox(); };
   const man = q('#fx-man') as HTMLInputElement | null;
   if (man) man.oninput = () => { u.manual = Number(man.value); const v = q('#fx-manv'); if (v) v.textContent = `${u.manual}°`; refreshFox(); };
+  foxMap.mount($('fx-map'));
   if (u.src === 'compass') foxListen(true);
   refreshFox();
 }
 function refreshFox(): void {
   if (state.app !== 'fox') return;
-  const u = foxUi, now = Date.now(), live = u.plot.live(now), best = u.plot.best(now), h = u.src === 'manual' ? u.manual : u.heading;
+  const u = foxUi, now = Date.now(), live = u.plot.live(now), v = u.plot.verdict(now), best = v.bearing, h = u.src === 'manual' ? u.manual : u.heading;
   const nowEl = q('#fx-now');
   if (nowEl) {
     const pct = Math.max(0, Math.min(100, (u.snr + 5) * 2));
-    nowEl.innerHTML = `<div class="navaid-big">${u.level > -150 ? `${u.level.toFixed(1)} dBFS` : '—'}<small>${(u.hz / 1e6).toFixed(4)} MHz · ${(u.bw / 1e3).toFixed(1)} kHz · ${u.snr.toFixed(0)} dB over the noise · peak ${u.peak > -150 ? u.peak.toFixed(1) : '—'} · heading ${h === null ? (u.src === 'compass' ? 'no compass (use MANUAL)' : '—') : `${Math.round(h)}°`}</small></div><div class="navaid-bar"><i style="left:${pct.toFixed(0)}%"></i></div>`
-      + `<div class="caption">${best ? `BEARING ${best.deg}° (±${best.spreadDeg}°, ${best.sectors} sectors)` : `turn a full circle: ${live.length} of 36 sectors so far`}</div>`;
+    nowEl.innerHTML = `<div class="navaid-big">${u.level > -150 ? `${u.level.toFixed(1)} dBFS` : '—'}<small>${(u.hz / 1e6).toFixed(4)} MHz · ${(u.bw / 1e3).toFixed(1)} kHz · ${u.snr.toFixed(0)} dB over the noise · peak ${u.peak > -150 ? u.peak.toFixed(1) : '—'} · heading ${h === null ? (u.src === 'compass' ? 'no compass (tap COMPASS, or use MANUAL)' : '—') : `${Math.round(h)}°`}</small></div><div class="navaid-bar"><i style="left:${pct.toFixed(0)}%"></i></div>`
+      + `<div class="caption" id="fx-say">${best ? `BEARING ${best.deg}°${best.both ? ` or ${(best.deg + 180) % 360}°` : ''} (±${best.spreadDeg}°)` : { turn: `turn a full circle: ${v.looked} of 36 sectors so far`, quiet: 'nothing heard on this channel all around', gone: 'the signal went away while you turned: turn again while it sends', same: `no bearing: about as strong from every side${u.peak > -10 ? '. It is very strong: turn GAIN down' : ''}`, many: 'no bearing: strong from several sides (reflections). Try a few steps away', bearing: '' }[v.state]}</div>`;
+    foxMap.refresh();
   }
   const pol = q('#fx-polar');
   if (pol) {
     const R = 100, lv = live.map(s => s.levelDb), lo = Math.min(...lv, 0), hi = Math.max(...lv, -200), span = Math.max(1, hi - lo);
-    const wedge = (s: { deg: number; levelDb: number }) => { const r = 12 + (R - 12) * (s.levelDb - lo) / span, a0 = (s.deg - 5) * Math.PI / 180, a1 = (s.deg + 5) * Math.PI / 180, p = (a: number, rr: number) => `${(R + rr * Math.sin(a)).toFixed(1)},${(R - rr * Math.cos(a)).toFixed(1)}`; return `<path d="M${R},${R} L${p(a0, r)} A${r.toFixed(1)},${r.toFixed(1)} 0 0 1 ${p(a1, r)} Z" fill="var(--accent)" fill-opacity="0.6"/>`; };
+    const wedge = (s: { deg: number; levelDb: number; quiet: boolean }) => { const r = 12 + (R - 12) * (s.levelDb - lo) / span, a0 = (s.deg - 5) * Math.PI / 180, a1 = (s.deg + 5) * Math.PI / 180, p = (a: number, rr: number) => `${(R + rr * Math.sin(a)).toFixed(1)},${(R - rr * Math.cos(a)).toFixed(1)}`; return `<path d="M${R},${R} L${p(a0, r)} A${r.toFixed(1)},${r.toFixed(1)} 0 0 1 ${p(a1, r)} Z" fill="var(--accent)" fill-opacity="${s.quiet ? 0.2 : 0.6}"/>`; };
     const line = (deg: number, color: string, len: number, w: number) => { const a = deg * Math.PI / 180; return `<line x1="${R}" y1="${R}" x2="${(R + len * Math.sin(a)).toFixed(1)}" y2="${(R - len * Math.cos(a)).toFixed(1)}" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`; };
     pol.innerHTML = `<svg viewBox="0 0 ${2 * R} ${2 * R}" width="220" height="220" role="img" aria-label="level by bearing">`
       + [R, R * 0.66, R * 0.33].map(r => `<circle cx="${R}" cy="${R}" r="${(r - 1).toFixed(1)}" fill="none" stroke="currentColor" stroke-opacity="0.25"/>`).join('')
       + ['N', 'E', 'S', 'W'].map((t, i) => `<text x="${R + (R - 10) * Math.sin(i * Math.PI / 2)}" y="${R - (R - 10) * Math.cos(i * Math.PI / 2) + 4}" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.7">${t}</text>`).join('')
       + live.map(wedge).join('')
-      + (best ? line(best.deg, 'var(--danger)', R - 4, 3) : '')
+      + (best ? line(best.deg, 'var(--danger)', R - 4, 3) + (best.both ? line(best.deg + 180, 'var(--danger)', R - 4, 3) : '') : '')
       + (h !== null ? line(h, 'currentColor', R * 0.55, 2) : '')
       + `</svg>`;
   }

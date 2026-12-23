@@ -119,6 +119,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "Marine DSC written from ITU-R M.493-16 (the ten-bit code, time diversity, phasing, call formats, ECC)"],
   [false, "VOR bearing as PortaPack Mayhem's proc_vor_rx measures it (GPL-3.0); ILS, ident and DME from ICAO Annex 10 signal parameters"],
   [false, "ExpressLRS air parameters (LoRa bandwidths, spreading factors, packet rates, hop grids) from the ExpressLRS project (GPL-3.0)"],
+  [false, "Magnetic declination: the World Magnetic Model 2025 by NOAA NCEI and the British Geological Survey (coefficients: US Government work, public domain)"],
   [false, "ESP32 watcher after ESPARGOS's esp-sdr firmware and esp-web-sdr viewer (GPL-3.0: the serial protocol, the start-up order of each board, the spectrum frames and their dB scale)"],
   // FORK: the Firmware tool's SD card copy
   [false, "SD card copy: PortaPack Mayhem's USB serial shell by Bernd Herzog and the Mayhem contributors (GPL-2.0-or-later, the commands and their answers), over ChibiOS's shell by Giovanni Di Sirio (Apache-2.0)"],
