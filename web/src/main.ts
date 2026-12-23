@@ -25,7 +25,7 @@ import { antennaFor, loadAntennas, addComet, STARTER_ANTENNAS, type MyAntenna } 
 import { drawWhip, whipLine, WHIP_MINI, WHIP_BOX } from './ui/whip-picture.js';   // FORK: your antenna, drawn at the length to set it to
 import { startHereHtml, wireStartHere, setStartHere, tickStartHere } from './ui/start-here.js';   // FORK: Start here card on Home
 import { launcherHtml, mountLauncher } from './ui/launcher-view.js';   // FORK: the grouped Home
-import { digiGroupsHtml } from './ui/digi-groups.js';   // FORK: Ham Radio → DIGITAL under headings
+import { digiGroupsHtml, digiRxMode } from './ui/digi-groups.js';   // FORK: Ham Radio → DIGITAL under headings
 import { Scope, WF_ICON, centredLabels, rangeLabels, rowToSpec, setWaterfallLut } from './scope.js';
 import { btleChannelFreq } from './dsp/btle.js';
 import { WIDE_CENTRE, WIDE_RATE } from './dsp/blewide.js';   // FORK: BLE long range
@@ -3278,6 +3278,8 @@ function renderHam(view: HTMLElement): void {
       </section>`;
     scope = attach(tunableScope('scope', 200));
     qa<HTMLButtonElement>('[data-hamtab]', view).forEach(b => b.onclick = () => { h.tab = b.dataset.hamtab as typeof h.tab; open('ham'); });
+    // FORK: the fork's own modes set the receiver up too (ui/digi-groups.ts); on its own line, ahead of upstream's handler
+    qa<HTMLButtonElement>('[data-digi]', view).forEach(b => b.addEventListener('click', () => { const m = digiRxMode(b.dataset.digi!, h.mode); if (m) hamSetMode(m); }));
     qa<HTMLButtonElement>('[data-digi]', view).forEach(b => b.onclick = () => { g.mode = b.dataset.digi as typeof g.mode; if (g.mode === 'ft8') { if (h.mode !== 'USB') hamSetMode('USB'); const d = ft8DialFor(tunedHz()); if (tunedHz() !== d) hamTune(d); } if (g.mode === 'cw' && h.mode !== 'CW') hamSetMode('CW'); if ((g.mode === 'dmr' || g.mode === 'p25') && h.mode !== 'NFM') hamSetMode('NFM'); if ((g.mode === 'psk31' || g.mode === 'rtty') && h.mode !== 'USB' && h.mode !== 'LSB') hamSetMode('USB'); digiSend(); });
     qa<HTMLButtonElement>('[data-dmrslot]', view).forEach(b => b.onclick = () => { g.dmrSlot = Number(b.dataset.dmrslot); digiSend(); });
     bindWefax(view);   // FORK: WEFAX
@@ -6185,6 +6187,7 @@ function renderBle(view: HTMLElement): void {
     <section class="${visCls('btle')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="controls">${why ? `<div class="note warn radioblock">${esc(radio!.label)} cannot receive this: ${esc(why)}. Nothing will decode here. A HackRF covers 1 MHz to 6 GHz.</div>` : ''}
       <div class="row">${[37, 38, 39].map(ch => `<button class="chip" data-btle="${ch}"><i class="ble-ch c${ch}">${ch}</i>${btleChannelFreq(ch) / 1e6}</button>`).join('')}<button class="chip" data-btle="hop" title="step through the three advertising channels, ${BLE_HOP_MS / 1000} s on each">HOP</button></div>
+      ${'' /* FORK: BLE long range, on its own line so a merge of the row above keeps it */}<div class="row"><button class="chip" data-blewide title="HackRF at 20 MS/s: channel 37 and the Bluetooth 5 long range packets it points to (drone Remote ID)">LONG RANGE</button></div>
       <div class="ctlrow"><span class="rl">SHOW</span>${segHtml([0, 37, 38, 39].map(ch => `<button data-blech="${ch}">${ch ? `CH ${ch}` : 'ALL'}</button>`))}</div>
       <div id="ble-alert" class="ble-warn big" hidden></div>
       <div id="dev-banner" class="acbanner" hidden></div>

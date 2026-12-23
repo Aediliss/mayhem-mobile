@@ -22,3 +22,14 @@ export function digiGroupsHtml(tiles: [string, string][], tile: (t: [string, str
   const html = DIGI_GROUPS.map(([t, m]) => group(t, m)).join('');
   return html + group('OTHER', tiles.map(t => t[0]).filter(m => !used.has(m)));
 }
+
+/** What the fork's modes need the receiver on. Upstream's own (FT8, CW, RTTY, PSK31, DMR, P25) are set by its handler. */
+const USB_ONLY = new Set(['ft4', 'wspr', 'fst4w', 'fst4', 'jt65', 'jt9', 'q65', 'msk144', 'wefax']);
+const SIDEBAND = new Set(['psk63', 'psk125', 'qpsk31', 'hell', 'olivia', 'contestia', 'mfsk16', 'mfsk32', 'dominoex', 'thor', 'packet', 'ale', 'selcall', 'horus', 'afsk', 'funcube', 'freedv', 'freedv700d', 'freedv700e', 'ardop', 'hamdrm']);
+/** The receiver mode a tile must switch to, or null when the current one will do. */
+export function digiRxMode(digi: string, now: string): 'USB' | 'AM' | null {
+  if (digi === 'wwv') return now === 'AM' ? null : 'AM';
+  if (USB_ONLY.has(digi)) return now === 'USB' ? null : 'USB';
+  if (SIDEBAND.has(digi)) return now === 'USB' || now === 'LSB' ? null : 'USB';
+  return null;
+}
