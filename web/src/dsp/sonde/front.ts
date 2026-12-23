@@ -12,7 +12,7 @@ import { Retuner } from '../sweep.js';
 import { makeDecoders, type ChannelDecoder } from './bank.js';
 import { SondeTracker } from './track.js';
 import type { SondeFrame } from './types.js';
-import { PLAIN_MS, SOFT_TYPES, SoftBank } from './soft.js'; // FORK: the two-tone sondes, heard 6 to 15 dB further down
+import { IQ_TYPES, IqBank, PLAIN_MS } from './iqbank.js'; // FORK: the two-tone sondes, heard 4 to 17 dB further down
 
 export interface SondeBand { id: string; title: string; lo: number; hi: number }
 export const SONDE_BANDS: SondeBand[] = [
@@ -45,36 +45,41 @@ class Channel {
   readonly decoders: ChannelDecoder[];
   openedMs: number; lastCarrierMs: number; lastDecodeMs = 0; frames = 0; level = 0; lastType = '';
   private clock = 0;
-  // FORK: on the 400 MHz band the two-tone types go to soft.ts, the rest stay on the discriminator. Once a type decodes, the
-  // other half rests. `plainMs`: since when the carrier has shown no modulation at all (0 = it does).
-  private readonly soft: SoftBank | null; private by: ChannelDecoder | null = null; private cur: ChannelDecoder | null = null;
-  private softN = 0; plainMs = 0;
+  // FORK: on the 400 MHz band the two-tone types are heard by iqbank.ts as well, much further down. Upstream's decoders run
+  // beside it until it has the sonde, so whatever they read is still read. `by`: the decoder of theirs that gave the last frame.
+  // `plainMs`: since when the carrier has shown no modulation at all (0 = it does).
+  private readonly iq: IqBank | null; private by: ChannelDecoder | null = null; private cur: ChannelDecoder | null = null;
+  private last = ''; private iqN = 0; plainMs = 0;
   constructor(public hz: number, private center: number, rate: number, now: number, band: string, sink: (f: SondeFrame, ch: Channel) => void) {
     const [cut, want] = CH_WIDTH[band] ?? CH_WIDTH['400'];
     this.ddc = new Ddc(cut, want, 63);
     this.ddc.reset(rate);
     this.ddc.offsetHz = hz - center;
     this.openedMs = now; this.lastCarrierMs = now;
-    // FORK: as upstream has it, except that `by` remembers which decoder it was and the soft types are left out
-    const got = (f: SondeFrame) => { this.lastDecodeMs = this.clock; this.frames++; this.lastType = f.type; this.by = this.cur; sink(f, this); };
-    this.soft = band === '400' ? new SoftBank(this.ddc.outRate, cut, got) : null;
-    this.decoders = makeDecoders(this.ddc.outRate, got).filter(d => !this.soft || !SOFT_TYPES.has(d.name));
+    // FORK: as upstream has it, but one frame that both halves read counts once, and `by` is remembered
+    const got = (f: SondeFrame) => {
+      const id = `${f.serial} ${f.frame} ${f.timeS}`, again = id === this.last && (f.frame ?? f.timeS) !== undefined; this.last = id;
+      this.lastDecodeMs = this.clock; this.lastType = f.type; this.by = this.cur;
+      if (!again) { this.frames++; sink(f, this); }
+    };
+    this.iq = band === '400' ? new IqBank(this.ddc.outRate, cut, got) : null;
+    this.decoders = makeDecoders(this.ddc.outRate, got);
   }
   retarget(center: number): void { this.center = center; this.ddc.offsetHz = this.hz - center; }
-  // FORK: move the channel by `hz`, the soft modems told
-  private shift(hz: number): void { this.hz += hz; this.ddc.offsetHz = this.hz - this.center; this.soft?.moved(hz); }
+  // FORK: move the channel by `hz`, and tell the bank, which has a second of samples in hand
+  private shift(hz: number): void { this.hz += hz; this.ddc.offsetHz = this.hz - this.center; this.iq?.moved(hz); }
   push(re: Float32Array, im: Float32Array, n: number, now: number): void {
     this.clock = now;
     const m = this.ddc.maxOut(n);
     if (this.oi.length < m) { this.oi = new Float32Array(m); this.oq = new Float32Array(m); }
     const k = this.ddc.push(re, im, n, this.oi, this.oq);
-    // FORK: the soft modems, unless a discriminator type has this channel
-    const soft = this.soft, others = this.by !== null && now - this.lastDecodeMs < 60_000;
-    if (soft && !others) {
-      this.cur = null; soft.push(this.oi, this.oq, k);
-      if (soft.finder.looks > 30 && !this.lastDecodeMs && soft.finder.plain()) this.plainMs ||= now; else this.plainMs = 0;
-      if ((this.softN += k) >= this.ddc.outRate) { this.softN = 0; const off = soft.offset(); if (off !== null && Math.abs(off) > 400) this.shift(Math.round(off * 0.8)); }
-      if (soft.has) return;
+    // FORK: the bank, unless a type it does not know has this channel
+    const iq = this.iq, others = this.by !== null && now - this.lastDecodeMs < 60_000;
+    if (iq && !(others && !IQ_TYPES.has(this.by!.name))) {
+      this.cur = null; iq.push(this.oi, this.oq, k);
+      if (iq.carrier.looks > 30 && !this.lastDecodeMs && iq.carrier.plain()) this.plainMs ||= now; else this.plainMs = 0;
+      if ((this.iqN += k) >= this.ddc.outRate) { this.iqN = 0; const off = iq.offset(); if (off !== null && Math.abs(off) > 400) this.shift(Math.round(off * 0.8)); }
+      if (iq.has) return;
     }
     for (const dec of this.decoders) if (dec.hz !== undefined) dec.hz = this.hz;
     let pi = this.pi, pq = this.pq;
@@ -90,7 +95,7 @@ class Channel {
     // frequency tracking: a sonde drifts kHz as it cools; re-center when the mean offset passes 1.2 kHz
     if (this.afcN >= this.ddc.outRate) {
       const off = this.afcAcc / this.afcN * this.ddc.outRate / (2 * Math.PI);
-      if (Math.abs(off) > 1200) this.shift(Math.round(off * 0.8)); // FORK: shift() tells the soft modems too
+      if (Math.abs(off) > 1200) this.shift(Math.round(off * 0.8)); // FORK: shift() tells the bank too
       this.afcAcc = 0; this.afcN = 0;
     }
   }
@@ -173,7 +178,7 @@ export class SondeProcessor implements IqProcessor {
   /** Carriers in the averaged spectrum: local peaks well over the median floor, inside the band. */
   private look(now: number): void {
     const N = this.N, db = new Float32Array(N);
-    // FORK: the soft modems still read a DFM that stands 5 dB over the noise here; a good average keeps the noise itself out
+    // FORK: a DFM is still read when it stands 5 dB over the noise here; a good average keeps the noise itself out
     const over = this.band.id === '400' && this.accFrames >= 16 ? 4.5 : 8;
     for (let k = 0; k < N; k++) { const j = (k + N / 2) % N; db[k] = 10 * Math.log10(this.acc[j] / this.accFrames + 1e-20); }
     this.acc.fill(0); this.accFrames = 0;

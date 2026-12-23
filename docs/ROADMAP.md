@@ -1658,3 +1658,18 @@ for "or later" first.
   spectrum (`SPEC`); no app decodes from it. Protocol from esp-sdr / esp-web-sdr (both GPL-3.0). Checked against a
   pretend board. Hardware, not yet run: each chip on native USB and on a UART bridge; download a file over Wi-Fi and see
   that channel light up; unplug and TRY AGAIN.
+- **Weather balloons heard further away** (`web/src/dsp/sonde/iqrx.ts`, `iqbank.ts`; `web/test/sonde-iq.test.ts`): RS41, DFM,
+  M10 / M20, RS92, LMS6, LMSX and iMet-54 are also read from the channel's I/Q: every header is found and measured there
+  (time, tuning, tone spacing), then the frame is followed through a phase trellis. Upstream's decoders keep running
+  beside it until it has the balloon, so whatever they read is still read; a frame both read counts once. In simulation
+  half the frames come through at (Eb/N0, before → now) RS41 17.6 → 7 dB, DFM 19.7 → 3, M10 and M20 12 → 8, RS92 12 → 4, LMS6 9 → 2,
+  iMet-54 11 → 5. Tested with the sonde 1.5 kHz off tune, its clock 30 ppm out, either polarity, narrow and wide tones
+  (RS41 ±1450-2900 Hz, DFM ±2000-3300 Hz), the transmitter off or a bare carrier between bursts, the 2.4 Msps radio's odd channel
+  rate; noise and carriers decode nothing, and a bare carrier loses its channel after 6 s. Hardware, not yet run: no real balloon has been
+  decoded with it. Launches are near 11 and 23 UTC: open Weather Balloons on the 400 MHz band then, AMP off when a strong
+  transmitter is near, and note the type, the strength and the frames counted.
+- **Where a balloon lands** (`web/src/dsp/sonde/land.ts`; `web/test/sonde-land.test.ts`): the forecast uses the height of the
+  ground, how the fall slows in thick air, the winds the balloon met on the way up (or a wind forecast), and says how far off it may be.
+  63 flights through real winter winds over the USA, heard from the launch on, median miss at 5 km / 3 km / 1.5 km up: 1.7 / 1.2 / 0.6 km; first heard at 10 km on
+  the way up: 5.0 / 3.2 / 1.0 km (upstream's forecast: 13.7 / 5.5 / 2.4 km). At burst it can still be 14-18 km off. The stated circle holds the landing
+  in roughly three flights of four. Hardware, not yet run: follow one flight down and compare with SondeHub's landing place.
