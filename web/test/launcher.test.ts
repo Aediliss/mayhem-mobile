@@ -35,6 +35,13 @@ test('search: by name, by what it hears, every word must match, the name first',
   assert.deepEqual(ids(''), []); assert.deepEqual(ids('zzzz'), []);
 });
 
+test('search: everyday words land on the app a newcomer means', () => {
+  const first = (q: string) => searchApps(shown, q)[0]?.id;
+  for (const [q, id] of [['planes', 'adsb'], ['airplane', 'adsb'], ['key fob', 'devices'], ['garage door', 'devices'], ['tire pressure', 'devices'], ['weather radio', 'audio'], ['fm radio', 'audio'],
+    ['walkie talkie', 'gmrs'], ['walkie-talkies', 'gmrs'], ['truckers', 'cb'], ['police', 'fleet'], ['police scanner', 'fleet'], ['ambulance', 'fleet'], ['drones', 'droneid'], ['boats', 'ais'], ['weather balloons', 'sondes'],
+    ['electric meter', 'ert'], ['wi-fi', 'wlan'], ['gps', 'gps'], ['lte', 'cell']]) assert.equal(first(q), id, `${q} -> ${first(q)}`);
+});
+
 test('the saved choices round-trip; recent is newest first, unique, capped; bad JSON is a fresh start', () => {
   const p = loadLaunch(null); p.hidden.add('troll'); p.folded.add('air');
   for (const id of ['a', 'b', 'c', 'a', 'd', 'e', 'f', 'g', 'h']) noteRecent(p, id);

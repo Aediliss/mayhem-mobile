@@ -10,7 +10,6 @@ export interface LauncherDeps {
   apps: (LaunchApp & { cat: string })[];
   glyph: (id: string, color: string, size: number) => string;
   tint: (cat: string) => string;
-  tintHex: (cat: string) => string;
   prefs: LaunchPrefs;
   save: () => void;
   open: (id: string) => void;
@@ -36,7 +35,7 @@ export function mountLauncher(root: HTMLElement, d: LauncherDeps): void {
   const tile = (a: LaunchApp & { cat: string }) => {
     const hid = d.prefs.hidden.has(a.id);
     return `<button class="tile ftile${hid ? ' fl-hid' : ''}" data-app="${a.id}" style="--tint:${d.tint(a.cat)}" title="${esc(a.title)} · ${esc(a.blurb)}">`
-      + `<span class="badge">${d.glyph(a.id, d.tintHex(a.cat), 26)}</span><span class="tile-title">${esc(a.title)}</span><span class="tile-blurb" data-blurb="${esc(a.blurb)}">${esc(a.blurb)}</span>`
+      + `<span class="badge">${d.glyph(a.id, 'currentColor', 26)}</span><span class="tile-title">${esc(a.title)}</span><span class="tile-blurb" data-blurb="${esc(a.blurb)}">${esc(a.blurb)}</span>`
       + (editing ? `<i class="fl-eye" aria-label="${hid ? 'hidden: tap to show' : 'shown: tap to hide'}">${hid ? EYE_OFF : EYE}</i>` : '') + '</button>';
   };
   const group = (id: string, title: string, apps: (LaunchApp & { cat: string })[], foldable = true) => {

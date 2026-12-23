@@ -22,18 +22,24 @@ export const LAUNCH_GROUPS: LaunchGroup[] = [
 
 /** Words people search with that the title and blurb do not say. */
 const ALSO: Record<string, string> = {
-  audio: 'fm am radio music broadcast listen scanner', hd: 'fm digital nrsc', dab: 'digital radio europe', drm: 'shortwave digital',
+  audio: 'fm am radio music broadcast listen scanner station news talk sports noaa weather radio wx', hd: 'fm digital nrsc', dab: 'digital radio europe', drm: 'shortwave digital',
   amhd: 'am digital', atsc: 'television tv', atsc3: 'television tv', atvx: 'television tv', prowl: 'voice scanner',
-  fleet: 'police fire ems trunking scanner radio', pager: 'hospital', ham: 'amateur radio ft8 cw ssb digital modes freedv sstv rtty psk',
-  hamplus: 'amateur ham', cb: 'citizens band', gmrs: 'frs murs family radio', js8: 'amateur ham chat', aprs: 'amateur ham map position',
-  adsb: 'planes aircraft airplanes mode s', airband: 'tower atis ground approach aviation am planes', duplex: 'antenna swr vswr filter cable loss sweep pluto', doppler: 'radar doppler motion pluto', military: 'air force navy hf skyking eam uhf aircraft', liveeye: 'eye diagram symbol fsk modulation digital constellation', uat: 'planes aircraft weather', acars: 'planes aircraft messages hfdl vdl2', adsl: 'planes flarm',
+  fleet: 'police fire ems trunking scanner radio sheriff cops ambulance firefighters 911 emergency', pager: 'hospital', ham: 'amateur radio ft8 cw ssb digital modes freedv sstv rtty psk',
+  hamplus: 'amateur ham', cb: 'citizens band trucker truck driver highway channel 19 two way radio', gmrs: 'frs murs family radio walkie talkie walkietalkie two way radio', js8: 'amateur ham chat', aprs: 'amateur ham map position',
+  adsb: 'planes aircraft airplanes jets helicopters flight tracker mode s', airband: 'tower atis ground approach aviation am planes', duplex: 'antenna swr vswr filter cable loss sweep pluto', doppler: 'radar doppler motion pluto', military: 'air force navy hf skyking eam uhf aircraft', liveeye: 'eye diagram symbol fsk modulation digital constellation', uat: 'planes aircraft weather', acars: 'planes aircraft messages hfdl vdl2', adsl: 'planes flarm',
   navaid: 'vor ils aviation', ais: 'boats vessels marine', dsc: 'boats marine distress', navtex: 'marine weather', beacons: 'distress sos',
   sat: 'noaa apt weather satellite iss', satcom: 'inmarsat', iridium: 'satellite phone', goes: 'weather satellite', meteor: 'weather satellite',
   sondes: 'balloon weather', cell: 'lte 4g phone', gsm: '2g phone', nr: '5g phone', dect: 'cordless phone', btle: 'bluetooth airtag tracker',
-  btbr: 'bluetooth', wlan: 'wifi wi-fi zigbee', halow: 'wifi wi-fi 802.11ah s1g iot sub-ghz 900 868 915', nrf: 'keyboard mouse', lora: 'meshtastic', droneid: 'drone dji remote id', fpv: 'drone video',
-  devices: 'car keys garage remote weather station tpms tire sensor 433', ert: 'power gas water meter smart', trains: 'railroad',
+  btbr: 'bluetooth', wlan: 'wifi wi-fi zigbee', halow: 'wifi wi-fi 802.11ah s1g iot sub-ghz 900 868 915', nrf: 'keyboard mouse', lora: 'meshtastic', droneid: 'drone dji remote id', fpv: 'drone video camera',
+  devices: 'car keys key fob keyfob remote control garage door opener gate doorbell thermometer weather station tpms tire pressure sensor 315 433', ert: 'power electric electricity gas water meter smart', trains: 'railroad railway locomotive',
   spectrum: 'analyzer', search: 'scan', lookingglass: 'sweep', analyzer: 'ook decode bits', capture: 'record iq', fox: 'direction finding',
   jam: 'jammer interference', gps: 'jammer spoofing', survey: 'baseline report', transmit: 'tx', troll: 'tx',
+};
+
+/** Everyday words with one best answer, whatever else also matches. Written without a plural s (see searchApps). */
+const FIRST: Record<string, string> = {
+  plane: 'adsb', airplane: 'adsb', aircraft: 'adsb', drone: 'droneid', boat: 'ais', ship: 'ais', police: 'fleet', fire: 'fleet', scanner: 'fleet',
+  'walkie talkie': 'gmrs', 'weather radio': 'audio', 'weather balloon': 'sondes', radio: 'audio', key: 'devices', phone: 'cell',
 };
 
 export interface LaunchApp { id: string; title: string; blurb: string }
@@ -60,11 +66,14 @@ const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]
 /** Apps matching every word of the query (title, blurb, group, and the extra words above), best first: a title that
  *  starts with the query, then one containing it, then the rest. An empty query matches nothing. */
 export function searchApps(apps: LaunchApp[], query: string): LaunchApp[] {
-  const words = norm(query).split(' ').filter(Boolean); if (!words.length) return [];
+  // a plural finds the singular too: "drones" matches an app that says "drone"
+  const words = norm(query).split(' ').filter(Boolean).map(w => w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w); if (!words.length) return [];
+  const first = FIRST[words.join(' ')];
   const groupOf = new Map(LAUNCH_GROUPS.flatMap(g => g.apps.map(id => [id, g.title] as const)));
   const scored = apps.flatMap(a => {
     const title = norm(a.title), own = ` ${title} ${norm(a.blurb)} ${norm(groupOf.get(a.id) ?? '')} `, hay = own + `${ALSO[a.id] ?? ''} `;
     if (!words.every(w => hay.includes(w))) return [];
+    if (a.id === first) return [{ a, s: -1 }];
     const q = words.join(' ');
     // the name first, then the app's own words (its blurb, its group), then the extra words, each at a word start before inside one
     const s = title.startsWith(q) ? 0 : title.includes(q) ? 1 : words.every(w => own.includes(' ' + w)) ? 2 : words.every(w => hay.includes(' ' + w)) ? 3 : 4;

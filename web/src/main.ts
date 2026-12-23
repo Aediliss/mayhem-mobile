@@ -2033,7 +2033,7 @@ function refreshPacketSats(): void {
 
 // ---- rendering ------------------------------------------------------------------------------------------------
 /** FORK: a category's color as a hex value, for the glyphs on the fork's grouped Home (ui/launcher-view.ts). */
-function tintHex(cat: string): string { const s = currentSkin(); return cat === 'Receive' ? s.accent : cat === 'Analyze' ? s.accent2 : cat === 'Transmit' ? '#ff5b52' : s.muted; }
+// FORK: tintHex() went: the fork's Home was its only caller, and its icons take the badge's own color
 function tint(cat: string): string { return cat === 'Receive' ? 'var(--accent)' : cat === 'Analyze' ? 'var(--accent2)' : cat === 'Transmit' ? 'var(--danger)' : 'var(--muted)'; }
 
 /**
@@ -2540,14 +2540,14 @@ function renderLauncher(view: HTMLElement): void {
     ${volCardHtml('home', 'home-vol')}
     <div class="launch-radio"><div class="caption">BANDS</div>${hsHtml(`<div class="row wrap bandrow">${bandChipsHtml()}</div>`, 'bandhs')}<div class="launch-gain"></div></div></section>
     <section class="controls launch-side fl-side">${startHereHtml(realRadio()) /* FORK: Start here */}${launcherHtml(APPS.filter(a => a.id !== 'settings' && !MERGED_INTO[a.id]).length) /* FORK: the grouped Home (ui/launcher-view.ts) replaces the four headings' tile rows */}
-    <div class="foot"><span id="version">${versionText}</span> · <a id="release-link" href="${releaseUrl}">release</a> · ${'' /* FORK: this build's source */}<a href="${FORK_REPO}">source</a> · <a href="#" id="sh-again">start here</a> · GPL-3.0 · a port of <a href="https://github.com/portapack-mayhem/mayhem-firmware">PortaPack Mayhem</a><br>made by <a href="https://rocketgod.dev">RocketGod</a> · The Pirates' Plunder · <a href="https://discord.gg/thepirates">discord.gg/thepirates</a></div></section>`;
+    <div class="foot"><span id="version">${versionText}</span> · <a id="release-link" href="${releaseUrl}">release</a> · ${'' /* FORK: this build's source */}<a href="${FORK_REPO}">source</a> · GPL-3.0 · a port of <a href="https://github.com/portapack-mayhem/mayhem-firmware">PortaPack Mayhem</a><br>made by <a href="https://rocketgod.dev">RocketGod</a> · The Pirates' Plunder · <a href="https://discord.gg/thepirates">discord.gg/thepirates</a></div></section>`;
   scope = attach(tunableScope('launch-scope', 70, 90));
   scope.setLabels(centredLabels(state.freq, state.rate));
   wireVolCard(view, 'home');
   // On a phone Home is one page that scrolls as a whole, so the place to come back to is the page's own.
   const phone = !wideShell.matches, back = renderedApp !== null;
   // FORK: the grouped Home: search, groups that fold, EDIT to hide apps (ui/launcher-view.ts)
-  mountLauncher(view.querySelector<HTMLElement>('.fl-side')!, { apps: APPS.filter(a => a.id !== 'settings' && !MERGED_INTO[a.id]), glyph, tint, tintHex, prefs: launchPrefs, save: saveLaunchPrefs, open: id => { if (phone) launchScroll.y = view.scrollTop; openPicked(id as AppId); } /* upstream's phone scroll memory */, after: () => refreshLauncherLimits(), area: HOME_AREA /* FORK: home-area.ts */ });
+  mountLauncher(view.querySelector<HTMLElement>('.fl-side')!, { apps: APPS.filter(a => a.id !== 'settings' && !MERGED_INTO[a.id]), glyph, tint, prefs: launchPrefs, save: saveLaunchPrefs, open: id => { if (phone) launchScroll.y = view.scrollTop; openPicked(id as AppId); } /* upstream's phone scroll memory */, after: () => refreshLauncherLimits(), area: HOME_AREA /* FORK: home-area.ts */ });
   // Restore the app strip to where it was, and keep track as it moves, so opening an app and coming back does not
   // jump it to the start (the strip scrolls sideways on a wide screen, the whole page on a phone; remember both).
   const strip = view.querySelector<HTMLElement>('.launch-side');
@@ -2556,10 +2556,9 @@ function renderLauncher(view: HTMLElement): void {
     restore(); requestAnimationFrame(restore);
     strip.addEventListener('scroll', () => { launchScroll.x = strip.scrollLeft; if (!phone) launchScroll.y = strip.scrollTop; }, { passive: true });
   }
-  // FORK: Start here (ui/start-here.ts): its app buttons, GOT IT, and the footer link that brings it back
+  // FORK: Start here (ui/start-here.ts): on a phone it comes before the waterfall; its app buttons and GOT IT. Settings brings it back
+  if (phone) { const card = view.querySelector('#start-here'); if (card) view.prepend(card); }
   wireStartHere(view, id => { if (phone) launchScroll.y = view.scrollTop; openPicked(id as AppId); }, () => render(null));
-  const again = view.querySelector<HTMLAnchorElement>('#sh-again');
-  if (again) again.onclick = e => { e.preventDefault(); setStartHere(true); render(null); };
   refreshLauncherLimits();
 }
 
@@ -14130,7 +14129,7 @@ function renderSettings(view: HTMLElement): void {
     <section class="sset" id="sec-tx"><div class="sset-h">TRANSMIT</div>
       ${srow('Transmit', 'The transmit apps. Most bands need a license: use a dummy load or an antenna rated for the frequency.', swHtml('tx-toggle', tx.enabled), 'tx enable')}
     </section>
-    <section class="sset" id="sec-how"><div class="sset-h">HOW IT WORKS</div>${howHtml(over)}</section>
+    <section class="sset" id="sec-how"><div class="sset-h">HOW IT WORKS</div>${srow('Start here', 'The first-steps card at the top of Home', '<button id="set-starthere" class="tog">SHOW</button>', 'start here beginner new help first steps') /* FORK */}${howHtml(over)}</section>
     ${exportSettingsHtml(exportBus, { mqtt: true })}${voiceSettingsHtml(voiceRec)}${aliasSettingsHtml()}${'' /* FORK: Settings → EXPORT, VOICE RECORDING, ALIASES */}
     <section class="sset" id="sec-fw" data-keys="firmware update mayhem stable nightly netrf iphone flash backup restore dfu recovery brick"><div class="sset-h">FIRMWARE</div>${srow('Firmware', 'Update Mayhem, add iPhone support, back up and restore the flash, or recover a HackRF that will not start', '<button id="set-fw" class="tog">OPEN</button>')}</section>
     <section class="sset" id="sec-log"><div class="sset-h">LOG</div>${srow('Log', 'Everything the radio and the decoders reported, to read, save or share', '<button id="set-log" class="tog">OPEN</button>')}</section>
@@ -14170,6 +14169,7 @@ function renderSettings(view: HTMLElement): void {
   const fs = q('#fs-toggle'); if (fs) fs.onclick = () => { setFsWanted(!fsOn()); setTimeout(refreshSettings, 300); };
   // the app under Settings redraws at once in the new units
   qa<HTMLButtonElement>('[data-setunits]', view).forEach(b => b.onclick = () => { U.setUnits(b.dataset.setunits as U.UnitSystem); refreshSettings(); if (settingsOver) redraw(settingsOver); });
+  $('set-starthere').onclick = () => { setStartHere(true); launchScroll.y = 0; closeSettings(); open(null); $('view').scrollTop = 0; };   // FORK
   bindSettings(view);
   // the card's numbers follow the radio while Settings is open
   clearInterval(radioCardTimer);

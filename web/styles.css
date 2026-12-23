@@ -5051,6 +5051,7 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 #radiomiss > #rm-audioin, #radiomiss > #rm-openrec { flex: none; min-height: 0; padding: 6px 10px; font-size: 10px; letter-spacing: 1px; }
 /* FORK: Start here, the beginner card on Home (src/ui/start-here.ts) */
 .sh-card { border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 14px; padding: 12px 14px; margin: 0 0 12px; }
+.view.launcher > .sh-card { flex: none; margin: 8px 0 10px; }
 .sh-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .sh-top > b { color: var(--accent); letter-spacing: 2px; font-size: 12px; }
 .sh-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

@@ -1,6 +1,6 @@
 /**
  * FORK: "Start here", a card at the top of Home for someone new to radio: plug in, put on the antenna, try one of four
- * apps that hear something almost anywhere. Hidden for good with GOT IT; the footer's "start here" link brings it back.
+ * apps that hear something almost anywhere. Hidden with GOT IT; Settings, HOW IT WORKS brings it back.
  * No DOM beyond the element it is given.
  */
 
@@ -34,7 +34,7 @@ export function startHereHtml(connected: boolean): string {
       ${step(3, false, 'Try one of these first', 'They hear something almost anywhere, indoors:')}
     </ol>
     <div class="sh-try">${TRY.map(t => `<button class="sh-app" data-sh-app="${t.app}"><b>${t.title}</b><span>${t.what}</span></button>`).join('')}</div>
-    <p class="sh-foot">Hearing nothing? Each app's empty screen has tips. Most signals come in better at a window or outdoors. Nothing is transmitted until you add a callsign and license class in Settings.</p>
+    <p class="sh-foot">GOT IT hides this card; Settings, HOW IT WORKS brings it back. Hearing nothing? Each app's empty screen has tips. Most signals come in better at a window or outdoors. Nothing is transmitted until you add a callsign and license class in Settings.</p>
   </section>`;
 }
 
