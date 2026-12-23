@@ -92,7 +92,8 @@ export async function hubSites(): Promise<HubSite[]> {
 
 /** Every sonde heard by anyone in the last [lastS] seconds within [km] of a point. */
 export async function hubSondes(lat: number, lon: number, km = 400, lastS = 3 * 3600): Promise<HubSonde[]> {
-  const r = await fetch(`${API}/sondes?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&distance=${Math.round(km * 1000)}&last=${lastS}`);
+  // FORK: 0.1° (about 11 km) is plenty for a 400 km circle, and does not say where you live
+  const r = await fetch(`${API}/sondes?lat=${lat.toFixed(1)}&lon=${lon.toFixed(1)}&distance=${Math.round(km * 1000)}&last=${lastS}`);
   if (!r.ok) throw new Error(`SondeHub sondes: HTTP ${r.status}`);
   const raw = await r.json() as Record<string, Record<string, unknown>>;
   const out: HubSonde[] = [];

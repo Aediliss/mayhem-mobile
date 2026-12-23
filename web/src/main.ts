@@ -12851,7 +12851,7 @@ function sondeNetPoll(): void {
   // SondeHub asked us not to poll /sondes regularly (it adds to their costs): fetch the nearby-balloon hints ONCE per
   // location, not on a timer. The hints only steer which windows a stepping radio visits, so one fetch per place is
   // enough; it refetches only when you move far enough that the nearby set would differ (~1 km), never on a clock.
-  const where = `${me.lat.toFixed(2)},${me.lon.toFixed(2)}`;
+  const where = `${me.lat.toFixed(1)},${me.lon.toFixed(1)}`;   // FORK: as coarse as what is sent (sondehub.ts)
   if (where === sondeNet.airWhere) return;              // already have the hints for this place: done, no refetch
   if (now - sondeNet.airAt < 60_000) return;            // a prior attempt is recent: back off (covers a failed fetch)
   sondeNet.airAt = now; sondeNet.busy = true;
