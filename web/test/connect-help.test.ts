@@ -27,7 +27,8 @@ test('an empty list while a PortaPack restarts says to wait, not to change the c
 });
 test('no answer, and a radio that stopped, keep the technical reason for whoever asks', () => {
   assert.match(connectHelp(e(NO_ANSWER), 'mac', 'HackRF'), /not answering/);
-  assert.match(connectHelp(e(NO_ANSWER), 'windows', 'RTL-SDR'), /wrong driver/);
+  // the attempt that hangs only ends when the radio goes, so until then another tap on CONNECT does nothing
+  for (const r of ['HackRF', 'RTL-SDR'] as const) assert.match(connectHelp(e(NO_ANSWER), 'windows', r), /plug it back in.*tap CONNECT/);
   assert.match(connectHelp(e('Error', 'HackRF error: A transfer error has occurred.'), 'mac', 'HackRF'), /stopped answering.*\(HackRF error: A transfer/);
 });
 test('every message is short and free of browser jargon', () => {

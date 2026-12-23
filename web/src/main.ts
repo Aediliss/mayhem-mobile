@@ -574,6 +574,8 @@ function toggleMute(): void {
 /** FORK: the moment a radio connects or goes: old help leaves the screen, and an open card stops saying the opposite. */
 function radioCame(connected: boolean): void {
   if (connected) hideHint(); else lastHealth = '';
+  // a page opened with an allowed radio plugged in connects without a click, and the browser holds the sound until one
+  if (connected) setTimeout(() => { if (audioCtx?.state === 'suspended' && radio?.running) { showHint(new Error('Your radio is on. Click anywhere to hear it.')); addEventListener('pointerdown', hideHint, { once: true }); } }, 1_500);
   const said = q('#lamp b')?.textContent;
   if (connected && said === 'NO RADIO') setLamp(state.app ? 'LISTENING' : 'LIVE', state.app ? 'amber' : 'ok', !!state.app);
   else if (!connected && (said === 'LISTENING' || said === 'LIVE')) setLamp('NO RADIO');
@@ -3487,8 +3489,8 @@ function imgBind(): void {
 function onSstv(m: Record<string, unknown>): void {
   const im = state.ham.img, c = q('#img-canvas') as HTMLCanvasElement | null; if (!c) return;
   const width = m.width as number, height = m.height as number, line = m.line as number, count = m.count as number, rows = m.rows as Uint8ClampedArray;
-  if (keepChart(im.mode, String(m.mode))) { const kept = q('#img-caption'); if (kept) kept.textContent = `${im.mode} · chart finished · SAVE PNG keeps it, CLEAR starts over`; return; }   // FORK: noise after a fax chart does not wipe it
-  if (im.mode !== m.mode || im.width !== width || line === 0) { im.mode = m.mode as string; im.width = width; im.height = height; im.done = false; c.width = width; c.height = height; c.getContext('2d')!.fillStyle = '#000'; c.getContext('2d')!.fillRect(0, 0, width, height); }
+  if (c.width === im.width && keepChart(im.mode, String(m.mode))) { const kept = q('#img-caption'); if (kept) kept.textContent = `${im.mode} · chart finished · SAVE PNG keeps it, CLEAR starts over`; return; }   // FORK: noise after a fax chart does not wipe it
+  if (im.mode !== m.mode || im.width !== width || line === 0 || c.width !== width /* FORK: back from another tab, a new canvas */) { im.mode = m.mode as string; im.width = width; im.height = height; im.done = false; c.width = width; c.height = height; c.getContext('2d')!.fillStyle = '#000'; c.getContext('2d')!.fillRect(0, 0, width, height); }
   im.line = line + count; im.done = im.line >= height;
   c.getContext('2d')!.putImageData(new ImageData(rows, width, count), 0, line);
   const cap = q('#img-caption'); if (cap) cap.textContent = `${im.mode.startsWith('WEFAX') || im.mode.startsWith('Feld') ? '' : 'SSTV ' /* FORK: WEFAX charts and Hell use this panel */}${im.mode} · ${width}×${height} · line ${im.line}${im.done ? ' · complete' : ''}`;
@@ -3804,7 +3806,7 @@ const WSPR_DIALS: [string, number][] = [['160m', 1_836_600], ['80m', 3_568_600],
 function bindWefax(root: HTMLElement): void {
   const g = state.ham.digi, h = state.ham;
   qa<HTMLButtonElement>('[data-wefaxf]', root).forEach(b => b.onclick = () => { imgReset(); g.mode = 'wefax'; if (h.mode !== 'USB') hamSetMode('USB'); hamTune(Number(b.dataset.wefaxf)); digiSend(); });
-  qa<HTMLButtonElement>('[data-wflpm]', root).forEach(b => b.onclick = () => { g.wefaxLpm = Number(b.dataset.wflpm); digiSend(); });
+  qa<HTMLButtonElement>('[data-wflpm]', root).forEach(b => b.onclick = () => { imgReset(); g.wefaxLpm = Number(b.dataset.wflpm); digiSend(); });
 }
 // FORK: end WEFAX
 const ftLabel = (m: string): string => m === 'ft4' ? 'FT4' : m === 'wspr' ? 'WSPR' : m === 'fst4w' ? `FST4W-${state.ham.digi.fst4wPeriod}` : m === 'fst4' ? `FST4-${state.ham.digi.fst4Period}` : m === 'msk144' ? 'MSK144' : m === 'jt65' ? `JT65${'ABC'[[1, 2, 4].indexOf(state.ham.digi.jt65Sub)] ?? 'A'}` : m === 'jt9' ? 'JT9' : m === 'q65' ? `Q65-${state.ham.digi.q65Period}${'ABCDE'[state.ham.digi.q65Sub]}` /* FORK */ : 'FT8';
@@ -15440,7 +15442,6 @@ async function ensureAudio(): Promise<void> {
   // later resume() runs inside one. Awaited, that parked the radio's start-up behind audio forever, because the
   // listener that makes that later call (armAudioResume) was only set up after this line.
   armAudioResume();
-  setTimeout(() => { if (audioCtx?.state === 'suspended' && radio?.running) { showHint(new Error('Your radio is on. Click anywhere to hear it.')); addEventListener('pointerdown', hideHint, { once: true }); } }, 1_500);   // FORK
   void audioCtx.resume().catch(() => { /* resumed on the first gesture instead */ });
 }
 let audioArmed = false;
@@ -16723,7 +16724,7 @@ function init(): void {
     });
     // Only the radio leaving stops the radio. Any USB device detaching used to end the session - a phone on charge,
     // a hub dropping a port - which looked like the SDR disconnecting by itself.
-    navigator.usb.addEventListener('disconnect', (e) => { log(`USB detached: ${e.device.productName ?? ''}`); if (e.device === radioDev) { radio?.stop(); radioPulled = true; if (!firmwareOpen()) showConnectHelp({ name: 'NotFoundError', message: 'The device was disconnected.' }); hintStays(); } /* FORK: says so */ if (radioPanelOpen()) setTimeout(() => void drawRadioList(), 300); });
+    navigator.usb.addEventListener('disconnect', (e) => { log(`USB detached: ${e.device.productName ?? ''}`); if (e.device === radioDev || (e.device === lastTried && !radioUserOff && !isMayhemSerial(e.device))) { if (e.device === radioDev) radio?.stop(); radioPulled = true; if (!firmwareOpen()) showConnectHelp({ name: 'NotFoundError', message: 'The device was disconnected.' }); hintStays(); } /* FORK: says so */ if (radioPanelOpen()) setTimeout(() => void drawRadioList(), 300); });
   }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => undefined);
   log(`${FORK_NAME} web ready`);   // FORK: build identity

@@ -5077,4 +5077,4 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 /* FORK: the message box has an X */
 #hint:not([hidden]) { display: flex; align-items: center; gap: 10px; }
 #hint > span { flex: 1; min-width: 0; }
-#hint > .chip { flex: none; }
+#hint > .chip { flex: none; min-width: 40px; min-height: 40px; }

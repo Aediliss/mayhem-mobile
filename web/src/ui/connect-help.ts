@@ -25,7 +25,7 @@ export function connectHelp(err: { name: string; message: string }, os: Os, radi
     return `No radio was picked. If yours was not in the list, try another USB cable (many only charge) or another USB port.${os === 'windows' ? ` A new RTL-SDR also needs a driver first, from ${ZADIG_SITE}.` : ''}`;
   }
   const silent = err.name === NO_ANSWER;
-  if (os === 'windows' && (denied || (radio === 'RTL-SDR' && (refused || silent)))) return `Windows has the wrong driver on your ${radio}. Fix it once: get Zadig from ${ZADIG_SITE}, open Options, List All Devices, pick ${ZADIG[radio]}, choose WinUSB, Replace Driver, then tap CONNECT.${denied ? '' : ' Already done? Close SDR++ or SDR#.'}`;
+  if (os === 'windows' && (denied || (radio === 'RTL-SDR' && (refused || silent)))) return `Windows has the wrong driver on your ${radio}. Fix it once: get Zadig from ${ZADIG_SITE}, open Options, List All Devices, pick ${ZADIG[radio]}, choose WinUSB, Replace Driver, then ${silent ? 'unplug it, plug it back in and ' : ''}tap CONNECT.${denied ? '' : ' Already done? Close SDR++ or SDR#.'}`;
   if (silent) return `Your ${radio} is not answering. Unplug it, plug it back in, then tap CONNECT.`;
   if (os === 'android' && refused) return `Another app has your ${radio}. When Android asks "Choose an app for the USB device", tap Cancel, or close the app that took it. Then unplug the radio, plug it back in and tap CONNECT.`;
   if (os === 'linux' && denied) return `Linux is not letting the browser use your ${radio}. Install the "${PACKAGE[radio]}" package, unplug the radio, plug it back in, then tap CONNECT.`;
