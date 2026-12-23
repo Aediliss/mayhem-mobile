@@ -38,7 +38,7 @@ export class AirbandEngine extends VoiceWatch {
       peakSteps: 0, clearSteps: 1, snap: false,
     };
     const names = new Map<number, string>();
-    super(plan, { list: [], halfHz: AIR_HALF_HZ, splatterHz: AIR_SPLATTER_HZ, tracker: airTrackerPlan(hz => names.get(Math.round(hz)) ?? '') }, emit, sink, clock, perf);
+    super(plan, { list: [], halfHz: AIR_HALF_HZ, splatterHz: AIR_SPLATTER_HZ, besideHz: [7_500, 17_500], tracker: airTrackerPlan(hz => names.get(Math.round(hz)) ?? '') }, emit, sink, clock, perf);
     this.names = names;
     this.fixedMode = 'AM';
     this.params.mode = 'mix';
