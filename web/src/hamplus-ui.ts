@@ -5,6 +5,8 @@
 import { HP_BANDS, hpBandOf } from './dsp/hamplus/plan.js';
 import { serviceTitle } from './bands.js';
 import { localRepeaterName } from './local/repeaters.js';   // FORK: a local repeater's name before the band plan's (local/)
+import { mineName } from './local/my-repeaters.js';   // FORK: and your own list's before both
+import { bandOfHz } from './callsign.js';   // FORK: LOG only where a ham contact can be
 import type { HpSnap } from './dsp/hamplus/engine.js';
 import type { HpTile, HpTxRow } from './dsp/hamplus/tracker.js';
 import { HEAT_SLOTS, cwCallsign } from './dsp/hamplus/tracker.js';
@@ -29,13 +31,15 @@ export const hpHeard = (now: number, lastMs: number) => lastMs > 0 ? hpAgo(Math.
 export const hpClock = (ms: number) => new Date(ms).toTimeString().slice(0, 8);
 export const hpTone = (tone: number, dcs: number) => tone > 0 ? `PL ${tone.toFixed(1)}` : dcs > 0 ? `DCS ${String(dcs).padStart(3, '0')}` : '';
 /** A tile's name: the CW ID callsign, else a local repeater's name (FORK, local/repeaters.ts), else the band plan's name for the frequency, else what kind of channel it is. */
-export const hpName = (t: HpTile) => t.callsign || localRepeaterName(t.hz) || t.label || serviceTitle(t.hz) || t.kind || (hpBandOf(t.hz) ? `${hpBandOf(t.hz)!.name.toUpperCase()} FM` : '');
+export const hpName = (t: HpTile) => t.callsign || mineName(t.hz, t.tone) /* FORK */ || localRepeaterName(t.hz) || t.label || serviceTitle(t.hz) || t.kind || (hpBandOf(t.hz) ? `${hpBandOf(t.hz)!.name.toUpperCase()} FM` : '');
 /**
  * How a screen names what it shows, so CB reuses the live bar, the threads, the log and the timeline: a channel's
  * title (HAM+ its frequency, CB its number), a tile's name, and what a transmission carries (HAM+ its tone, CB its mode).
  */
 export interface HpNamer { chan(hz: number): string; name(t: HpTile): string; meta(r: HpTxRow): string; waiting(hold: string): string }
 export const HAM_NAMER: HpNamer = { chan: hpMhz, name: t => hpName(t), meta: r => hpTone(r.tone, r.dcs), waiting: hold => `${hpMhz(Number(hold))} MHz` };
+/** FORK: LOG, to the logbook with this transmission ("tx:id") or channel ("ch:key"); not on CB or the business bands. */
+const logBtn = (pick: string, hz: number, nm: HpNamer = HAM_NAMER) => nm === HAM_NAMER && bandOfHz(hz) ? `<button class="chip hp-logb" data-hplog="${esc(pick)}" title="to the logbook, with the frequency, mode and time">LOG</button>` : '';
 const pill = (text: string, cls = '') => `<em class="hp-pill ${cls}">${esc(text)}</em>`;
 
 /** What the directories say about a transmission's identity (null without a resolver or an identity). */
@@ -183,6 +187,7 @@ export function hpLiveHtml(s: HpSnap | null, now: number, audioOn: boolean, hold
     + `<button class="chip ${following ? 'on' : ''}" data-hpfollow="${esc(key)}" title="hold only this channel">${following ? 'FOLLOWING' : 'FOLLOW'}</button>`
     + `<button class="chip" data-hppref="mute:${esc(key)}" title="silence this frequency">MUTE</button>`
     + `<button class="chip" data-hpnext="1" title="skip to the next channel on the air">NEXT ›</button>`
+    + logBtn(`tx:${r.id}`, r.hz, nm)   // FORK
     + `</span>`;
   return { cls: 'on', col: r.color >= 0 ? hpColor(r.color) : 'var(--ok)', html: `<div class="hp-lb1"><span class="fl-np-l"><i></i>NOW PLAYING</span><b>${esc(nm.chan(r.hz))}</b><span class="hp-lbw">${esc(who)}</span><span class="fl-np-d">${hpDur(now - r.startMs)}</span>${acts}</div>`
     + `<div class="hp-lb2"><span class="hp-lbt">${esc(meta)}</span><span class="fl-vu"><span><i style="width:${lvl.toFixed(0)}%"></i></span></span></div>` };
@@ -275,7 +280,7 @@ export function hpLogHtml(s: HpSnap | null, nm: HpNamer = HAM_NAMER, res: HamIdR
   const rows = s?.rows.slice(0, 200) ?? [];
   if (!rows.length) return '<div class="fl-dim">every transmission is logged here with its time, channel, length, tone and carrier offset</div>';
   return rows.map(r => `<div class="hp-log"><span>${hpClock(r.startMs)}</span><b>${esc(nm.chan(r.hz))}</b><span class="${r.live ? 'ok' : ''}">${r.live ? 'LIVE' : hpDur(r.endMs - r.startMs)}</span>`
-    + `<em style="color:${hpColor(r.color)}">${esc([r.ident ? hpIdentLine(r.ident, hpResolve(res, r.ident, r.hz)) : r.stationLabel, nm.meta(r), Number.isFinite(r.offsetHz) ? `${r.offsetHz >= 0 ? '+' : ''}${Math.round(r.offsetHz)} Hz` : '', r.recorded ? '' : 'NO AUDIO KEPT'].filter(Boolean).join(' · '))}</em></div>`).join('');
+    + `<em style="color:${hpColor(r.color)}">${esc([r.ident ? hpIdentLine(r.ident, hpResolve(res, r.ident, r.hz)) : r.stationLabel, nm.meta(r), Number.isFinite(r.offsetHz) ? `${r.offsetHz >= 0 ? '+' : ''}${Math.round(r.offsetHz)} Hz` : '', r.recorded ? '' : 'NO AUDIO KEPT'].filter(Boolean).join(' · '))}</em>${logBtn(`tx:${r.id}`, r.hz, nm) /* FORK */}</div>`).join('');
 }
 
 /** A value for a CSV cell: quoted when it holds a comma, a quote or a line break. */
@@ -323,6 +328,7 @@ export function hpCardHtml(s: HpSnap, key: string, now: number, prefs: { hold: s
   return `<div class="hp-card"><div class="hp-ch"><b class="big">${hpMhz(t.hz)}</b><span class="acc">${esc(hpName(t))}</span><button class="chip" data-hpclose="1">CLOSE</button></div>`
     + `<div class="hp-kv">${kv.map(([k, v]) => `<small>${k}</small><span>${esc(v)}</span>`).join('')}</div>`
     + `<div class="hp-acts"><button class="chip ${prefs.hold === key ? 'on' : ''}" data-hpfollow="${key}">${prefs.hold === key ? 'FOLLOWING' : 'FOLLOW'}</button><button class="chip ${prefs.mute.includes(key) ? 'on' : ''}" data-hppref="mute:${key}">${prefs.mute.includes(key) ? 'MUTED' : 'MUTE'}</button><button class="chip ${prefs.prio.includes(key) ? 'on' : ''}" data-hppref="prio:${key}">PRIORITY</button>`
+    + (s.rows.some(r => r.hz === t.hz) ? logBtn(`ch:${key}`, t.hz) : '')   // FORK
     + (ids.length ? `<button class="chip" data-hpconv="${ids.join(',')}" data-hplabel="${esc(`${hpMhz(t.hz)} conversation from ${hpClock(conv!.startMs)}`)}">▶ LAST CONVERSATION</button>` : '') + '</div>'
     + (t.talkers.length ? `<small class="hp-sth">TALKERS THE SIGNAL NAMED · TAP TO NAME</small><div class="hp-sts">${t.talkers.map(x => { const r = hpResolve(res, x.ident, t.hz), name = r?.station?.name; return `<button class="hp-st" style="--st:${hpColor(x.color)}" data-hpname="${esc(x.key)}" data-hpcur="${esc(x.who !== identWho(x.ident) ? x.who : '')}"><b>${esc(x.who === identWho(x.ident) ? hpIdentWho(x.ident, r) : x.who)}</b><span>${esc([name, hpIdentTarget(x.ident, r), `${x.txs} tx`].filter(Boolean).join(' · '))}</span></button>`; }).join('')}</div>` : '')
     + (t.stations.length ? `<small class="hp-sth">${t.kind === 'REPEATER' ? 'TALKERS HEARD ON THE INPUT · TAP TO NAME' : 'STATIONS BY THEIR CARRIER · TAP TO NAME'}</small><div class="hp-sts">${t.stations.map(st => `<button class="hp-st" style="--st:${hpColor(st.color)}" data-hpname="${esc(st.key)}" data-hpcur="${esc(st.label !== st.letter && st.label !== st.callsign ? st.label : '')}"><b>${esc(st.label)}</b><span>${st.txs} tx · ${st.offsetHz >= 0 ? '+' : ''}${st.offsetHz} Hz</span></button>`).join('')}</div>` : '')

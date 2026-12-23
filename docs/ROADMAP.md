@@ -1694,4 +1694,10 @@ for "or later" first.
 - **Weather Balloons, small things** (`web/test/sonde-land.test.ts`): how far off the landing may be, DIRECTIONS to it (Google Maps, on a tap only),
   launch sites that fly on certain weekdays, DFM-09 / DFM-17 / iMet-4 named right, reported frequencies forgotten after 20 minutes.
   Page checked in Chrome with made-up balloons. Hardware, not yet run: DIRECTIONS on a phone during a real flight.
-  Left for later: a chase screen, your own repeater list (CHIRP), LOG buttons in the ham apps.
+  Left for later: a chase screen.
+- **Your own repeater list, and LOG buttons** (`web/src/local/my-repeaters.ts`, `web/src/ham-log.ts`; `web/test/my-repeaters.test.ts`,
+  `web/test/ham-log.test.ts`): Repeaters loads a CHIRP CSV file (columns from CHIRP's `chirp_common.py`; no code taken), names the
+  channels heard from it, keeps it in the browser and removes it. Every cell is checked and escaped; a bad file says why and leaves the list as it
+  was. LOG in Repeaters (live bar, channel card, each log row), Ham Radio (RX, DIGITAL) and Satellites opens the logbook with the
+  frequency, mode and time heard, and the caller when the signal names one; nothing is saved until LOG IT. Digital voice goes to ADIF as DIGITALVOICE.
+  Checked in Chrome with made-up transmissions. Hardware, not yet run: LOG on a 2 m repeater, with a real CHIRP or RepeaterBook file loaded.
