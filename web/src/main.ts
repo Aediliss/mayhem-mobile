@@ -17,6 +17,7 @@ const plutoRadio = (): PlutoSdr | null => (radio && radio.kind === 'pluto' ? rad
 import { appHidden, duplexAppsHidden, txAppsHidden } from './app-visibility.js';
 import { APP_NEEDS, RATE_CHOICES, blockedBecause, canSample, canTune, cleanWidest, nearestRate, whyNot, type Radio } from './radio.js';
 import type { Gap } from './delivery.js';
+import { scanHops } from './dsp/squelch.js';   // FORK
 import type { DmrStatus } from './dsp/ham/dmr.js';
 import type { P25Status } from './dsp/ham/p25.js';
 import { lookupCall, offlineInfo, latLonToGrid, gridToLatLon, distanceBearing, toAdif, fromAdif, bandOfHz, parseCall, type Qso, type CallInfo } from './callsign.js';
@@ -787,6 +788,7 @@ function openBookmark(b: Bookmark): void {
 function setScanning(on: boolean): void {
   state.scanning = on && bookmarks.length > 1;
   if (scanTimer) { clearInterval(scanTimer); scanTimer = 0; }
+  worker?.postMessage({ type: 'config', scanning: state.scanning });   // FORK: SCAN stops and moves on by the worker's older squelch rule
   if (state.scanning) {
     if (state.squelch === 0) setSquelch(12);
     scanIdx = Math.max(0, bookmarks.findIndex(b => b.hz === state.freq));
@@ -794,8 +796,7 @@ function setScanning(on: boolean): void {
     scanTimer = window.setInterval(() => {
       if (state.app !== 'audio') { setScanning(false); return; }
       const now = performance.now();
-      if (state.sqOpen && now - scanHopAt > 250) return;          // busy channel: stay until it goes quiet
-      if (now - scanHopAt < 250) return;                          // let the tuner and the floor tracker settle
+      if (!scanHops(state.sqOpen, now - scanHopAt)) return;       // FORK: dsp/squelch.ts
       scanIdx = (scanIdx + 1) % bookmarks.length;
       goBookmark(bookmarks[scanIdx]); scanHopAt = now; refreshBookmarks();
     }, 100);
@@ -15488,7 +15489,7 @@ function ensureWorker(): Worker {
       case 'captureFile': { const f = m.file as File; const url = URL.createObjectURL(f); const a = document.createElement('a'); a.href = url; a.download = m.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000); if (m.sidecar) { const b = new Blob([m.sidecar], { type: 'text/plain' }); const u2 = URL.createObjectURL(b); const a2 = document.createElement('a'); a2.href = u2; a2.download = (m.name as string).replace(/\.c8$/, '.txt'); setTimeout(() => { a2.click(); setTimeout(() => URL.revokeObjectURL(u2), 60_000); }, 500); } break; }
     }
   };
-  worker.postMessage({ type: 'config', rate: state.rate, mode: state.mode, squelch: state.squelch, specBins: scope?.cols, centreHz: workerCentre() });   // FORK: workerCentre
+  worker.postMessage({ type: 'config', rate: state.rate, mode: state.mode, squelch: state.squelch, scanning: state.scanning, specBins: scope?.cols, centreHz: workerCentre() });   // FORK: workerCentre
   lastCenterSent = spanCenter();
   if (audioPort) { worker.postMessage({ type: 'audioPort', port: audioPort }, [audioPort]); audioPort = null; }
   return worker;
