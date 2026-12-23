@@ -131,6 +131,23 @@ export class SondeProcessor implements IqProcessor {
   /** Where others (SondeHub) hear balloons right now: a narrow radio goes to those windows first. */
   private hints: number[] = []; private hintsAt = 0;   // FORK: hintsAt
   setHints(hz: number[]): void { this.hints = hz.filter(h => Number.isFinite(h) && h > 0); this.hintsAt = this.now(); }
+  /**
+   * FORK: the balloon being chased (chase.ts). Its frequency is measured at every look, decoded or not, a stepping radio stays
+   * on it, and its channel is never set aside: near the ground it fades for minutes and has to be there when it comes back.
+   */
+  private chase: { serial: string; hz: number } | null = null; private clip = 0; private clipOf = 0;
+  setChase(serial: string, hz: number): void { this.chase = serial && hz > 0 ? { serial, hz } : null; this.clip = this.clipOf = 0; if (this.chase) this.banned.clear(); }
+  private chased(hz: number): boolean { return !!this.chase && Math.abs(hz - this.chase.hz) < this.mergeHz; }
+  /** FORK: the level of the chased channel over the noise beside it, from the averaged spectrum (dB per bin) and its floor. */
+  private measure(db: Float32Array, floor: number): void {
+    const c = this.chase; if (!c) return;
+    const N = this.N, binHz = this.rate / N, mid = N / 2 + (c.hz - this.centerHz) / binHz, half = (this.band.id === '1680' ? 60_000 : 9_000) / binHz;
+    const lo = Math.ceil(mid - half), hi = Math.floor(mid + half), covered = lo >= N * 0.05 && hi < N * 0.95;
+    let p = 0; if (covered) for (let k = lo; k <= hi; k++) p += Math.pow(10, db[k] / 10);
+    const noise = (hi - lo + 1) * Math.pow(10, floor / 10), dB = (x: number) => Math.round(100 * Math.log10(Math.max(x, 1e-12) / (N * N * 3 / 8))) / 10;
+    this.emit({ type: 'sondeMeter', serial: c.serial, hz: c.hz, covered, levelDb: dB(p - noise), floorDb: dB(noise), snrDb: covered ? Math.round(100 * Math.log10(p / noise)) / 10 : 0, clip: this.clipOf ? this.clip / this.clipOf : 0 });
+    this.clip = this.clipOf = 0;
+  }
   setBand(id: string): void {
     this.band = SONDE_BANDS.find(b => b.id === id) ?? SONDE_BANDS[0];
     this.chans = []; this.seen.clear(); this.banned.clear();
@@ -168,6 +185,7 @@ export class SondeProcessor implements IqProcessor {
       for (let k = 0; k < this.N; k++) this.acc[k] += this.fre[k] * this.fre[k] + this.fim[k] * this.fim[k];
       this.accFrames++;
     }
+    if (this.chase) for (let i = 0; i < iq.length; i += 33) { this.clipOf++; if (iq[i] >= 127 || iq[i] <= -127) this.clip++; }   // FORK
     const now = this.now();
     for (const c of this.chans) c.push(re, im, n, now);
     if (now - this.lastLook >= 400 && this.accFrames >= 4) { this.look(now); this.lastLook = now; }
@@ -184,6 +202,7 @@ export class SondeProcessor implements IqProcessor {
     this.acc.fill(0); this.accFrames = 0;
     const sorted = Float32Array.from(db).sort(), floor = sorted[N >> 1];
     this.lastFloor = floor;
+    this.measure(db, floor);   // FORK
     const binHz = this.rate / N, edge = Math.floor(N * 0.07), dc = Math.ceil(2500 / binHz);
     const reach = Math.max(2, Math.round(10_000 / binHz));
     const found: { hz: number; lvl: number }[] = [];
@@ -213,17 +232,17 @@ export class SondeProcessor implements IqProcessor {
       if (ch) { ch.lastCarrierMs = now; ch.level = f.lvl; continue; }
       const key = Math.round(f.hz / 5000) * 5000;
       // FORK: both by distance: a carrier on the edge between two 5 kHz steps (402.4975 MHz) flipped from one to the other
-      if (this.aside(f.hz, now)) continue;
+      if (!this.chased(f.hz) && this.aside(f.hz, now)) continue;
       const times = Math.max(this.seen.get(key) ?? 0, this.seen.get(key - 5000) ?? 0, this.seen.get(key + 5000) ?? 0) + 1;
       seen.set(key, times);
-      if (f.lvl < 8 && this.chans.filter(c => !c.lastDecodeMs && c.level < 8).length >= 3) continue; // FORK: at most three faint ones on trial
-      if (times >= 2 && this.chans.length >= MAX_CH) {
+      if (f.lvl < 8 && !this.chased(f.hz) && this.chans.filter(c => !c.lastDecodeMs && c.level < 8).length >= 3) continue; // FORK: at most three faint ones on trial
+      if ((times >= 2 || this.chased(f.hz)) && this.chans.length >= MAX_CH) {
         // full: a clearly stronger carrier takes the place of the weakest channel that has not decoded
         let weak: Channel | null = null;
         for (const c of this.chans) if (!c.lastDecodeMs && (!weak || c.level < weak.level)) weak = c;
-        if (weak && f.lvl > weak.level + 6) this.chans.splice(this.chans.indexOf(weak), 1);
+        if (weak && (f.lvl > weak.level + 6 || this.chased(f.hz))) this.chans.splice(this.chans.indexOf(weak), 1);
       }
-      if (times >= 2 && this.chans.length < MAX_CH) {
+      if ((times >= 2 || this.chased(f.hz)) && this.chans.length < MAX_CH) {   // FORK: + the chased one, at once
         const c = new Channel(f.hz, this.centerHz, this.rate, now, this.band.id, (fr, from) => this.heard(fr, from));
         c.level = f.lvl; this.chans.push(c);
         this.emit({ type: 'log', line: `Sondes: carrier at ${(f.hz / 1e6).toFixed(4)} MHz, +${f.lvl.toFixed(0)} dB, listening` });
@@ -234,6 +253,7 @@ export class SondeProcessor implements IqProcessor {
     this.chans = this.chans.filter(c => {
       const quietCarrier = now - c.lastCarrierMs > 15_000, quietDecode = now - Math.max(c.lastDecodeMs, c.openedMs) > 15_000;
       if (quietCarrier && quietDecode) return false;
+      if (this.chased(c.hz)) return true;   // FORK
       // FORK: a bare carrier (no modulation at all) goes sooner, and is looked at again sooner
       const plain = c.plainMs > 0 && now - c.plainMs > PLAIN_MS;
       if (!c.lastDecodeMs && (plain || now - c.openedMs > 45_000)) { this.banned.set(c.hz, now + (plain ? 60_000 : 180_000)); return false; }
@@ -250,6 +270,13 @@ export class SondeProcessor implements IqProcessor {
   /** A narrow radio: step through the band's windows; stay while a sonde decodes or a fresh carrier is being tried. */
   private hop(now: number, n: number): void {
     if (this.windows.length < 2) return;
+    // FORK: chasing one: to its window, and stay there
+    const goal = this.chase && this.chase.hz > this.band.lo - 20_000 && this.chase.hz < this.band.hi + 20_000 ? this.chase.hz : 0;
+    if (goal) {
+      const at = this.windows.reduce((a, w, i) => Math.abs(w - goal) < Math.abs(this.windows[a] - goal) ? i : a, 0), hz = this.windows[at];
+      if ((this.winIx !== at || Math.abs(this.centerHz - hz) > 1000) && now - this.winSince > 1000) { this.winIx = at; this.winSince = now; this.retuner.next(hz, n, this.rate); }
+      return;
+    }
     if (this.hints.length && now - this.hintsAt > 1_200_000) this.hints = [];   // FORK: they are asked for once: after 20 min those balloons are elsewhere, or down
     const decoding = this.chans.some(c => c.lastDecodeMs && now - c.lastDecodeMs < 30_000);
     const trying = this.chans.some(c => !c.lastDecodeMs && now - c.openedMs < 12_000 && !(c.plainMs && now - c.plainMs > 2000)); // FORK: a bare carrier is no reason to wait
@@ -272,6 +299,7 @@ export class SondeProcessor implements IqProcessor {
 
   private heard(f: SondeFrame, ch: Channel): void {
     const s = this.tracker.add(f, ch.hz, ch.level, this.now());
+    if (this.chase?.serial === s.serial) this.chase.hz = ch.hz;   // FORK: a sonde drifts as it warms up again
     if (s.frames === 1) this.emit({ type: 'log', line: `Sondes: ${f.model ?? f.type} ${f.serial} on ${(ch.hz / 1e6).toFixed(3)} MHz` });
     for (const e of this.tracker.events.splice(0)) this.emit({ type: 'log', line: `Sondes: ${e}` });
     this.emit({ type: 'packet', line: sondeLine(f, ch.hz) });
