@@ -123,12 +123,13 @@ class Sonde {
     const r = this.row, h = this.help;
     if (r.phase === 'landed' || r.phase === 'ground' || r.phase === '') return undefined;
     if (h.winds) this.winds.setForecast(h.winds);
-    // the ground at the landing: looked up, or where it stood before launch, or low country unless the climb began lower
-    const ground = Math.min(alt, h.ground ?? this.padAlt ?? Math.max(0, this.climbMin));
+    // the ground at the landing: looked up, or where it stood before launch, or low country unless the climb began lower. One
+    // that was not looked up is lower yet when the sonde is still falling at that height: never "lands in 0 s" in the air
+    const ground = h.ground !== undefined ? Math.min(alt, h.ground) : Math.min(this.padAlt ?? Math.max(0, this.climbMin), alt - Math.min(100, alt / 2));
     const up = r.phase === 'ascent', burst = r.burst?.alt ?? Math.max(h.burst ?? DEFAULT_BURST, alt + 1500);
     // the first minute after the burst is a tumble: the usual speed counts for half a minute's worth of its own
     const usual = h.fall ?? DEFAULT_DESCENT, v0 = up || !this.fallN ? usual : Math.max(2, Math.min(25, (this.fall0 * this.fallN + usual * 15) / (this.fallN + 15)));
-    const l = landing({ lat, lon, alt, climb: up ? (this.climbAvg > 1 ? this.climbAvg : DEFAULT_ASCENT) : 0, burst, burst_known: !up, v0, v0_known: !up && this.fallN > 30, ground }, this.winds);
+    const l = landing({ lat, lon, alt, climb: up ? (this.climbAvg > 1 ? this.climbAvg : DEFAULT_ASCENT) : 0, burst, burst_known: !up, v0, v0_known: !up && this.fallN > 30, ground, ground_known: h.ground !== undefined }, this.winds);
     return { lat: l.lat, lon: l.lon, inS: l.inS, burstAlt: Math.round(burst), path: l.legs.map(p => [p[0], p[1]]), doubt: l.doubt, from: l.from, ground: Math.round(ground), legs: l.legs };
   }
 }
