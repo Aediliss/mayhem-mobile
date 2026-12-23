@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HamPlusEngine } from '../src/dsp/hamplus/engine.js';
 import { FmSpeech, SPEECH_N } from '../src/dsp/hamplus/speech.js';
+import { HamTracker } from '../src/dsp/hamplus/tracker.js';
 import { Prng } from '../src/dsp/sonde/synth.js';
 
 const FS = 2_400_000, CENTER = 146_000_000, BUF = 32_768, g = new Prng(4);
@@ -56,5 +57,34 @@ test('a whistle that wavers across the mark is not talk; a tone keyed on and off
   const wavers = meter(120, 975, b => b % 6 < 3 ? 24 : 18);
   assert.ok(wavers.tone.some(t => t >= 20) && wavers.tone.some(t => t < 20), 'it does cross 20 dB');
   assert.equal(wavers.heard, false);
+  assert.equal(meter(120, 975, b => b < 6 ? -100 : 26).heard, false, 'there once the gain has settled');
   assert.equal(meter(120, 975, b => b % 6 < 3 ? 26 : -100).heard, true);
+});
+test('a callsign in Morse at 20 words a minute is heard', () => {
+  const code: Record<string, string> = { W: '.--', A: '.-', '0': '-----', S: '...', O: '---', '/': '-..-.', R: '.-.' }, dit = 0.06, on: [number, number][] = []; let t = 0.5;
+  for (const c of 'WA0SOW/R') { for (const e of code[c]) { const d = e === '.' ? dit : 3 * dit; on.push([t, t + d]); t += d + dit; } t += 2 * dit; }
+  const m = new FmSpeech(AF, () => 1), n = Math.ceil((t + 0.5) * AF), x = new Float32Array(n);
+  for (let k = 0; k < n; k++) x[k] = 0.1 * g.gauss() + (on.some(([a, b]) => k / AF >= a && k / AF < b) ? 0.6 * Math.sin(2 * Math.PI * 800 * k / AF) : 0);
+  m.push(x, n);
+  assert.equal(m.heard, true, m.tone.join(' '));
+});
+test('a carrier that wobbles all the time is not talk; a voice that comes and goes is', () => {
+  // band noise at 400 to 3000 Hz on top of flat noise: the carrier's oscillator, or a voice
+  const say = (level: (b: number) => number) => {
+    const m = new FmSpeech(AF, () => 1), x = new Float32Array(SPEECH_N), tones = Array.from({ length: 200 }, (_, i) => 420 + 12.8 * i);
+    for (let b = 0; b < 100; b++) {
+      const v = Math.sqrt(Math.max(0, Math.pow(10, level(b) / 10) - 1) * 2 * (2 * 2_600 / AF) / tones.length), ph = tones.map(() => 2 * Math.PI * g.next());
+      for (let k = 0; k < SPEECH_N; k++) { let y = g.gauss(); for (let i = 0; i < tones.length; i++) y += v * Math.sin(2 * Math.PI * tones[i] * k / AF + ph[i]); x[k] = y; }
+      m.push(x, SPEECH_N);
+    }
+    return m;
+  };
+  const wobble = say(() => 6.3), voice = say(b => b % 10 < 6 ? 16 : 0);
+  assert.ok(wobble.speech > 20, `it does pass the block mark (${wobble.speech})`);
+  assert.equal(wobble.heard, false); assert.equal(voice.heard, true);
+});
+test('opening the page again does not count its channels twice', () => {
+  const t = new HamTracker(() => 1_000_000), saved = { chans: [{ hz: 146_940_000, callsign: '', tone: 0, dcs: 0, talkMs: 9_000, txs: 3, lastMs: 5, firstMs: 1 }], pairs: [], links: [], heat: { bands: [], cover: [] } };
+  t.restore(saved); t.restore(t.save()); t.restore(t.save());
+  assert.deepEqual(t.save().chans.map(c => [c.txs, c.talkMs]), [[3, 9_000]]);
 });

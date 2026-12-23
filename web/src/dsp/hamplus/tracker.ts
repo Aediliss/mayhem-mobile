@@ -457,8 +457,12 @@ export class HamTracker {
       .map(c => ({ hz: c.hz, callsign: c.callsign, tone: c.tone, dcs: c.dcs, talkMs: c.talkMs, txs: c.txs, lastMs: c.lastMs, firstMs: c.firstMs, ...(c.mode ? { mode: c.mode, code: c.code } : {}) }));
     return { chans, pairs: [...this.pairs].map(([k, v]) => [Number(k), v]), links: this.heardLinks().map(k => k.split('|').map(Number) as [number, number]), heat: this.heat };
   }
+  /** FORK: once only. The page sends what it kept each time it is opened, and this tracker already holds all of it by then:
+   *  added again, every channel's transmissions and minutes doubled with each visit. */
+  private restored = false;
   restore(s: HpSaved | null): void {
-    if (!s) return;
+    if (!s || this.restored) return;
+    this.restored = true;
     for (const x of s.chans ?? []) { const c = this.chan(x.hz); c.callsign ||= x.callsign; c.tone ||= x.tone; c.dcs ||= x.dcs; c.talkMs += x.talkMs; c.txs += x.txs; c.lastMs = Math.max(c.lastMs, x.lastMs); c.firstMs ||= x.firstMs; if (x.mode && !c.mode) { c.mode = x.mode; c.code = x.code ?? -1; } }
     for (const [o, i] of s.pairs ?? []) { this.pairs.set(chanKey(o), i); this.pairEv.set(`${chanKey(o)}|${chanKey(i)}`, { hits: PAIR_HITS, misses: 0 }); }
     // a link comes back only between channels that come back with transmissions (see [heardLinks])
