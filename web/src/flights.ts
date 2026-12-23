@@ -52,12 +52,23 @@ export function sameFlight(kept: Flight[], now: Flight): Flight | undefined {
     .sort((a, b) => b.lastMs - a.lastMs)[0];
 }
 
-/** [now] put onto what was kept: what the radio has replaces the time it covers, the rest stays. Doing it twice changes nothing. */
+/** Points this close in time are the same moment, heard by two radios or saved twice. */
+const SAME_MOMENT_MS = 1900;
+/** Both tracks in the order of time: of the kept one, every point where the other has none. */
+function mergePoints(kept: FlightPoint[], now: FlightPoint[]): FlightPoint[] {
+  let i = 0;
+  const more = kept.filter(p => {
+    while (i < now.length && now[i][3] <= p[3] - SAME_MOMENT_MS) i++;
+    return i >= now.length || now[i][3] >= p[3] + SAME_MOMENT_MS;
+  });
+  return [...more, ...now].sort((a, b) => a[3] - b[3]);
+}
+
+/** [now] put onto what was kept: nothing kept is lost, also when [now] comes from a tab that is behind. Doing it twice changes nothing. */
 export function mergeFlight(kept: Flight | undefined, now: Flight): Flight {
   if (!kept) return now;
   if (now.rec) return { ...now, id: kept.id };   // a recording played again is the same flight once more, not a longer one
-  const a = now.pts[0]?.[3] ?? Infinity, b = now.pts[now.pts.length - 1]?.[3] ?? -Infinity;
-  let pts = now.pts.length ? [...kept.pts.filter(p => p[3] < a), ...now.pts, ...kept.pts.filter(p => p[3] > b)] : kept.pts;
+  let pts = mergePoints(kept.pts, now.pts);
   while (pts.length > MAX_POINTS) pts = pts.filter((_, i) => i % 2 === 0 || i === pts.length - 1);
   const newer = now.lastMs >= kept.lastMs, [top, under] = newer ? [now, kept] : [kept, now];
   const out: Flight = { ...under, ...top, id: kept.id, firstMs: Math.min(kept.firstMs, now.firstMs), lastMs: Math.max(kept.lastMs, now.lastMs), pts, phase: top.phase || under.phase };

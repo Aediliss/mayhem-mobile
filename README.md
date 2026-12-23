@@ -134,7 +134,7 @@ PortaPack-hardware screens (battery, touch calibration, SD card, external module
 - **Satellites**: track and decode, including NOAA APT and Meteor LRPT weather pictures.
 - **Satcom**: Inmarsat STD-C EGC and Aero ACARS.
 - **Weather Balloons**: radiosondes across 400 to 406 MHz, every type decoded, with flight tracks and a predicted landing.
-  Flights heard are kept and saved as GPX.
+  Flights heard are kept and saved as GPX. <!-- FORK -->
 - **TV**: ATSC, the guide and still pictures.
 - **Prowl**: hunts live voice across the band.
 

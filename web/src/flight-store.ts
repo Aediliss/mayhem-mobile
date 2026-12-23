@@ -48,10 +48,11 @@ export class FlightStore {
       end.catch(() => undefined);
       const old = await got(s.index('key').getAll(now.key) as IDBRequest<Flight[]>);
       f = mergeFlight(sameFlight(old, now), now); s.put(f);
+      if (!old.some(o => o.id === f!.id) && await got(s.count()) > KEEP_FLIGHTS) for (const o of byNewest(await got(s.getAll() as IDBRequest<Flight[]>)).slice(KEEP_FLIGHTS)) { s.delete(o.id); this.cache.delete(o.id); }
       await end; this.kept = true;
     } catch { this.kept = false; f = mergeFlight(sameFlight(this.list, now), now); }
-    if (!this.gone.has(f.id)) this.cache.set(f.id, f);
-    else await this.drop(f.id);
+    if (this.gone.has(f.id)) { await this.drop(f.id); return; }
+    this.cache.set(f.id, f); for (const o of this.list.slice(KEEP_FLIGHTS)) this.cache.delete(o.id);
   }
 
   async remove(id: string): Promise<void> { this.gone.add(id); this.cache.delete(id); await this.drop(id); }

@@ -37,6 +37,13 @@ test('the page was closed in the middle: one flight, nothing lost, and saving tw
   const late = mergeFlight(m, a); assert.equal(late.lastMs, m.lastMs); assert.equal(late.phase, 'landed'); assert.deepEqual(late.last, m.last); assert.ok(late.pts.length >= m.pts.length);
 });
 
+test('a tab that is behind and has fewer points takes none away; the same moment is not there twice', () => {
+  const a = flightOf(hear(0, 600)), p = (ms: number) => [1, 2, 3, ms] as [number, number, number, number], f = (...ms: number[]): Flight => ({ ...a, pts: ms.map(p) });
+  assert.deepEqual(mergeFlight(f(0, 2000, 4000), f(0, 4000)).pts.map(x => x[3]), [0, 2000, 4000]);
+  assert.deepEqual(mergeFlight(f(0, 2000, 4000), f(500, 2500, 6500)).pts.map(x => x[3]), [500, 2500, 6500]);
+  assert.deepEqual(mergeFlight(f(0, 2000), f()).pts.map(x => x[3]), [0, 2000]);
+});
+
 test('heard again after the burst by a fresh page, before it has a forecast: what was known stays', () => {
   const a = flightOf(hear(0, reaches(whole, 9000, 'down'))), row = hear(reaches(whole, 8000, 'down'), reaches(whole, 8000, 'down') + 1), b = flightOf(row);
   assert.equal(b.phase, ''); const m = mergeFlight(a, b);
