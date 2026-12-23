@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <initializer_list>
 #include <random>
 #include <string>
@@ -211,6 +212,32 @@ void test_ages_out() {
     d.push(iq.data(), iq.size() / 2, 63'000);
     d.clear();
     CHECK(d.aircraft(63'000).empty() && d.frames() == 0, "clear forgets everything");
+    const auto reply = ppm({surveillance(5, id13_code("1200"), 0x4840d6)});
+    d.push(reply.data(), reply.size() / 2, 63'100);
+    CHECK(d.frames() == 0, "the addresses heard before the clear too");
+}
+
+/** A recording is not resampled: one made at the wrong rate for the mode says so. */
+void test_recording_rate() {
+    const char* path = "adsb_test.cs8";
+    const auto iq = ppm({hex(kIdent)});
+    FILE* f = std::fopen(path, "wb");
+    CHECK(f && std::fwrite(iq.data(), 1, iq.size(), f) == iq.size(), "wrote the recording");
+    if (f) std::fclose(f);
+    setenv("MAYHEM_CZ_IQ", path, 1);
+    setenv("MAYHEM_CZ_IQ_RATE", "2000000", 1);
+    {
+        sdr::Receiver rx;
+        rx.set_demod(sdr::Demod::ADSB);
+        CHECK(rx.connect() && rx.status().message.empty(), "2 Msps suits Flights");
+        rx.set_demod(sdr::Demod::NFM);
+        CHECK(!rx.status().message.empty(), "but not audio");
+        rx.set_demod(sdr::Demod::ADSB);
+        CHECK(rx.status().message.empty(), "and Flights again");
+    }
+    unsetenv("MAYHEM_CZ_IQ");
+    unsetenv("MAYHEM_CZ_IQ_RATE");
+    std::remove(path);
 }
 
 void test_noise() {
@@ -234,5 +261,6 @@ void adsb_tests() {
     test_weak();
     test_single_frame();
     test_ages_out();
+    test_recording_rate();
     test_noise();
 }

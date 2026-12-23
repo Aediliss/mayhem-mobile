@@ -2,6 +2,7 @@
 #include "receiver.h"
 
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 
 namespace sdr {
@@ -69,9 +70,12 @@ void Receiver::disconnect() {
 
 void Receiver::start_radio() {
     if (!radio_) return;
+    radio_->stop();
     if (radio_->kind() != RadioKind::File) center_ = center_for(tuned_.load());
+    drain_ = true;         // what is queued was taken at the old rate
+    chain_dirty_ = true;   // before the first new sample
     apply_gain();
-    std::string err;
+    std::string err = rate_mismatch();
     if (!radio_->start(center_.load(), rate_.load(), [this](const int8_t* iq, size_t n) {
             iq_.write(iq, n);
             if (iq_.size() >= kChunk) wake_.notify_one();
@@ -82,7 +86,13 @@ void Receiver::start_radio() {
         std::lock_guard<std::mutex> lk(out_m_);
         message_ = err;
     }
-    chain_dirty_ = true;
+}
+
+std::string Receiver::rate_mismatch() const {
+    if (!radio_ || radio_->kind() != RadioKind::File || radio_->limits().max_rate == rate_.load()) return {};
+    char b[96];
+    std::snprintf(b, sizeof b, "This recording is at %.2f Msps and this app needs %.2f", radio_->limits().max_rate / 1e6, rate_.load() / 1e6);
+    return b;
 }
 
 uint64_t Receiver::center_for(uint64_t hz) const {
@@ -104,8 +114,10 @@ void Receiver::set_demod(Demod d) {
     const uint32_t rate = d == Demod::ADSB ? kAdsbRate : kRate;
     if (rate == rate_.load()) { tune(tuned_.load()); return; }
     rate_ = rate;
-    if (radio_ && radio_->kind() != RadioKind::File) start_radio();   // a new rate needs the stream restarted
-    else tune(tuned_.load());                                         // a recording keeps the rate it was made at
+    if (radio_ && radio_->kind() != RadioKind::File) { start_radio(); return; }   // a new rate needs the stream restarted
+    tune(tuned_.load());
+    std::lock_guard<std::mutex> lk(out_m_);
+    if (radio_) message_ = rate_mismatch();   // a recording keeps the rate it was made at
 }
 
 void Receiver::tune(uint64_t hz) {
@@ -181,7 +193,10 @@ void Receiver::dsp_loop() {
             wake_.wait_for(lk, std::chrono::milliseconds(30), [this] { return !run_ || iq_.size() >= kChunk; });
         }
         size_t n;
-        while (run_ && (n = iq_.read(chunk.data(), kChunk)) > 0) process(chunk.data(), n);
+        while (run_ && (n = iq_.read(chunk.data(), kChunk)) > 0) {
+            if (drain_.exchange(false)) { iq_.clear(); continue; }   // this block and the rest
+            process(chunk.data(), n);
+        }
     }
 }
 

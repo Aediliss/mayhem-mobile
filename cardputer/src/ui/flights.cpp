@@ -146,7 +146,7 @@ private:
     std::string why_empty() {
         const auto s = ui_.rx().status();
         if (!s.has_radio) return "No radio. Plug in a HackRF (a PortaPack in HackRF mode) or an RTL-SDR, then press r on Home.";
-        if (!s.message.empty()) return "The radio would not start: " + s.message + ".";
+        if (!s.message.empty()) return s.message + ".";
         return "Listening. Aircraft send several times a second.\n\nCollapse the black whip fully (about 20 cm), hold it "
                "upright, and stand by a window or outside: 1090 MHz needs a view of the sky.";
     }

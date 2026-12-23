@@ -38,7 +38,13 @@ AdsbDecoder::AdsbDecoder() : mag_lut_(129 * 129) {
 
 void AdsbDecoder::reset() { m_.clear(); cpr_.clear(); }
 
-void AdsbDecoder::clear() { planes_.clear(); cpr_.clear(); heard_.clear(); frames_ = 0; }
+void AdsbDecoder::clear() {
+    reset();
+    planes_.clear();
+    heard_.clear();
+    modes_.clear();
+    frames_ = 0;
+}
 
 void AdsbDecoder::push(const int8_t* iq, size_t pairs, int64_t now_ms) {
     // m_ still holds the last kFull magnitudes, so a frame across two blocks is read whole

@@ -79,6 +79,7 @@ private:
     void start_radio();
     void apply_gain();
     uint64_t center_for(uint64_t hz) const;
+    std::string rate_mismatch() const;
     void dsp_loop();
     void process(const int8_t* iq, size_t bytes);
     void reset_chain();
@@ -96,6 +97,7 @@ private:
     std::atomic<uint64_t> center_{162'550'000};
     std::atomic<uint32_t> rate_{kRate};
     std::atomic<bool> chain_dirty_{true};
+    std::atomic<bool> drain_{false};      // the queued IQ is from before a restart: the DSP thread drops it
     std::atomic<float> volume_{0.7f};
     std::atomic<float> level_db_{-120};
     int lna_ = 32, vga_ = 24;
