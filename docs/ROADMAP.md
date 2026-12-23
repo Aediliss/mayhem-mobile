@@ -1700,7 +1700,15 @@ for "or later" first.
 - **Weather Balloons, small things** (`web/test/sonde-land.test.ts`): how far off the landing may be, DIRECTIONS to it (Google Maps, on a tap only),
   launch sites that fly on certain weekdays, DFM-09 / DFM-17 / iMet-4 named right, reported frequencies forgotten after 20 minutes.
   Page checked in Chrome with made-up balloons. Hardware, not yet run: DIRECTIONS on a phone during a real flight.
-  Left for later: a chase screen.
+- **Weather Balloons, the chase** (`web/src/chase.ts`, `chase-ui.ts`, the measuring in `dsp/sonde/front.ts`; `web/test/sonde-chase.test.ts`):
+  CHASE in a balloon's details opens a screen over the page: a map with you, the balloon and the landing circle, a countdown that runs on
+  when the signal is lost, the way there (the arrow turns with the compass, or with the course while moving), and a signal meter that takes
+  the radio's own gain steps out, so it keeps rising while the AGC turns down. Within 1 km (1.5 once there) of one that is down, the meter
+  leads. A stepping radio stays on the chased balloon while it is silent. Blocked, approximate or missing location, no radio, a lost signal,
+  overload and a tuner that sets its own gain each say so and what still works. A page the phone drops behind the map app offers to RESUME (6 h).
+  SondeHub is not asked during a chase. Checked in Chrome at 360-1440 px with made-up balloons, and end to end with a made-up RS41 recording
+  that goes silent. Hardware, not yet run: no real balloon has been chased. Try first: the meter on any RS41 on the bench from 100 m to 1 m
+  (it must rise all the way, AMP and AGC on), the arrow against a real compass on Android and iPhone, then a whole flight.
 - **Your own repeater list, and LOG buttons** (`web/src/local/my-repeaters.ts`, `web/src/ham-log.ts`; `web/test/my-repeaters.test.ts`,
   `web/test/ham-log.test.ts`): Repeaters loads a CHIRP CSV file (columns from CHIRP's `chirp_common.py`; no code taken), names the
   channels heard from it, keeps it in the browser and removes it. Every cell is checked and escaped; a bad file says why and leaves the list as it

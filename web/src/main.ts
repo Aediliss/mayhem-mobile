@@ -198,6 +198,8 @@ import { LoraLocal } from './dsp/lora/local.js';
 import * as LoraTx from './dsp/lora/tx.js';
 import { SONDE_BANDS, SONDE_WIDE, SONDE_NARROW, wideCenter as sondeWideCenter, narrowWindows as sondeWindows, type SondeChannelRow } from './dsp/sonde/front.js';
 import type { SondeRow } from './dsp/sonde/track.js';
+import { ChaseUi, forgetChase, keptChase } from './chase-ui.js';   // FORK: the chase screen
+import type { MeterMsg } from './chase.js';   // FORK
 import type { HamMode, AgcMode } from './dsp/ham/demod.js';
 import { SATS, Sgp4, look, doppler, passes, fetchTles, type Tle, type Pass, dopplerUp, type SatService, retiredText } from './sat.js';   // FORK: + retiredText
 import type { CellSnap, CellRow, NrRow, SibRec as CellSibRec } from './dsp/cell/cell.js';
@@ -12982,6 +12984,21 @@ function sondeRoute(s: SondeRow): string {
   const to = s.phase !== 'landed' && s.predict ? s.predict : s.lat !== undefined && s.lon !== undefined ? { lat: s.lat, lon: s.lon } : null;
   return to ? `<a class="chip" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center" title="Directions in your map app" href="https://www.google.com/maps/dir/?api=1&amp;destination=${to.lat.toFixed(5)},${to.lon.toFixed(5)}&amp;travelmode=driving">DIRECTIONS</a>` : '';
 }
+// FORK: the chase screen (chase-ui.ts, chase.ts), over this one from CHASE in a balloon's details until its ✕
+const chase = new ChaseUi({
+  row: serial => sondeUi.snap?.sondes.find(x => x.serial === serial),
+  radio: () => { const rtl = rtlRadio(); return { running: !!radio?.running, amp: !!radio?.caps.amp && state.amp, gainDb: rtl ? (rtl.tunerAgc ? null : rtlGainDb()) : radio?.kind === 'hackrf' ? state.lna + state.vga + (state.amp ? 14 : 0) : radio?.kind === 'pluto' ? state.vga : 0 }; },
+  post: m => worker?.postMessage(m), connect: () => $('connect').click(), log,
+  ampOff: () => { setGains(state.lna, state.vga, false); saveGains(); },
+  onFix: f => { if (!state.home || Date.now() - geoAt > 30_000) { geoAt = Date.now(); saveLastPos({ lat: f.lat, lon: f.lon }, f.acc); } state.home = { lat: f.lat, lon: f.lon }; },
+  onClose: () => { geo?.setHome(state.home); refreshSondes(true); requestAnimationFrame(() => geo?.invalidate()); },
+});
+function sondeChase(s: SondeRow): void {
+  const band = SONDE_BANDS.find(b => s.hz >= b.lo - 20_000 && s.hz <= b.hi + 20_000);
+  if (band && band.id !== sondeBandId()) sondeBand(band.id);
+  else if (band && state.rate >= 6_000_000 && state.freq !== sondeWideCenter(band)) tune(sondeWideCenter(band));   // the dial was moved: back to where the whole band is heard
+  const v = q('.view.sondes'); if (v) chase.open(s, v);
+}
 function sondeDetail(s: SondeRow, onMap: boolean): string {
   const f = (name: string, value: string | undefined | false) => value ? [{ name, value }] : [];
   const fix = s.lat !== undefined && s.lon !== undefined;
@@ -13002,7 +13019,7 @@ function sondeDetail(s: SondeRow, onMap: boolean): string {
     ...f('LANDING FROM YOU', s.predict && sondeFromHere(s.predict.lat, s.predict.lon)),
     ...f('ASSUMED BURST', s.predict && s.phase === 'ascent' && U.fmtAlt(s.predict.burstAlt)),
     ...f('ERRORS FIXED', s.fixed > 0 && `${s.fixed}`), ...s.fields.map(x => ({ name: x.name, value: U.fmtText(x.value) }))];
-  return `<div class="mt-dh"><b>${esc(s.serial)}</b><span>${esc(`${s.model ?? s.type} · ${sondePhase(s) /* FORK */}`)}</span>${sondeRoute(s) /* FORK */}${onMap ? '<button class="chip" data-sdo="map">MAP</button>' : ''}${sondeUi.view !== 'sondes' ? '<button class="chip" data-sdo="cards">CARDS</button>' : ''}<button class="chip" data-sdo="close">✕</button></div>`
+  return `<div class="mt-dh wrap${'' /* FORK: wrap */}"><b>${esc(s.serial)}</b><span>${esc(`${s.model ?? s.type} · ${sondePhase(s) /* FORK */}`)}</span>${'' /* FORK */}<button class="chip" data-sdo="chase" title="go after it: the way there, the countdown and a signal meter">CHASE</button>${sondeRoute(s) /* FORK */}${onMap ? '<button class="chip" data-sdo="map">MAP</button>' : ''}${sondeUi.view !== 'sondes' ? '<button class="chip" data-sdo="cards">CARDS</button>' : ''}<button class="chip" data-sdo="close">✕</button></div>`
     + `<div class="mt-fields">${all.map(x => `<div><b>${esc(x.name)}</b><span>${esc(x.value)}</span></div>`).join('')}</div>`;
 }
 /** What Sondes hears and how, as a short labeled panel instead of a paragraph. */
@@ -13020,6 +13037,7 @@ function renderSondes(view: HTMLElement): void {
     <section class="${visCls('sondes')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="controls">
       <div id="sd-sum" class="mt-sum"></div>
+      ${'' /* FORK */}<div id="sd-resume" class="ctlrow" hidden><button class="chip" style="flex:1"></button><button class="chip" aria-label="forget this chase">✕</button></div>
       <div class="ctlrow">${segHtml(['sondes', 'map', 'log'].map(v => `<button data-sdview="${v}">${v.toUpperCase()}</button>`))}<button id="sd-full" class="ib" title="full screen" aria-label="full screen">${sondeUi.full ? EXIT_SVG : FULL_SVG}</button>${pauseClearHtml('sondes')}</div>
       <div id="sd-stage" class="mt-stage"><div id="sd-cards" class="mt-cards"></div><div id="sd-map" class="panel map"></div><div id="sd-nopos" class="mt-nopos">no positions yet</div><div id="sd-detail" class="mt-detail" hidden></div><button id="sd-newpill" class="lr-newpill" hidden></button></div>
       <div id="sd-log">${logHtml('sondes', 'listening for sondes…')}</div>
@@ -13039,6 +13057,7 @@ function renderSondes(view: HTMLElement): void {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-sdo]'); if (!b) return;
     const what = b.dataset.sdo;
     if (what === 'close') sondeUi.sel = '';
+    else if (what === 'chase') { const s = sondeUi.snap?.sondes.find(x => x.serial === sondeUi.sel); if (s) sondeChase(s); return; }   // FORK
     else if (what === 'map') {
       sondeUi.view = 'map'; refreshSondes(true);
       const s = sondeUi.snap?.sondes.find(x => x.serial === sondeUi.sel);
@@ -13049,8 +13068,17 @@ function renderSondes(view: HTMLElement): void {
   };
   view.classList.toggle('sondefull', sondeUi.full);
   geo = new GeoMap($('sd-map'), { home: state.home, start: mapStart(state.home), onPick: id => { sondeUi.sel = id.replace(/^(land|burst):/, ''); refreshSondes(true); }, log });
+  // FORK: a chase the page was closed under (a phone does that behind the map app) can be taken up again; one under way stays up
+  const kept = chase.on ? null : keptChase(), again = $('sd-resume');
+  again.hidden = !kept;
+  if (kept) {
+    const [go, no] = qa<HTMLButtonElement>('button', again); go.textContent = `RESUME THE CHASE OF ${kept.serial}`;
+    go.onclick = () => sondeChase(sondeUi.snap?.sondes.find(x => x.serial === kept.serial) ?? kept);
+    no.onclick = () => { forgetChase(); again.hidden = true; };
+  }
+  chase.mount(view);
   clearInterval(sondeUi.timer);
-  sondeUi.timer = window.setInterval(() => { if (state.app !== 'sondes') { clearInterval(sondeUi.timer); return; } sondeNetPoll(); refreshSondes(); }, 1000);
+  sondeUi.timer = window.setInterval(() => { if (state.app !== 'sondes') { clearInterval(sondeUi.timer); return; } if (chase.on) return; /* FORK: covered, and no new question to SondeHub every 11 km of road */ sondeNetPoll(); refreshSondes(); }, 1000);
   sondeNetPoll();
   refreshSondes(true);
 }
@@ -13075,7 +13103,7 @@ function sondePill(): void {
   pill.hidden = false;
 }
 function refreshSondes(force = false): void {
-  if (state.app !== 'sondes') return;
+  if (state.app !== 'sondes' || chase.on) return;   // FORK: + the chase covers it
   const now = Date.now();
   if (!force && now - sondeUi.drawn < 240) { clearTimeout(sondeUi.drawPending); sondeUi.drawPending = window.setTimeout(() => refreshSondes(true), 250); return; }
   sondeUi.drawn = now;
@@ -15329,6 +15357,7 @@ function ensureWorker(): Worker {
       case 'uatDown': uatOnDown(new Uint8Array(m.bytes as ArrayBuffer | Uint8Array as ArrayBuffer)); refreshUat(); break;
       case 'uatStat': uatData.bad = m.bad as number; break;
       case 'lora': loraUi.snap = m as LoraSnap; loraHistTake(loraUi.snap); refreshLora(); break;
+      case 'sondeMeter': chase.onMeter(m as unknown as MeterMsg); break;   // FORK
       case 'sonde': sondeUi.snap = m as unknown as SondeSnap; refreshSondes(); break;
       case 'trains': trainsUi.snap = m as TrainsSnap; refreshTrains(); break;
       case 'satcom': satcomUi.snap = m.snap as SatcomSnap; refreshSatcom(); break;
@@ -15986,7 +16015,7 @@ function bindDesktop(): void {
       case ' ': if (state.app === 'audio') { setScanning(!state.scanning); e.preventDefault(); } break;
       case 'l': case 'L': $('log-toggle').click(); break;
       case 'x': case 'X': toggleMute(); break;
-      case 'Escape': if (radioPanelOpen()) closeRadioPanel(); else if (settingsOpen()) closeSettings(); else if (adsbFull && state.app === 'adsb') setAdsbFull(false); else if (meters.full && state.app === 'ert') setMetersFull(false); else if (fleetUi.full && state.app === 'fleet') setFleetFull(false); else if (loraUi.full && state.app === 'lora') setLoraFull(false); else if (sondeUi.full && state.app === 'sondes') setSondeFull(false); else if (trainsUi.full && state.app === 'trains') setTrainsFull(false); else if (state.app) open(null); break;
+      case 'Escape': if (radioPanelOpen()) closeRadioPanel(); else if (settingsOpen()) closeSettings(); else if (adsbFull && state.app === 'adsb') setAdsbFull(false); else if (meters.full && state.app === 'ert') setMetersFull(false); else if (fleetUi.full && state.app === 'fleet') setFleetFull(false); else if (loraUi.full && state.app === 'lora') setLoraFull(false); else if (chase.on && state.app === 'sondes') chase.close() /* FORK */; else if (sondeUi.full && state.app === 'sondes') setSondeFull(false); else if (trainsUi.full && state.app === 'trains') setTrainsFull(false); else if (state.app) open(null); break;
     }
   });
   // chip strips, the app strips and lists scroll with a held mouse button (touch already pans natively); a real drag

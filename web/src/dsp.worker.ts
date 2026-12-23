@@ -705,6 +705,7 @@ self.onmessage = (e: MessageEvent) => {
       else if (m.cmd === 'parts') { wlan.wifiOn = m.wifi !== false; wlan.zbOn = m.zb !== false; }
       break;
     case 'sondeBand': sonde.setBand(m.id as string); break;
+    case 'sondeChase': sonde.setChase(String(m.serial ?? ''), Number(m.hz ?? 0)); break;   // FORK: chase.ts
     case 'sondeHints': sonde.setHints(m.hz as number[]); break;
     // the channels local to the LoRa area in use (local.ts, on the main thread): the scanner places its channels again
     case 'loraPlan': setLocalChannels(m.channels as LocalChannel[]); lora.scanner.replan(); break;
