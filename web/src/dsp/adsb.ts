@@ -1,5 +1,6 @@
 /** ADS-B / Mode-S decoder from raw IQ at 2 Msps (dump1090 lineage; port of core/AdsbDecoder.kt + AdsbStore). */
 import type { Emit, IqProcessor } from './core.js';
+import { weakFrame } from './adsb-weak.js';   // FORK
 import { ModeS, type ModeSFrame } from './modes.js';   // FORK: every downlink format (modes.ts)
 import { ModeAcDetector, ModeAcTracks } from './modeac.js';   // FORK: Mode A/C replies (modeac.ts)
 
@@ -90,12 +91,28 @@ export class AdsbDecoder implements IqProcessor {
     let j = 0;
     const limit = mlen - FULL_LEN * 2;
     const read: [number, number][] = [];   // FORK: spans read as Mode-S, which Mode A/C leaves alone
+    // FORK: a frame that passed its check, begun at sample j + t: counted, sent on, read
+    const take = (fr: ModeSFrame, t: number) => {
+      const nb = fr.df >= 16 ? LONG_BITS : SHORT_BITS;
+      this.byDf.set(fr.df, (this.byDf.get(fr.df) ?? 0) + 1);
+      this.frames++;
+      // FORK: raw frame for the export bus (Beast), with its time in 12 MHz ticks from the sample count (the preamble's
+      // first sample; what MLAT needs is a clock steady within this receiver) and dump1090's signal byte (√power · 255)
+      let pk = 0; for (let i = 0; i < nb * 2; i += 2) pk += Math.max(m[j + PREAMBLE * 2 + i], m[j + PREAMBLE * 2 + i + 1]);
+      this.emit({ type: 'modes', hex: Array.from(fr.bytes, b => b.toString(16).padStart(2, '0')).join(''), ts: Math.round((this.mBase + j + t) * 12e6 / rate) % 2 ** 48, sig: Math.min(255, Math.round(pk / nb / (360 * 128) * 255)) });
+      if (fr.df === 17 || fr.df === 18) { this.dbg.ok++; this.decode(Int32Array.from(fr.bytes), batch, nowMs); }
+      else this.modeSApply(fr, batch, nowMs);
+      read.push([j, j + (nb + PREAMBLE) * 2]);   // FORK: Mode A/C skips it
+      j += (nb + PREAMBLE) * 2;   // FORK: a short frame is 56 bits
+    };
+    // FORK: where the search below finds nothing, the one for weaker aircraft looks (adsb-weak.ts)
+    const weak = () => { const w = weakFrame(m, j), fr = w && this.modeS.weak(w.bytes, w.sure, nowMs); if (fr) take(fr, w!.t); else j++; };
     while (j < limit) {
       if (!(m[j] > m[j + 1] && m[j + 1] < m[j + 2] && m[j + 2] > m[j + 3] && m[j + 3] < m[j] && m[j + 4] < m[j] && m[j + 5] < m[j] && m[j + 6] < m[j] &&
-        m[j + 7] > m[j + 8] && m[j + 8] < m[j + 9] && m[j + 9] > m[j + 6])) { j++; continue; }
+        m[j + 7] > m[j + 8] && m[j + 8] < m[j + 9] && m[j + 9] > m[j + 6])) { weak(); continue; }
       const high = ((m[j] + m[j + 2] + m[j + 7] + m[j + 9]) / 6) | 0;
-      if (m[j + 4] >= high || m[j + 5] >= high) { j++; continue; }
-      if (m[j + 11] >= high || m[j + 12] >= high || m[j + 13] >= high || m[j + 14] >= high) { j++; continue; }
+      if (m[j + 4] >= high || m[j + 5] >= high) { weak(); continue; }
+      if (m[j + 11] >= high || m[j + 12] >= high || m[j + 13] >= high || m[j + 14] >= high) { weak(); continue; }
       this.dbg.pre++;
       let errors = 0;
       for (let i = 0; i < LONG_BITS * 2; i += 2) {
@@ -113,20 +130,11 @@ export class AdsbDecoder implements IqProcessor {
       const df = msg[0] >> 3;
       // FORK: every downlink format (modes.ts): short frames too, CRC repair, interrogator codes, address / parity
       const nb = df >= 16 ? LONG_BITS : SHORT_BITS;
-      if (errors > 0 || bits.subarray(0, nb).some(x => x === 2)) { j++; continue; }
+      if (errors > 0 || bits.subarray(0, nb).some(x => x === 2)) { weak(); continue; }
       if (df === 17 || df === 18) this.dbg.df++;
       const fr = this.modeS.frame(msg, nowMs);
-      if (!fr) { if (df === 17 || df === 18) this.dbg.fail++; j++; continue; }
-      this.byDf.set(fr.df, (this.byDf.get(fr.df) ?? 0) + 1);
-      this.frames++;
-      // FORK: raw frame for the export bus (Beast), with its time in 12 MHz ticks from the sample count (the preamble's
-      // first sample; what MLAT needs is a clock steady within this receiver) and dump1090's signal byte (√power · 255)
-      let pk = 0; for (let i = 0; i < nb * 2; i += 2) pk += Math.max(m[j + PREAMBLE * 2 + i], m[j + PREAMBLE * 2 + i + 1]);
-      this.emit({ type: 'modes', hex: Array.from(fr.bytes, b => b.toString(16).padStart(2, '0')).join(''), ts: Math.round((this.mBase + j) * 12e6 / rate) % 2 ** 48, sig: Math.min(255, Math.round(pk / nb / (360 * 128) * 255)) });
-      if (fr.df === 17 || fr.df === 18) { this.dbg.ok++; this.decode(Int32Array.from(fr.bytes), batch, nowMs); }
-      else this.modeSApply(fr, batch, nowMs);
-      read.push([j, j + (nb + PREAMBLE) * 2]);   // FORK: Mode A/C skips it
-      j += (nb + PREAMBLE) * 2;   // FORK: a short frame is 56 bits
+      if (!fr) { if (df === 17 || df === 18) this.dbg.fail++; weak(); continue; }
+      take(fr, 0);
     }
     // FORK: Mode A/C replies over the same samples (the last FULL_LEN * 2 come round again next time, as for Mode-S)
     if (limit > 0) { let sum = 0; for (let i = 0; i < mlen; i += 7) sum += m[i]; const floor = (sum / Math.ceil(mlen / 7)) || 1;

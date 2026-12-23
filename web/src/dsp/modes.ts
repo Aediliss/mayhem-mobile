@@ -159,6 +159,9 @@ export interface ModeSFrame {
   commB?: CommB;
 }
 
+/** ModeS.weak(): the wrong bits an address may have, and how many doubtful bits of the rest are tried both ways. */
+const NEAR = 3, DOUBT = 10;
+
 /** Checks and reads Mode-S frames, keeping the addresses heard so far (address / parity needs them). */
 export class ModeS {
   /** Addresses confirmed by a DF11/17/18 that passed its check, and when last heard. */
@@ -203,6 +206,42 @@ export class ModeS {
       if (df === 20 || df === 21) { const cb = inferCommB(bytes.slice(4, 11)); if (cb) out.commB = cb; }
     }
     return out;
+  }
+  /** Addresses a weak frame named once, and when. */
+  private readonly once = new Map<string, number>();
+  /**
+   * A frame from the weak search (adsb-weak.ts), which looks at thousands of places a second: noise passes a 24-bit check every
+   * few hours. So only formats that carry their address are taken (not address / parity, where any noise matches one of the
+   * aircraft heard sooner or later), a new aircraft on its second frame, and one with wrong bits only when its address is
+   * that of an aircraft already heard: [sure] says how sure each bit is, and the [DOUBT] least sure are tried both ways.
+   */
+  weak(raw: ArrayLike<number>, sure: Float32Array, now: number): ModeSFrame | null {
+    const df = raw[0] >> 3; if (df !== 11 && df !== 17 && df !== 18) return null;
+    const nbits = df === 11 ? 56 : 112, bytes = Uint8Array.from(Array.from(raw).slice(0, nbits / 8)), s = syndrome(bytes, nbits), addr = bitsOf(bytes, 8, 24);
+    // it passes: as it is, an all-call with the code of the radar that asked in its last seven bits, or with one bit put right
+    const one = df === 11 ? undefined : FIX112_1.get(s);
+    if (s === 0 || (df === 11 && s < 0x80) || one) {
+      const icao = hex6(one ? bitsOf(Uint8Array.from(bytes, (x, i) => x ^ (one.some(k => k >> 3 === i) ? 0x80 >> (one[0] & 7) : 0)), 8, 24) : addr);
+      if (this.isKnown(icao, now)) return this.frame(bytes, now);
+      const t = this.once.get(icao);
+      if (this.once.size > 512) this.once.clear();
+      this.once.set(icao, now);
+      return t !== undefined && now - t <= this.keepMs ? this.frame(bytes, now) : null;
+    }
+    // nearly the address of an aircraft heard?
+    let near = '';
+    for (const k of this.known.keys()) { let d = parseInt(k, 16) ^ addr, n = 0; while (d && n <= NEAR) { d &= d - 1; n++; } if (n <= NEAR && this.isKnown(k, now)) { near = k; break; } }
+    if (!near) return null;
+    // with that address put right, the least sure of the other bits, all their combinations by their syndromes
+    let left = s, diff = parseInt(near, 16) ^ addr;
+    const unit = (i: number) => { const u = new Uint8Array(nbits / 8); u[i >> 3] = 0x80 >> (i & 7); return syndrome(u, nbits); };
+    for (let i = 31; diff; i--, diff >>= 1) if (diff & 1) { bytes[i >> 3] ^= 0x80 >> (i & 7); left ^= unit(i); }
+    const idx = Array.from({ length: nbits - 29 }, (_, k) => k < 3 ? k + 5 : k + 29).sort((a, b) => sure[a] - sure[b]).slice(0, DOUBT), syn = idx.map(unit);
+    for (let c = 0, cur = left; c < 1 << DOUBT; c++) {
+      if (c) { const b = 31 - Math.clz32(c & -c); cur ^= syn[b]; bytes[idx[b] >> 3] ^= 0x80 >> (idx[b] & 7); }   // Gray code: one bit a step
+      if (cur === 0) return this.frame(bytes, now);
+    }
+    return null;
   }
   private isKnown(icao: string, now: number): boolean {
     const t = this.known.get(icao);

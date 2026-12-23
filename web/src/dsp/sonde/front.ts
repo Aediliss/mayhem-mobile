@@ -193,6 +193,14 @@ export class SondeProcessor implements IqProcessor {
     if (now - this.lastSnap >= 500) { this.lastSnap = now; this.snapshot(now); }
   }
 
+  /**
+   * FORK: the noise beside a faint peak, dB: the middle of the bins 15 to 65 kHz away, on the quieter side. A power supply's noise
+   * stands in humps far wider than a balloon (a real antenna: three of them, 5 to 6 dB, held all three places for faint carriers).
+   */
+  private beside(db: Float32Array, k: number, binHz: number): number {
+    const a = Math.round(15_000 / binHz), b = Math.round(65_000 / binHz), mid = (x: Float32Array) => x.sort()[x.length >> 1];
+    return Math.min(mid(db.slice(Math.max(0, k - b), Math.max(1, k - a + 1))), mid(db.slice(Math.min(db.length - 1, k + a), Math.min(db.length, k + b + 1))));
+  }
   /** Carriers in the averaged spectrum: local peaks well over the median floor, inside the band. */
   private look(now: number): void {
     const N = this.N, db = new Float32Array(N);
@@ -213,6 +221,7 @@ export class SondeProcessor implements IqProcessor {
       let peak = true;
       for (let j = Math.max(0, k - reach); j <= Math.min(N - 1, k + reach); j++) if (db[j] > v || (db[j] === v && j < k)) { peak = false; break; }
       if (!peak) continue;
+      if (over < 8 && v < floor + 8 && v < this.beside(db, k, binHz) + over) continue;   // FORK
       // power-weighted center over the carrier's own width
       let w = 0, s = 0;
       for (let j = Math.max(0, k - reach); j <= Math.min(N - 1, k + reach); j++) { const p = Math.pow(10, (db[j] - floor) / 10) - 1; if (p > 0) { w += p; s += p * j; } }

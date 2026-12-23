@@ -1768,3 +1768,13 @@ for "or later" first.
   transmission. Opening the page again doubled every channel's count and minutes; it no longer does. Same recordings, before and after: 14 channels
   opened and 12 "talking" became 7 and none, also with only two demodulators. A real voice (NOAA, moved into the 2 m band) with noise added is heard down to the same
   strength as before. Live on a HackRF Pro: nothing false in two openings. Not yet run: a real repeater conversation, a weak one beside interference.
+- **Weather Balloons: a faint balloon beside interference is tried** (`web/src/dsp/sonde/front.ts`; `web/test/sonde-interference.test.ts`): a power supply's
+  noise, 5 to 6 dB high and far wider than a balloon, held all three places for faint carriers in a recording of the 400 MHz band from a real antenna. A
+  faint peak must now stand over the noise beside it. A made-up DFM mixed into that recording: at Eb/N0 7 to 8 dB it was never tried and is now
+  decoded (18 frames at 8 dB); a made-up RS41 comes through as before (39 frames of 40 at 11 dB). Hardware, not yet run: a real balloon.
+- **Flights: weaker aircraft** (`web/src/dsp/adsb-weak.ts`, `ModeS.weak()` in `modes.ts`; `web/test/adsb-weak.test.ts`): upstream's detector reads a frame as if it
+  began on a sample; at 2 MS/s a pulse is one sample long, and one that begins in between ran into its neighbor. Where it finds nothing, a second search now weighs the
+  preamble at four places in the sample, reads the bits together, and tries the ten least sure both ways when the address is that of an aircraft already heard; a new aircraft
+  needs two frames. One real aircraft in 12 s of recording: 9 messages before, 17 now (readsb, on the recording at 2.4 MS/s: 24). Made-up frames beginning
+  anywhere: 82 % before and all of them now at 20 dB, 46 % and 65 % at 12 dB. Nine minutes of noise gave none. It costs three times the
+  processor time (15 % of one core on a MacBook). Hardware, not yet run: live beside the old one with many aircraft; a phone.
