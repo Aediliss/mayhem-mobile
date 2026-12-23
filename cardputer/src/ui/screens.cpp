@@ -55,6 +55,9 @@ uint64_t step_for(sdr::Demod d) {
     }
 }
 
+/** Where Audio opens: its last frequency, or the one Spectrum's Enter chose. */
+uint64_t& last_audio_hz() { static uint64_t f = 98'100'000; return f; }
+
 // ---- Spectrum ----------------------------------------------------------------------------------------------------
 
 class SpectrumScreen final : public Screen {
@@ -85,7 +88,7 @@ public:
         if (k == LV_KEY_LEFT || k == ',') { rx.tune(rx.tuned() > kSteps[step_] ? rx.tuned() - kSteps[step_] : rx.tuned()); refresh(); return true; }
         if (k == LV_KEY_UP || k == ';') { step_ = (step_ + 1) % 4; refresh(); return true; }
         if (k == LV_KEY_DOWN) { step_ = (step_ + 3) % 4; refresh(); return true; }
-        if (k == LV_KEY_ENTER) { ui_.open(AppId::Audio); return true; }   // listen here
+        if (k == LV_KEY_ENTER) { last_audio_hz() = rx.tuned(); ui_.open(AppId::Audio); return true; }   // listen here
         return false;
     }
     void tick() override {
@@ -259,7 +262,6 @@ private:
         if (wf_) wf_->marker(column_of(rx.tuned(), rx.status().center_hz, 320));
         if (!weather_ && rx.demod() != sdr::Demod::None && !entry_.active) last_audio_hz() = rx.tuned();
     }
-    static uint64_t& last_audio_hz() { static uint64_t f = 98'100'000; return f; }
 
     /** The channel's strength from a waterfall row: the strongest column within a channel width of it. */
     static float power_at(const std::vector<float>& row, uint64_t hz, uint64_t center) {
