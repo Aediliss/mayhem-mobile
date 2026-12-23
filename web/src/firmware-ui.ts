@@ -10,6 +10,8 @@ import {
   type BoardKind, type Channel, type Identity, type LatestVersions, type Package,
 } from './firmware.js';
 import { runBackup, runFlash, type FlowHooks, type FlowResult, type StageId, type StageState, type WriteSummary } from './firmware-flow.js';
+import { copyApps } from './firmware-apps.js';   // FORK
+import { PpShell, openPortaPack } from './ppshell.js';   // FORK
 import { deleteBackup, listBackups, storeBackup, type StoredBackup } from './firmware-store.js';
 
 export interface FirmwareHost {
@@ -56,7 +58,11 @@ export class FirmwareUi {
   private view: View = 'main';
   private stages = new Map<StageId, { state: StageState; pct: number }>();
   private result: (FlowResult & { extra?: string; actions?: [string, string][] }) | null = null;
-  private apps: { version: string; pkg: Package } | null = null;
+  private apps: { version: string; pkg: Package; kind: BoardKind /* FORK */ } | null = null;
+  /** FORK: the SD card copy, once the flash holds the firmware these apps are for. */
+  private sd: { state: StageState; pct: number; line: string; stop: boolean; result: { ok: boolean; title: string; detail: string } | null } | null = null;
+  private sdFor = '';   // FORK: the serial number of the HackRF whose update offered that copy
+  private guardText = 'WRITING THE FLASH. Do not unplug the HackRF or close this page.';   // FORK
   private dfuKind: BoardKind = 'pro';
   private dfuState: { pct: number; msg: string; ok: boolean | null; zadig: boolean } = { pct: 0, msg: '', ok: null, zadig: false };
   /** The board picked for recovery, while the HackRF it booted from RAM is still to be connected. */
@@ -103,9 +109,9 @@ export class FirmwareUi {
   private draw(): void {
     const top = this.root.scrollTop;
     this.root.innerHTML = `<section class="controls settings-page fw">${!navigator.usb ? '<div class="fw-result bad"><b>This browser has no WebUSB.</b> Use Chrome or Edge on a computer or an Android phone.</div>' : ''}
-      ${this.guardOn ? '<div class="fw-banner">WRITING THE FLASH. Do not unplug the HackRF or close this page.</div>' : ''}
+      ${this.guardOn ? `<div class="fw-banner">${this.guardText /* FORK */}</div>` : ''}
       ${this.view === 'dfu' ? this.dfuHtml() : this.view === 'restore' ? this.restoreHtml() : this.mainHtml()}
-      ${this.runHtml()}
+      ${this.runHtml()}${this.appsHtml() /* FORK */}
       <div class="sset"><div class="sset-h">LOG</div><pre class="fw-log" id="fw-log">${esc(this.logLines.join('\n'))}</pre></div>
       <div class="fw-links"><a href="${RELEASES_URL}" target="_blank" rel="noopener">Mayhem releases</a><a href="${WONT_BOOT_URL}" target="_blank" rel="noopener">Will not start? (Mayhem wiki)</a><a href="https://hackrf.app" target="_blank" rel="noopener">hackrf.app (PortaRF)</a></div>
       <input type="file" id="fw-file" accept=".bin,.tar,.ppfw" hidden><input type="file" id="fw-rfile" accept=".bin" hidden>
@@ -200,7 +206,7 @@ export class FirmwareUi {
     const r = this.result;
     const res = r ? `<div class="fw-result ${r.ok ? 'ok' : 'bad'}"><b>${esc(r.title)}.</b> ${esc(r.detail)}${r.extra ?? ''}
       ${r.actions?.length ? `<div class="fw-row">${r.actions.map(([id, l]) => `<button class="chip primary" data-fw="${id}" ${this.running ? 'disabled' : ''}>${l}</button>`).join('')}</div>` : ''}</div>` : '';
-    return `<div class="sset"><div class="sset-h">PROGRESS</div>${st}<div class="fw-stat" id="fw-stat">${this.running ? 'Working...' : ''}</div>${res}</div>`;
+    return `<div class="sset"><div class="sset-h">PROGRESS</div>${st}<div class="fw-stat" id="fw-stat">${this.running && !this.sd /* FORK */ ? 'Working...' : ''}</div>${res}</div>`;
   }
 
   // ---- hooks for the runs -------------------------------------------------------------------------------------------
@@ -264,7 +270,7 @@ export class FirmwareUi {
   // ---- runs ---------------------------------------------------------------------------------------------------------
   private async run(fn: () => Promise<FlowResult | null>): Promise<void> {
     if (this.running) return;
-    this.running = true; this.result = null; this.stages.clear(); this.stat = { id: '', t0: 0 };
+    this.running = true; this.result = null; this.sd = null; /* FORK */ this.stages.clear(); this.stat = { id: '', t0: 0 };
     STAGES.forEach(([id]) => this.stages.set(id, { state: null, pct: 0 }));
     this.draw();
     let r: FlowResult | null = null;
@@ -278,19 +284,68 @@ export class FirmwareUi {
   private lastBackup: Uint8Array | null = null;
   private decorate(r: FlowResult): FlowResult & { extra?: string; actions?: [string, string][] } {
     if (r.backup) this.lastBackup = r.backup;
+    if (r.ok && this.apps && (r.written === 'complete' || r.same)) { this.sd = { state: null, pct: 0, line: '', stop: false, result: null }; this.sdFor = this.dev?.serialNumber ?? ''; }   // FORK: also when the firmware was already on it
     const actions: [string, string][] = [];
     let extra = '';
     if (!r.ok && r.next === 'restore') {
       if (r.backup) actions.push(['restore-last', 'RESTORE THE BACKUP']);
       actions.push(['dfu-view', 'DFU RECOVERY']);
     }
+    if (r.same && this.sd) actions.push(['restart', 'RESTART THE HACKRF']);   // FORK: into Mayhem, for the SD card apps
     if (r.ok && r.written === 'complete') { actions.push(['restart', 'RESTART THE HACKRF']); extra += ' Press RESTART THE HACKRF to start the new firmware (or press RESET on it).'; }
-    return { ...r, extra: esc(extra) + (r.ok && r.written === 'complete' && this.apps ? this.appsHtml() : ''), actions };
+    return { ...r, extra: esc(extra), actions };
   }
+  // FORK: the apps are copied over Mayhem's serial shell (firmware-apps.ts); saving them as a zip stays for whoever has a card reader
   private appsHtml(): string {
-    // TODO(sd-apps): copy APPS/ to the SD card over Mayhem's serial shell (fopen / fwb, as hackrf.app does) once the
-    // app has a request-and-reply serial path to the PortaPack; until then the user copies them by hand.
-    return `<div class="fw-help"><b>SD card apps.</b> Mayhem's external apps (the APPS folder on the SD card) should match the firmware. Save them, unzip, and copy the APPS folder onto the SD card, replacing the old one.<div class="fw-row"><button class="chip primary" data-fw="save-apps">SAVE SD CARD APPS (${this.apps!.pkg.apps.length} FILES)</button></div></div>`;
+    const s = this.sd, a = this.apps; if (!s || !a || this.view !== 'main') return '';
+    const n = a.pkg.apps.length, r = s.result, go = s.state === 'run', off = this.running || this.dev ? 'disabled' : '';
+    return `<div class="sset"><div class="sset-h">SD CARD APPS</div><div class="sset-note">Mayhem's external apps (the APPS folder on the SD card) only start when they match the firmware. ${this.dev ? 'First press RESTART THE HACKRF above.' : 'Leave the card in the PortaPack, wait for Mayhem\'s menu on its screen, then copy them over USB. If the browser asks, pick the PortaPack.'}</div>
+      <div class="fw-acts">
+        ${go ? `<button class="fw-act" data-fw="stop-apps" ${s.stop ? 'disabled' : ''}><b>${s.stop ? 'STOPPING...' : 'STOP'}</b><small>after the app being copied</small></button>` : `<button class="fw-act ${r?.ok ? '' : 'primary'}" data-fw="copy-apps" ${off}><b>${r && !r.ok ? 'TRY AGAIN' : 'COPY TO THE SD CARD'}</b><small>${n} apps for ${esc(a.version)}, each checked after writing</small></button>`}
+        <button class="fw-act" data-fw="save-apps" ${this.running ? 'disabled' : ''}><b>SAVE AS A ZIP</b><small>to copy the APPS folder with a card reader</small></button>
+      </div>
+      ${s.state ? `<div class="fw-stage ${s.state}" id="fw-sd"><span>SD CARD</span><i><em style="width:${s.pct}%"></em></i><b>${s.state === 'done' ? 'OK' : s.state === 'err' ? 'X' : `${Math.floor(s.pct)}%`}</b></div><div class="fw-stat" id="fw-sd-stat">${esc(s.line)}</div>` : ''}
+      ${r ? `<div class="fw-result ${r.ok ? 'ok' : 'bad'}"><b>${esc(r.title)}.</b> ${esc(r.detail)}</div>` : ''}</div>`;
+  }
+  private async copyToCard(): Promise<void> {
+    const s = this.sd, a = this.apps; if (!s || !a || this.running || this.dev) return;
+    this.running = true;
+    Object.assign(s, { state: 'run', pct: 0, line: 'Connecting to the PortaPack...', stop: false, result: null });
+    this.draw();
+    let sh: PpShell | null = null; const was = this.guardText;
+    try {
+      sh = new PpShell(await openPortaPack());
+      this.log('SD card: connected to the PortaPack');
+      s.line = 'Looking at the SD card...'; this.draw();
+      let t0 = 0;
+      s.result = await copyApps(sh, { apps: a.pkg.apps, kind: a.kind, version: a.version }, {
+        log: m => this.log(m), stopped: () => s.stop,
+        confirm: async p => {
+          const yes = await this.confirm(`<h3>COPY THE APPS TO THE SD CARD?</h3>
+            <div class="kv"><span>Apps</span><span>${p.files} for ${esc(a.version)}, ${kb(p.bytes)}</span></div>
+            <div class="kv"><span>New</span><span>${p.added}</span></div>
+            <div class="kv"><span>Replaced</span><span>${p.replaced}</span></div>
+            <p>Only these files in the APPS folder are written.${p.others ? ` ${p.others} other file${p.others === 1 ? '' : 's'} there stay${p.others === 1 ? 's' : ''} as ${p.others === 1 ? 'it is' : 'they are'}.` : ''} Do not unplug the PortaPack or use its screen until it is done.</p>`, 'COPY');
+          if (yes) { t0 = performance.now(); this.guardText = 'COPYING TO THE SD CARD. Do not unplug the PortaPack or close this page.'; s.line = 'Checking that the apps fit this Mayhem...'; this.setGuard(true); }
+          return yes;
+        },
+        progress: (d, t, i, k, name) => {
+          const secs = (performance.now() - t0) / 1000;
+          s.pct = 100 * d / t; s.line = `${i} of ${k} · ${name} · elapsed ${fmtTime(secs)}${d && secs > 3 ? ` · about ${fmtTime(secs * (t - d) / d)} left` : ''}`;
+          const el = this.root.querySelector<HTMLElement>('#fw-sd'), st = this.root.querySelector<HTMLElement>('#fw-sd-stat');
+          if (el) { el.querySelector<HTMLElement>('em')!.style.width = `${s.pct}%`; el.querySelector('b')!.textContent = `${Math.floor(s.pct)}%`; }
+          if (st) st.textContent = s.line;
+        },
+      });
+    } catch (e) {
+      const err = e as Error;
+      s.result = { ok: false, title: 'Not connected', detail: err.name === 'NotFoundError' ? 'No PortaPack was picked. If the list was empty, wait for Mayhem\'s menu on its screen and use a data cable.' : `${err.message} Close any other program or tab that uses the PortaPack, unplug it, plug it back in and try again.` };
+    }
+    await sh?.shut().catch(() => undefined);
+    this.running = false; this.guardOn = false; this.guardText = was;
+    s.state = s.result.ok ? 'done' : 'err'; s.line = ''; if (s.result.ok) s.pct = 100;
+    this.log(`SD card: ${s.result.title}. ${s.result.detail}`);
+    this.draw();
   }
 
   private need(): { f: HackRfFlasher; dev: { board: NonNullable<Identity['board']>; version: string } } | null {
@@ -313,7 +368,7 @@ export class FirmwareUi {
         catch (e) { return { ok: false, written: 'nothing', title: 'Not written', detail: `${(e as Error).message} Nothing was written.`, next: 'none' }; }
         this.log('iPhone support (NetRF) patched into the download');
       }
-      this.apps = { version, pkg };
+      this.apps = { version, pkg, kind: n.dev.board.kind /* FORK */ };
       const label = `Mayhem ${version} (${channel})${withNetrf ? ' with iPhone support' : ''}`;
       const warning = this.ident?.netrfRunning && !withNetrf ? 'iPhone support (NetRF) is on it now. This update puts back the stock HackRF mode, so an iPhone can no longer use it. Choose an update + IPHONE SUPPORT to keep it.' : undefined;
       return runFlash(n.f, n.dev, { label, kind: 'mayhem', warning, build: () => ({ img }) }, this.hooks());
@@ -342,7 +397,7 @@ export class FirmwareUi {
     const n = this.need(); if (!n) return;
     await this.run(async () => {
       let img = new Uint8Array(await file.arrayBuffer());
-      if (isTar(img)) { const p = unpackPpfw(img); img = p.firmware; this.apps = { version: file.name, pkg: p }; this.log(`${file.name}: ${p.firmwareName} and ${p.apps.length} SD card apps`); }
+      if (isTar(img)) { const p = unpackPpfw(img); img = p.firmware; this.apps = p.apps.length ? { version: /^portapack-mayhem_(.+)\.bin$/i.exec(p.firmwareName)?.[1] ?? file.name, pkg: p, kind: n.dev.board.kind } : null; /* FORK */ this.log(`${file.name}: ${p.firmwareName} and ${p.apps.length} SD card apps`); }
       else this.apps = null;
       const c = checkImage(img, n.dev.board);
       if (!c.ok) return { ok: false, written: 'nothing', title: 'Not written', detail: `${c.reason} Nothing was written.`, next: 'none' };
@@ -417,6 +472,7 @@ export class FirmwareUi {
     if (!d.opened) await d.open();
     if (!d.configuration) await d.selectConfiguration(1);
     this.dev = d;
+    if (this.sd && this.sdFor !== (d.serialNumber ?? '')) { this.sd = null; this.apps = null; this.result = null; }   // FORK: another HackRF, so not the one these apps were fetched for
     this.flasher = new HackRfFlasher(d);
     this.status = 'Reading the board...'; this.draw();
     try { this.ident = await identify(this.flasher, d); }
@@ -482,6 +538,7 @@ export class FirmwareUi {
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-fw]'); if (!t || (t as HTMLButtonElement).disabled) return;
     const a = t.dataset.fw!;
     if (a === 'yes' || a === 'no') { const c = this.confirmAsk; this.confirmAsk = null; this.draw(); c?.resolve(a === 'yes'); return; }
+    if (a === 'stop-apps' && this.sd) { this.sd.stop = true; this.draw(); return; }   // FORK
     if (this.running) return;
     switch (a) {
       case 'connect': await this.connect(); break;
@@ -519,6 +576,7 @@ export class FirmwareUi {
         this.log('Restart sent. Mayhem starts in a few seconds.');
         break;
       }
+      case 'copy-apps': await this.copyToCard(); break;   // FORK
       case 'save-apps': if (this.apps) saveFile(makeZip(this.apps.pkg.apps), `mayhem-sd-apps-${this.apps.version.replace(/[^\w.-]+/g, '_')}.zip`, 'application/zip'); break;
     }
   }
