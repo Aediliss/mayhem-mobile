@@ -12,6 +12,7 @@ import { Retuner } from '../sweep.js';
 import { makeDecoders, type ChannelDecoder } from './bank.js';
 import { SondeTracker } from './track.js';
 import type { SondeFrame } from './types.js';
+import { PLAIN_MS, SOFT_TYPES, SoftBank } from './soft.js'; // FORK: the two-tone sondes, heard 6 to 15 dB further down
 
 export interface SondeBand { id: string; title: string; lo: number; hi: number }
 export const SONDE_BANDS: SondeBand[] = [
@@ -44,20 +45,37 @@ class Channel {
   readonly decoders: ChannelDecoder[];
   openedMs: number; lastCarrierMs: number; lastDecodeMs = 0; frames = 0; level = 0; lastType = '';
   private clock = 0;
+  // FORK: on the 400 MHz band the two-tone types go to soft.ts, the rest stay on the discriminator. Once a type decodes, the
+  // other half rests. `plainMs`: since when the carrier has shown no modulation at all (0 = it does).
+  private readonly soft: SoftBank | null; private by: ChannelDecoder | null = null; private cur: ChannelDecoder | null = null;
+  private softN = 0; plainMs = 0;
   constructor(public hz: number, private center: number, rate: number, now: number, band: string, sink: (f: SondeFrame, ch: Channel) => void) {
     const [cut, want] = CH_WIDTH[band] ?? CH_WIDTH['400'];
     this.ddc = new Ddc(cut, want, 63);
     this.ddc.reset(rate);
     this.ddc.offsetHz = hz - center;
     this.openedMs = now; this.lastCarrierMs = now;
-    this.decoders = makeDecoders(this.ddc.outRate, f => { this.lastDecodeMs = this.clock; this.frames++; this.lastType = f.type; sink(f, this); });
+    // FORK: as upstream has it, except that `by` remembers which decoder it was and the soft types are left out
+    const got = (f: SondeFrame) => { this.lastDecodeMs = this.clock; this.frames++; this.lastType = f.type; this.by = this.cur; sink(f, this); };
+    this.soft = band === '400' ? new SoftBank(this.ddc.outRate, cut, got) : null;
+    this.decoders = makeDecoders(this.ddc.outRate, got).filter(d => !this.soft || !SOFT_TYPES.has(d.name));
   }
   retarget(center: number): void { this.center = center; this.ddc.offsetHz = this.hz - center; }
+  // FORK: move the channel by `hz`, the soft modems told
+  private shift(hz: number): void { this.hz += hz; this.ddc.offsetHz = this.hz - this.center; this.soft?.moved(hz); }
   push(re: Float32Array, im: Float32Array, n: number, now: number): void {
     this.clock = now;
     const m = this.ddc.maxOut(n);
     if (this.oi.length < m) { this.oi = new Float32Array(m); this.oq = new Float32Array(m); }
     const k = this.ddc.push(re, im, n, this.oi, this.oq);
+    // FORK: the soft modems, unless a discriminator type has this channel
+    const soft = this.soft, others = this.by !== null && now - this.lastDecodeMs < 60_000;
+    if (soft && !others) {
+      this.cur = null; soft.push(this.oi, this.oq, k);
+      if (soft.finder.looks > 30 && !this.lastDecodeMs && soft.finder.plain()) this.plainMs ||= now; else this.plainMs = 0;
+      if ((this.softN += k) >= this.ddc.outRate) { this.softN = 0; const off = soft.offset(); if (off !== null && Math.abs(off) > 400) this.shift(Math.round(off * 0.8)); }
+      if (soft.has) return;
+    }
     for (const dec of this.decoders) if (dec.hz !== undefined) dec.hz = this.hz;
     let pi = this.pi, pq = this.pq;
     for (let i = 0; i < k; i++) {
@@ -66,13 +84,13 @@ class Channel {
       const d = Math.atan2(b * pi - a * pq, a * pi + b * pq);
       pi = a; pq = b;
       this.afcAcc += d; this.afcN++;
-      for (const dec of this.decoders) dec.push(d);
+      for (const dec of this.decoders) { if (others && dec !== this.by) continue; this.cur = dec; dec.push(d); } // FORK: `cur`, and one type at a time
     }
     this.pi = pi; this.pq = pq;
     // frequency tracking: a sonde drifts kHz as it cools; re-center when the mean offset passes 1.2 kHz
     if (this.afcN >= this.ddc.outRate) {
       const off = this.afcAcc / this.afcN * this.ddc.outRate / (2 * Math.PI);
-      if (Math.abs(off) > 1200) { this.hz += Math.round(off * 0.8); this.ddc.offsetHz = this.hz - this.center; }
+      if (Math.abs(off) > 1200) this.shift(Math.round(off * 0.8)); // FORK: shift() tells the soft modems too
       this.afcAcc = 0; this.afcN = 0;
     }
   }
@@ -155,6 +173,8 @@ export class SondeProcessor implements IqProcessor {
   /** Carriers in the averaged spectrum: local peaks well over the median floor, inside the band. */
   private look(now: number): void {
     const N = this.N, db = new Float32Array(N);
+    // FORK: the soft modems still read a DFM that stands 5 dB over the noise here; a good average keeps the noise itself out
+    const over = this.band.id === '400' && this.accFrames >= 16 ? 4.5 : 8;
     for (let k = 0; k < N; k++) { const j = (k + N / 2) % N; db[k] = 10 * Math.log10(this.acc[j] / this.accFrames + 1e-20); }
     this.acc.fill(0); this.accFrames = 0;
     const sorted = Float32Array.from(db).sort(), floor = sorted[N >> 1];
@@ -165,7 +185,7 @@ export class SondeProcessor implements IqProcessor {
     for (let k = edge; k < N - edge; k++) {
       if (Math.abs(k - N / 2) <= dc) continue;
       const v = db[k];
-      if (v < floor + 8) continue;
+      if (v < floor + over) continue; // FORK: was + 8
       let peak = true;
       for (let j = Math.max(0, k - reach); j <= Math.min(N - 1, k + reach); j++) if (db[j] > v || (db[j] === v && j < k)) { peak = false; break; }
       if (!peak) continue;
@@ -187,9 +207,11 @@ export class SondeProcessor implements IqProcessor {
       const ch = this.chans.find(c => Math.abs(c.hz - f.hz) < this.mergeHz);
       if (ch) { ch.lastCarrierMs = now; ch.level = f.lvl; continue; }
       const key = Math.round(f.hz / 5000) * 5000;
-      if ((this.banned.get(key) ?? 0) > now) continue;
-      const times = (this.seen.get(key) ?? 0) + 1;
+      // FORK: both by distance: a carrier on the edge between two 5 kHz steps (402.4975 MHz) flipped from one to the other
+      if (this.aside(f.hz, now)) continue;
+      const times = Math.max(this.seen.get(key) ?? 0, this.seen.get(key - 5000) ?? 0, this.seen.get(key + 5000) ?? 0) + 1;
       seen.set(key, times);
+      if (f.lvl < 8 && this.chans.filter(c => !c.lastDecodeMs && c.level < 8).length >= 3) continue; // FORK: at most three faint ones on trial
       if (times >= 2 && this.chans.length >= MAX_CH) {
         // full: a clearly stronger carrier takes the place of the weakest channel that has not decoded
         let weak: Channel | null = null;
@@ -207,16 +229,24 @@ export class SondeProcessor implements IqProcessor {
     this.chans = this.chans.filter(c => {
       const quietCarrier = now - c.lastCarrierMs > 15_000, quietDecode = now - Math.max(c.lastDecodeMs, c.openedMs) > 15_000;
       if (quietCarrier && quietDecode) return false;
-      if (!c.lastDecodeMs && now - c.openedMs > 45_000) { this.banned.set(Math.round(c.hz / 5000) * 5000, now + 180_000); return false; }
+      // FORK: a bare carrier (no modulation at all) goes sooner, and is looked at again sooner
+      const plain = c.plainMs > 0 && now - c.plainMs > PLAIN_MS;
+      if (!c.lastDecodeMs && (plain || now - c.openedMs > 45_000)) { this.banned.set(c.hz, now + (plain ? 60_000 : 180_000)); return false; }
       return true;
     });
+  }
+
+  /** FORK: whether a carrier here was set aside a short while ago. */
+  private aside(hz: number, now: number): boolean {
+    for (const [at, until] of this.banned) { if (until <= now) this.banned.delete(at); else if (Math.abs(at - hz) < this.mergeHz / 5) return true; }
+    return false;
   }
 
   /** A narrow radio: step through the band's windows; stay while a sonde decodes or a fresh carrier is being tried. */
   private hop(now: number, n: number): void {
     if (this.windows.length < 2) return;
     const decoding = this.chans.some(c => c.lastDecodeMs && now - c.lastDecodeMs < 30_000);
-    const trying = this.chans.some(c => !c.lastDecodeMs && now - c.openedMs < 12_000);
+    const trying = this.chans.some(c => !c.lastDecodeMs && now - c.openedMs < 12_000 && !(c.plainMs && now - c.plainMs > 2000)); // FORK: a bare carrier is no reason to wait
     // a balloon others are hearing (SondeHub) says where to listen: step only through the windows that hold one
     // (inner ±0.9 MHz), and through the whole band when nothing is reported. A carrier being tried here holds the
     // window only when this window is one of those (local interference kept it parked away from a reported balloon).
