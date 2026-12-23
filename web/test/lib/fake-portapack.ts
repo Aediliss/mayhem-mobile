@@ -118,7 +118,7 @@ export class FakePortaPack {
       configuration: { interfaces: [{ interfaceNumber: 0, alternate: { interfaceClass: 2, endpoints: [] } }, { interfaceNumber: 1, alternate: { interfaceClass: 10, endpoints: [end('in', 2), end('out', 1)] } }] },
       async open() { open = true; }, async close() { open = false; wake?.(); },
       async claimInterface(n: number) { if (mac && n === 0) throw new Error('Unable to claim interface.'); claimed.push(n); },
-      async controlTransferOut(s: USBControlTransferParameters) { control.push(`${s.request}:${s.value}:${s.recipient}`); pp.attach(b => { q.push(b); wake?.(); }, () => { open = false; wake?.(); }); return { status: 'ok' }; },
+      async controlTransferOut(s: USBControlTransferParameters) { control.push(`${s.request}:${s.value}:${s.recipient}`); if (s.request === 0x22) pp.attach(b => { q.push(b); wake?.(); }, () => { open = false; wake?.(); }); return { status: 'ok' }; },
       async transferOut(n: number, b: Uint8Array) { if (pp.dead || n !== 1 || !claimed.includes(1)) throw new Error('gone'); pp.feed(b); return { status: 'ok' }; },
       async transferIn() { while (!q.length) { if (!open) throw new Error('closed'); await new Promise<void>(r => { wake = r; }); } const b = q.shift()!; return { status: 'ok', data: new DataView(b.buffer, b.byteOffset, b.length) }; },
     };

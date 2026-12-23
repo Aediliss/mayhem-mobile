@@ -77,6 +77,7 @@ export async function usbLink(d: USBDevice): Promise<PpLink> {
       // The shell starts once the control line state is set. Where the system keeps the control interface (macOS), the
       // same request addressed to the device gets through (as portapackViaWebUsb in main.ts does).
       const recipient = await d.claimInterface(comm.interfaceNumber).then(() => 'interface' as const, () => 'device' as const);
+      await d.controlTransferOut({ requestType: 'class', recipient, request: 0x20, value: 0, index: comm.interfaceNumber }, new Uint8Array([0x00, 0xc2, 0x01, 0x00, 0, 0, 8])).catch(() => undefined);   // 115200 8N1
       await d.controlTransferOut({ requestType: 'class', recipient, request: 0x22, value: 3, index: comm.interfaceNumber }).catch(() => undefined);
     }
     const box = new Inbox(); let open = true;

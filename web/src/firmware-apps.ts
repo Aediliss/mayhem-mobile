@@ -63,6 +63,14 @@ async function writeApp(sh: PpShell, path: string, data: Uint8Array, at: (n: num
   }
   throw new Error(`${path.slice(DIR.length + 1)} did not read back the same after two writes. The SD card may be failing.`);
 }
+/** A name for the test file that no file of the person's has. One a cut-off copy of ours left behind is used again. */
+async function probePath(sh: PpShell, data: Uint8Array): Promise<string> {
+  for (let i = 1; i <= 9; i++) {
+    const path = `${DIR}/${PROBE}${i > 1 ? i : ''}.ppma`, size = await sh.size(path);
+    if (!size || (size >= HEAD && await holds(sh, path, blank, 0)) || (size === data.length && await holds(sh, path, data, 0))) return path;
+  }
+  throw new Error(`The APPS folder already has files named ${PROBE}.ppma to ${PROBE}9.ppma.`);
+}
 const listed = async (sh: PpShell) => new Set((await sh.cmd('applist', 30_000)).toLowerCase().split(/\s+/));   // some rows come without a line end; a file keeps the case it had
 
 export async function copyApps(sh: PpShell, pkg: { apps: TarEntry[]; kind: BoardKind; version: string }, h: AppsHooks): Promise<AppsResult> {
@@ -89,9 +97,10 @@ export async function copyApps(sh: PpShell, pkg: { apps: TarEntry[]; kind: Board
     if (!(await h.confirm(plan))) return no('Canceled', 'Nothing was written.');
 
     if (dir === null) { await sh.ok(`mkdir ${DIR}`, 'Making the APPS folder'); h.log('SD card: made the APPS folder'); }
-    writing = `${DIR}/${PROBE}.ppma`;
-    await writeApp(sh, writing, probe.data, () => undefined, h.log);
-    const fits = (await listed(sh)).has(PROBE);
+    const test = await probePath(sh, probe.data);
+    writing = test;
+    await writeApp(sh, test, probe.data, () => undefined, h.log);
+    const fits = (await listed(sh)).has(test.slice(DIR.length + 1, -5));
     await sh.ok(`unlink ${writing}`, 'Removing the test file'); writing = '';
     if (!fits) return no('Not copied', `The Mayhem running on the PortaPack is not ${pkg.version}, the one these apps are for. Restart it so the new firmware starts, then try again. None of your files were changed.`);
     h.log(`SD card: this Mayhem takes the apps of ${pkg.version}`);

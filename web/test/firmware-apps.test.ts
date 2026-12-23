@@ -63,6 +63,11 @@ test('a Mayhem of another version is found out before any app is touched', async
   assert.equal(r.ok, false); assert.match(r.detail, /is not v2\.4\.0.*None of your files were changed/);
   assert.deepEqual([...pp.sd], [['/APPS/snake.ppma', old]]);
 });
+test('a file of yours that has the test file\'s name is neither written nor deleted', async () => {
+  const pp = new FakePortaPack(), mine = app('x.ppma', 2000, 77).data; pp.sd.set('/APPS/MMCHECK.ppma', mine);
+  const sh = await shell(pp), r = await copyApps(sh, pkg, hooks()); await sh.shut();
+  assert.equal(r.ok, true, r.detail); assert.equal(pp.sd.get('/APPS/MMCHECK.ppma'), mine); assert.ok(!pp.sd.has('/APPS/mmcheck2.ppma')); holdsAll(pp);
+});
 test('a bad write is written again; a card that keeps failing says so and leaves no half app', async () => {
   const once = new FakePortaPack(); once.spoilWrites = 3;
   let sh = await shell(once), r = await copyApps(sh, pkg, hooks()); await sh.shut();
@@ -128,7 +133,7 @@ test('names that would not fit the shell are refused before anything is sent', a
 test('over WebUSB too, with the control interface free or kept by the system', async () => {
   for (const mac of [false, true]) {
     const pp = new FakePortaPack(), d = pp.usb(mac), sh = new PpShell(await usbLink(d), 5), r = await copyApps(sh, pkg, hooks()); await sh.shut();
-    assert.equal(r.ok, true, r.detail); holdsAll(pp); assert.deepEqual(d.control, [`34:3:${mac ? 'device' : 'interface'}`]); assert.equal(d.opened, false);
+    assert.equal(r.ok, true, r.detail); holdsAll(pp); assert.deepEqual(d.control, ['32:0:', '34:3:'].map(c => c + (mac ? 'device' : 'interface'))); assert.equal(d.opened, false);
   }
 });
 test('Web Serial on a computer, WebUSB on Android; a device already allowed is not asked for again', async () => {
