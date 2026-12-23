@@ -101,6 +101,8 @@ export interface VoiceSet {
   list: readonly number[]; halfHz: number; splatterHz: number; tracker: TrackerPlan;
   /** FORK: the band beside a channel, from and to this far from its center (Hz): noise that stands up there too is no voice (see [humpBeside]). */
   besideHz?: readonly [number, number];
+  /** FORK: a station's carrier holds at least this share of its signal's power (CbProbe.carrierShare); not looked at when left out. */
+  carrierShare?: number;
 }
 /** FORK: noise beside a channel this much over the span's, dB, is a hump of interference; a voice must stand this much over it, or the whole channel with its carrier this much. */
 const HUMP_DB = 3, OVER_HUMP_DB = 5, CARRIER_OVER_HUMP_DB = 8;
@@ -347,7 +349,7 @@ export class VoiceWatch extends ChannelWatch<CbProbe> {
   private voiced(o: Open<CbProbe>): boolean {
     const p = o.probe, hz = o.hz;
     // the audio must carry a voice too: a carrier with nothing on it measures as AM all the same
-    if (!p || !o.talk || !p.readable()) return false;
+    if (!p || !o.talk || !p.readable() || this.smeared(p)) return false;
     const m = p.measuredMode(), own = this.st[this.chOf(hz) - 1];
     const busy = (f: number) => { const ch = this.chOf(f); if (!ch) return false; const n = this.st[ch - 1];
       return [...this.opens.values()].some(o => o.hz === f) || (!!own && n.sigDb >= own.sigDb + SPLATTER_FACING_DB); };
@@ -356,7 +358,9 @@ export class VoiceWatch extends ChannelWatch<CbProbe> {
     return true;
   }
   /** A readable station's carrier, or a clear sideband, on which no voice has been heard yet: a steady carrier. */
-  private carrierOnly(o: Open<CbProbe>): boolean { return !!o.probe && !o.talk && o.probe.readable(); }
+  private carrierOnly(o: Open<CbProbe>): boolean { return !!o.probe && !o.talk && o.probe.readable() && !this.smeared(o.probe); }
+  /** FORK: a line that wanders too far to be a transmitter's carrier. */
+  private smeared(p: CbProbe): boolean { return p.carrierShare < (this.set.carrierShare ?? 0); }
   /** An opening that never measured as a voice: gone without a trace, and its channel held shut a while. */
   private drop(o: Open<CbProbe>, now: number): void {
     const s = this.st[this.chOf(o.hz) - 1];
