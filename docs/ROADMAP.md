@@ -1651,3 +1651,9 @@ for "or later" first.
   switches in its own panel; two dongles with one serial number get a panel each. Hardware, not yet run: H4M Pro and an
   RTL-SDR Blog V3 on separate USB ports; Search 144-148 MHz on one, tap a hit, hear it on the other; watch for lost
   samples on a hub.
+- **ESP32 watcher** (`web/src/multi/espsdr.ts`, `watcher.ts`; tests in `web/test/multi.test.ts`): an ESP32 running
+  ESPARGOS's ESP-SDR firmware gets a panel beside the radios (Web Serial): 2.4 GHz, and 5 GHz on a C5, as a line and a
+  waterfall, the strongest signal named by Wi-Fi channel, busy channels in the combined list. The board computes the
+  spectrum (`SPEC`); no app decodes from it. Protocol from esp-sdr / esp-web-sdr (both GPL-3.0). Checked against a
+  pretend board. Hardware, not yet run: each chip on native USB and on a UART bridge; download a file over Wi-Fi and see
+  that channel light up; unplug and TRY AGAIN.

@@ -9,7 +9,9 @@ import { RTLSDR_FILTERS, RTLSDR_READY, isRtlSdr } from '../rtlsdr.js';
 import { loadSkin } from '../theme.js';
 import type { DeckApi, Shell } from './deck.js';
 import { FIRST_APP } from './entry.js';
+import { ESP_FILTERS, type SerialLike } from './espsdr.js';
 import { HeardList, comesBack, familyOf, heldBy, isSerialId, listenerFor, openingPanels, radioIds, readPanels, runnerFor, type DeckState, type Panel } from './plan.js';
+import { Watcher } from './watcher.js';
 
 /** Panels at most: each is a whole receiver. */
 const MAX = 4;
@@ -18,6 +20,8 @@ interface Live extends Panel { el: HTMLElement; frame: HTMLIFrameElement; state:
 
 const $ = (id: string) => document.getElementById(id)!;
 const q = (s: string, el: ParentNode = document) => el.querySelector<HTMLElement>(s)!;
+/** ESP32 boards watching 2.4 / 5 GHz; numbered with the radios, not reopened by themselves (opening a port can restart a board). */
+let boards: Watcher[] = [];
 let panels: Live[] = [], heardPanel = 0, front = 0, nextN = 1;
 const heard = new HeardList();
 let listDirty = false;
@@ -69,7 +73,7 @@ async function close(p: Live): Promise<void> {
   await Promise.race([api(p)?.stop(), new Promise(r => setTimeout(r, 6000))]);
   p.frame.remove(); p.el.remove();
   panels = panels.filter(x => x !== p); heard.drop(p.n); listDirty = true;
-  if (front === p.n) front = panels[0]?.n ?? 0;
+  if (front === p.n) front = panels[0]?.n ?? boards[0]?.n ?? 0;
   save();
   if (heardPanel === p.n) hear(panels[0]?.n ?? 0); else draw();
 }
@@ -107,7 +111,7 @@ const shell: Shell = {
 (window as unknown as { mmShell: Shell }).mmShell = shell;
 
 function draw(): void {
-  $('none').hidden = panels.length > 0;
+  $('none').hidden = panels.length + boards.length > 0;
   const listOn = $('all').classList.contains('on');
   for (const p of panels) {
     const s = p.state, on = p.n === heardPanel;
@@ -118,8 +122,9 @@ function draw(): void {
     const h = q('[data-hear]', p.el); h.textContent = on ? 'SOUND ON' : 'HEAR'; h.classList.toggle('on', on); h.setAttribute('aria-pressed', String(on));
     q('[data-send]', p.el).hidden = panels.length < 2 || !s?.running;
   }
+  for (const w of boards) w.el.classList.toggle('back', w.n !== front);
   $('list').hidden = !listOn; $('list').classList.toggle('back', front !== 0);
-  const tabs = $('tabs'), want = [...panels.map(p => [p.n, `${p.n} ${nameOf(p)}`] as const), ...(listOn ? [[0, 'Combined list'] as const] : [])];
+  const tabs = $('tabs'), want = [...panels.map(p => [p.n, `${p.n} ${nameOf(p)}`] as const), ...boards.map(w => [w.n, `${w.n} ${w.name}`] as const), ...(listOn ? [[0, 'Combined list'] as const] : [])];
   while (tabs.children.length > want.length) tabs.lastChild!.remove();
   want.forEach(([n, text], i) => {
     const b = (tabs.children[i] ?? tabs.appendChild(document.createElement('button'))) as HTMLButtonElement;
@@ -142,7 +147,7 @@ function drawList(): void {
 }
 
 async function addRadio(): Promise<void> {
-  if (panels.length >= MAX) { say(`${MAX} radios is the most this page runs.`, undefined, 6000); return; }
+  if (panels.length + boards.length >= MAX) { say(`${MAX} radios is the most this page runs.`, undefined, 6000); return; }
   let d: USBDevice;
   try { d = await navigator.usb.requestDevice({ filters: [...HACKRF_FILTERS, MAYHEM_SERIAL_FILTER, ...(RTLSDR_READY ? RTLSDR_FILTERS : []), ...PLUTO_FILTERS] }); } catch { return; /* chooser closed */ }
   const ds = await navigator.usb.getDevices(), id = radioIds(ds)[ds.indexOf(d)];
@@ -152,11 +157,29 @@ async function addRadio(): Promise<void> {
   front = add(id, null).n; draw();
 }
 
+type Serial = { requestPort(o: unknown): Promise<SerialLike> };
+const serial = (navigator as unknown as { serial?: Serial }).serial;
+const inUse = new WeakSet<SerialLike>();
+async function addBoard(): Promise<void> {
+  if (panels.length + boards.length >= MAX) { say(`${MAX} panels is the most this page runs.`, undefined, 6000); return; }
+  let port: SerialLike;
+  try { port = await serial!.requestPort({ filters: ESP_FILTERS }); } catch { return; /* chooser closed */ }
+  if (inUse.has(port)) { say('That board has a panel already.', undefined, 6000); return; }
+  inUse.add(port);
+  const n = nextN++, w: Watcher = new Watcher(n, port, text => { listDirty = heard.add(n, { t: new Date().toISOString(), app: 'esp32', kind: 'line', text }) || listDirty; }, () => draw(), async () => {
+    await w.close(); inUse.delete(port); w.el.remove(); boards = boards.filter(x => x !== w); heard.drop(n); listDirty = true;
+    if (front === n) front = panels[0]?.n ?? boards[0]?.n ?? 0;
+    draw();
+  });
+  boards.push(w); front = n; $('stage').insertBefore(w.el, $('list')); w.start(); draw();
+}
+
 async function start(): Promise<void> {
   loadSkin();
   $('add').onclick = $('add2').onclick = () => void addRadio();
-  $('back').onclick = async () => { await Promise.all(panels.map(p => Promise.race([api(p)?.stop(), new Promise(r => setTimeout(r, 4000))]))); location.href = './'; };
-  $('all').onclick = () => { const on = $('all').classList.toggle('on'); front = on ? 0 : panels[0]?.n ?? 0; listDirty = true; draw(); drawList(); };
+  $('esp').hidden = !serial; $('esp').onclick = () => void addBoard();
+  $('back').onclick = async () => { await Promise.all([...boards.map(w => w.close()), ...panels.map(p => Promise.race([api(p)?.stop(), new Promise(r => setTimeout(r, 4000))]))]); location.href = './'; };
+  $('all').onclick = () => { const on = $('all').classList.toggle('on'); front = on ? 0 : panels[0]?.n ?? boards[0]?.n ?? 0; listDirty = true; draw(); drawList(); };
   $('clear').onclick = () => { heard.clear(); listDirty = true; drawList(); };
   q('[data-no]', $('say')).onclick = () => { $('say').hidden = true; };
   if (!('usb' in navigator)) { $('none').hidden = false; q('#none p').textContent = 'This browser cannot talk to USB radios. Use Chrome or Edge.'; ($('add') as HTMLButtonElement).disabled = ($('add2') as HTMLButtonElement).disabled = true; return; }
@@ -168,7 +191,7 @@ async function start(): Promise<void> {
   // a radio plugged in later that no panel is waiting for gets one of its own
   navigator.usb.addEventListener('connect', () => setTimeout(async () => {
     const switching = panels.some(p => isSerialId(p.radio));
-    for (const id of await here()) if (heldBy(panels, 0, id) === '' && panels.length < MAX && !(switching && familyOf(id) === 'hackrf')) add(id, null);
+    for (const id of await here()) if (heldBy(panels, 0, id) === '' && panels.length + boards.length < MAX && !(switching && familyOf(id) === 'hackrf')) add(id, null);
   }, 1500));
   setInterval(() => {
     let changed = false;

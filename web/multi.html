@@ -28,6 +28,9 @@
     .ph > div { flex: 1; min-width: 0; } .ph b, .ph small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ph small { color: var(--muted); }
     .no { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--line); } .pn.live .no { background: #3ddc84; color: #06101f; }
     iframe { flex: 1; width: 100%; border: 0; background: var(--paper); }
+    .ebody { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; } .ebody p { margin: 0; line-height: 1.5; } .ebody a { color: var(--accent); }
+    .esp.off .ebody > :not(.esay) { display: none; } .esay button { margin: 10px 0; } .chips { display: flex; flex-wrap: wrap; gap: 6px; } .etop { color: var(--accent2); font-weight: 700; } .enote { color: var(--muted); }
+    .eline, .efall { width: 100%; background: #05070c; border: 1px solid var(--line); border-radius: 8px; } .eline { height: 150px; flex: none; } .efall { flex: 1; min-height: 160px; } .eaxis { display: flex; justify-content: space-between; color: var(--muted); }
     #list { display: flex; flex-direction: column; flex: 0 0 340px; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
     #list header { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; } #list header b { flex: 1; }
     #rows { flex: 1; overflow: auto; } .row { display: grid; grid-template-columns: 22px 1fr; gap: 8px; padding: 7px 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .row small { color: var(--muted); }
@@ -40,7 +43,7 @@
   </style>
 </head>
 <body>
-  <div id="top"><b>SEVERAL RADIOS</b><button id="add">ADD A RADIO</button><button id="all">COMBINED LIST</button><button id="back">ONE RADIO</button></div>
+  <div id="top"><b>SEVERAL RADIOS</b><button id="add">ADD A RADIO</button><button id="esp" title="An ESP32 board with the ESP-SDR firmware, watching 2.4 GHz">ADD AN ESP32</button><button id="all">COMBINED LIST</button><button id="back">ONE RADIO</button></div>
   <div id="say" role="status" hidden><span></span><button data-yes></button><button data-no aria-label="close">✕</button></div>
   <div id="tabs"></div>
   <main id="stage">

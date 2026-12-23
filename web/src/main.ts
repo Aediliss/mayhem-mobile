@@ -15480,7 +15480,7 @@ function syncKeepAwake(): void {
   const on = !!radio?.running;
   if (on && !awakeAsked && navigator.locks) {
     awakeAsked = true;
-    void navigator.locks.request('mayhem-radio', () => new Promise<void>(r => { awakeRelease = r; })).catch(() => { awakeAsked = false; });
+    void navigator.locks.request(deck ? `mayhem-radio-${deck.n}` : 'mayhem-radio' /* FORK: one per panel, or the second waits forever */, () => new Promise<void>(r => { awakeRelease = r; })).catch(() => { awakeAsked = false; });
   }
   if (!on && awakeRelease) { awakeRelease(); awakeRelease = null; awakeAsked = false; }
   const tone = on && document.hidden && audioCtx?.state === 'running';
