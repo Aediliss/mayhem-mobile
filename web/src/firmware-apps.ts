@@ -51,6 +51,12 @@ async function writeApp(sh: PpShell, path: string, data: Uint8Array, at: (n: num
     await sh.open(path);
     await sh.seek(0);
     await put(sh, blank, tick);
+    await sh.ok('fsync', 'Writing to the SD card');   // until then a new file is an empty one on the card
+    // Room for all of it first: a seek past the end takes the space, and a full card is then a plain refusal. Found out
+    // in the middle of a write, it would leave the rest of that data to be read as typed commands.
+    try { await sh.seek(data.length); }
+    catch (e) { if (e instanceof PpRefused && /bad seek|disk full/.test(e.reply)) throw new Error(`The SD card is full: no room for ${path.slice(DIR.length + 1)}.`); throw e; }
+    await sh.seek(HEAD);
     await put(sh, data.subarray(HEAD), tick);
     await sh.ok('ftruncate', 'Cutting the old file to length');
     await sh.close();
@@ -63,11 +69,12 @@ async function writeApp(sh: PpShell, path: string, data: Uint8Array, at: (n: num
   }
   throw new Error(`${path.slice(DIR.length + 1)} did not read back the same after two writes. The SD card may be failing.`);
 }
-/** A name for the test file that no file of the person's has. One a cut-off copy of ours left behind is used again. */
+/** A name for the test file that no file of the person's has. One that a cut-off copy of ours
+ *  left with its first bytes still blank is used again; anything else, even an empty file, is not ours to touch. */
 async function probePath(sh: PpShell, data: Uint8Array): Promise<string> {
   for (let i = 1; i <= 9; i++) {
     const path = `${DIR}/${PROBE}${i > 1 ? i : ''}.ppma`, size = await sh.size(path);
-    if (!size || (size >= HEAD && await holds(sh, path, blank, 0)) || (size === data.length && await holds(sh, path, data, 0))) return path;
+    if (size === null || (size >= HEAD && await holds(sh, path, blank, 0))) return path;
   }
   throw new Error(`The APPS folder already has files named ${PROBE}.ppma to ${PROBE}9.ppma.`);
 }

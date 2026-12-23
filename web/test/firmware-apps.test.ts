@@ -68,6 +68,13 @@ test('a file of yours that has the test file\'s name is neither written nor dele
   const sh = await shell(pp), r = await copyApps(sh, pkg, hooks()); await sh.shut();
   assert.equal(r.ok, true, r.detail); assert.equal(pp.sd.get('/APPS/MMCHECK.ppma'), mine); assert.ok(!pp.sd.has('/APPS/mmcheck2.ppma')); holdsAll(pp);
 });
+test('nor is an empty one, or one that is the same as the test app', async () => {
+  for (const mine of [new Uint8Array(0), apps[4].data.slice()]) {
+    const pp = new FakePortaPack(); pp.sd.set('/APPS/mmcheck.ppma', mine);
+    const sh = await shell(pp), r = await copyApps(sh, pkg, hooks()); await sh.shut();
+    assert.equal(r.ok, true, r.detail); assert.equal(pp.sd.get('/APPS/mmcheck.ppma'), mine);
+  }
+});
 test('a bad write is written again; a card that keeps failing says so and leaves no half app', async () => {
   const once = new FakePortaPack(); once.spoilWrites = 3;
   let sh = await shell(once), r = await copyApps(sh, pkg, hooks()); await sh.shut();
@@ -91,18 +98,20 @@ test('unplugged at any moment, no app cut short can be started, and a second go 
     const sh = await shell(pp), r = await copyApps(sh, pkg, hooks()); await sh.shut();
     if (r.ok) { holdsAll(pp); continue; }
     assert.match(r.detail, /unplugged or restarted/);
-    for (const name of pp.listed().filter(x => x !== 'mmcheck')) assert.deepEqual(Buffer.from(pp.sd.get(`/${right.get(name)!.name}`)!), Buffer.from(right.get(name)!.data), `${name}, cut at ${at}`);
+    // an empty .ppmp, cut between its fopen and the first write, is listed too; it holds nothing to start
+    for (const name of pp.listed().filter(x => x !== 'mmcheck' && pp.sd.get(`/${right.get(x)!.name}`)!.length)) assert.deepEqual(Buffer.from(pp.sd.get(`/${right.get(name)!.name}`)!), Buffer.from(right.get(name)!.data), `${name}, cut at ${at}`);
     const back = new FakePortaPack(); back.sd = pp.sd;
     const s2 = await shell(back), r2 = await copyApps(s2, pkg, hooks()); await s2.shut();
-    assert.equal(r2.ok, true, `${at}: ${r2.detail}`); holdsAll(back); assert.ok(!back.sd.has('/APPS/mmcheck.ppma'));
+    assert.equal(r2.ok, true, `${at}: ${r2.detail}`); holdsAll(back);
+    const left = back.sd.get('/APPS/mmcheck.ppma'); if (left?.length) assert.deepEqual(Buffer.from(left), Buffer.from(apps[4].data));   // only when cut in the moment it was whole
   }
 });
 test('a full card stops the copy in plain words', async () => {
   const pp = new FakePortaPack(); pp.roomLeft = 9000;
-  // what is left of a refused chunk is read as commands; zeros so that this run does not end the shell
-  const flat = { ...pkg, apps: [apps[2], { name: 'APPS/big.ppma', data: (() => { const d = new Uint8Array(20_000); d.set(apps[2].data.subarray(0, 64)); return d; })() }] };
+  const flat = { ...pkg, apps: [apps[2], app('big.ppma', 20_000, 6)] };   // every byte value, the ones that end the shell too
   const sh = await shell(pp), r = await copyApps(sh, flat, hooks()); await sh.shut();
-  assert.equal(r.ok, false); assert.match(r.detail, /disk full.*1 of 2 apps are on the card.*big\.ppma was taken off/s);
+  assert.equal(r.ok, false); assert.match(r.detail, /card is full: no room for big\.ppma\. 1 of 2 apps are on the card.*big\.ppma was taken off/s);
+  assert.ok(pp.lines.every(l => /^(|getdevtype|applist|ftruncate|fsync|fclose|(filesize|ls|mkdir|fopen|unlink|fseek|fwb|frb) \S+)$/.test(l)), 'no app data was read as a command');
   assert.deepEqual(pp.listed(), ['snake']);
 });
 test('STOP ends between two files', async () => {

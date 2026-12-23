@@ -45,7 +45,8 @@ export class FakePortaPack {
   }
   private block(): void {
     const b = Uint8Array.from(this.got); this.got = []; this.want -= b.length;
-    if ((this.roomLeft -= b.length) < 0) { this.want = 0; this.say('Error calling delete_file: 256 disk full\r\nch> '); return; }
+    const more = Math.max(0, this.file!.at + b.length - this.sd.get(this.file!.path)!.length);
+    if ((this.roomLeft -= more) < 0) { this.want = 0; this.say('Error calling delete_file: 256 disk full\r\nch> '); return; }
     if (this.spoilWrites > 0) { this.spoilWrites--; b[0] ^= 1; }
     this.poke(b);
     if (!this.want) this.say('ok\r\nch> ');
@@ -81,8 +82,12 @@ export class FakePortaPack {
         const k = this.find(p) ?? p; if (!this.sd.has(k)) this.sd.set(k, new Uint8Array(0));
         this.file = { path: k, at: this.sd.get(k)!.length }; ok(); break;
       }
-      case 'fseek': { const f = needFile(); if (f) { f.at = parseInt(args[0], 10); ok(); } break; }
+      case 'fseek': { const f = needFile(); if (!f) break;
+        const to = parseInt(args[0], 10), d = this.sd.get(f.path)!, more = Math.max(0, to - d.length), can = Math.min(more, this.roomLeft);   // past the end: the file grows, as far as the card has room
+        if (more) { const n = new Uint8Array(d.length + can); n.set(d); this.sd.set(f.path, n); this.roomLeft -= can; }
+        f.at = to - more + can; if (can < more) err(257, 'bad seek'); else ok(); break; }
       case 'ftruncate': { const f = needFile(); if (f) { this.sd.set(f.path, this.sd.get(f.path)!.slice(0, f.at)); ok(); } break; }
+      case 'fsync': if (needFile()) ok(); break;
       case 'fclose': if (needFile()) { this.file = null; ok(); } break;
       case 'fwb': { if (!needFile()) break; this.want = parseInt(args[0], 10); this.say(`send ${this.want} bytes\r\n`); break; }
       case 'frb': {
