@@ -1,5 +1,6 @@
 /** Mayhem Mobile — web. Launcher, screens, WebUSB radio, DSP worker, audio, skins. */
-import { hamdrmInfo, hamdrmFile, hamdrmRedraw } from './hamdrm-ui.js';   // FORK: digital SSTV
+import { hamdrmPanelHtml, hamdrmInfo, hamdrmFile, hamdrmRedraw } from './hamdrm-ui.js';   // FORK: digital SSTV
+import { wefaxTilesHtml, keepChart } from './ui/ham-panels.js';   // FORK: weather fax stations
 import { openKeypad, FREQ_UNITS, freqAuto } from './keypad.js';
 import { BB_FILTER_BW, HackRf, HACKRF_FILTERS, isHackRf, isMayhemSerial, MAYHEM_SERIAL_FILTER } from './hackrf.js';
 import { RTL_MAX_GAIN_DB, RTLSDR_FILTERS, RTLSDR_READY, RtlSdr, isRtlSdr } from './rtlsdr.js';
@@ -2999,7 +3000,8 @@ function digiSend(): void {
   const sp = q('#sstv-panel'); if (sp) (sp as HTMLElement).hidden = !(g.mode === 'sstv' || g.mode === 'wefax' || g.mode === 'hell' /* FORK */ || g.mode === 'auto');
   const hdp = q('#hamdrm-panel'); if (hdp) { (hdp as HTMLElement).hidden = g.mode !== 'hamdrm'; hamdrmRedraw(); }   // FORK: digital SSTV
   // FORK: WEFAX shares the picture panel; its station and LPM buttons replace SSTV's
-  const wt = q('#wefax-tiles'), st = q('#sstv-tiles'); if (wt) (wt as HTMLElement).hidden = g.mode !== 'wefax'; if (st) (st as HTMLElement).hidden = g.mode === 'wefax' || g.mode === 'hell';
+  const wt = q('#wefax-tiles'), st = q('[data-sstvf]')?.closest('.hs');   // FORK: found by what is in it
+  if (wt) (wt as HTMLElement).hidden = g.mode !== 'wefax'; if (st) (st as HTMLElement).hidden = g.mode === 'wefax' || g.mode === 'hell';
   qa('[data-wflpm]').forEach(b => b.classList.toggle('on', Number(b.dataset.wflpm) === g.wefaxLpm));
   // FORK: end WEFAX
   qa('[data-pskhz]').forEach(b => b.classList.toggle('on', Number(b.dataset.pskhz) === g.pskHz));
@@ -3271,6 +3273,7 @@ function renderHam(view: HTMLElement): void {
         <div class="ctlrow"><span class="rl">AFSK</span>${segHtml(AFSK_PRESETS.map(p => `<button data-afsk="${p.id}" title="${p.baud} Bd, mark ${p.mark} / space ${p.space} Hz">${p.label}</button>`)) /* FORK: AFSK RX preset */}</div>
         <div class="ctlrow"><span class="rl">RTTY</span>${segHtml([['45.45', '170'], ['50', '170'], ['75', '170'], ['45.45', '450'], ['50', '850']].map(([b, s]) => `<button data-rtty="${b}/${s}">${b === '45.45' ? '45' : b}/${s}</button>`), 'tight')}<button id="rtty-rev" class="tog">REV</button></div>
         <div class="caption">TEXT</div><pre id="digi-text" class="panel digitext">${g.text}</pre>
+        ${wefaxTilesHtml() + hamdrmPanelHtml() + '<div id="ft-opts"></div>' /* FORK: WEFAX stations, digital SSTV, FST4 / Q65 / JT65 options */}
         <div id="sstv-panel" hidden>${imgPanelHtml()}${hsHtml(`<div class="tiles wide">${[['20m 14.230', 14_230_000, 'USB'], ['20m 14.233', 14_233_000, 'USB'], ['10m 28.680', 28_680_000, 'USB'], ['40m 7.171', 7_171_000, 'LSB'], ['ISS 145.800', 145_800_000, 'NFM']].map(([l, f, md]) => `<button class="tl" data-sstvf="${f}" data-sstvm="${md}"><b>${String(l).split(' ')[1]}</b><small>SSTV · ${String(l).split(' ')[0]} ${md}</small></button>`).join('')}</div>`)}</div>
         <div id="ft8-panel"><div class="caption">FT8 · <span id="ft8-clock"></span> · UTC  SNR  DT  Hz  message</div><div id="ft8-list" class="panel list"></div>
           ${hsHtml(`<div class="tiles">${Object.entries(FT8_DIALS).map(([l, f]) => `<button class="tl" data-ft8f="${f}"><b>${l}</b><small>${(f / 1e6).toFixed(3)}</small></button>`).join('')}</div>`)}</div>
@@ -3474,6 +3477,7 @@ function imgBind(): void {
 function onSstv(m: Record<string, unknown>): void {
   const im = state.ham.img, c = q('#img-canvas') as HTMLCanvasElement | null; if (!c) return;
   const width = m.width as number, height = m.height as number, line = m.line as number, count = m.count as number, rows = m.rows as Uint8ClampedArray;
+  if (keepChart(im.mode, String(m.mode))) { const kept = q('#img-caption'); if (kept) kept.textContent = `${im.mode} · chart finished · SAVE PNG keeps it, CLEAR starts over`; return; }   // FORK: noise after a fax chart does not wipe it
   if (im.mode !== m.mode || im.width !== width || line === 0) { im.mode = m.mode as string; im.width = width; im.height = height; im.done = false; c.width = width; c.height = height; c.getContext('2d')!.fillStyle = '#000'; c.getContext('2d')!.fillRect(0, 0, width, height); }
   im.line = line + count; im.done = im.line >= height;
   c.getContext('2d')!.putImageData(new ImageData(rows, width, count), 0, line);
@@ -3786,10 +3790,10 @@ const FT8_DIAL_LIST: [string, number][] =   /* FORK: renamed so upstream's FT8_D
  [['160m', 1_840_000], ['80m', 3_573_000], ['40m', 7_074_000], ['30m', 10_136_000], ['20m', 14_074_000], ['17m', 18_100_000], ['15m', 21_074_000], ['12m', 24_915_000], ['10m', 28_074_000], ['6m', 50_313_000], ['2m', 144_174_000]];
 // WSPR's USB dials (WSJT-X's defaults): the beacons are 1400-1600 Hz above them
 const WSPR_DIALS: [string, number][] = [['160m', 1_836_600], ['80m', 3_568_600], ['60m', 5_287_200], ['40m', 7_038_600], ['30m', 10_138_700], ['20m', 14_095_600], ['17m', 18_104_600], ['15m', 21_094_600], ['12m', 24_924_600], ['10m', 28_124_600], ['6m', 50_293_000], ['2m', 144_489_000]];
-// FORK: WEFAX button bindings (the station tiles went with the Ham digital panel, which follows upstream)
+// FORK: WEFAX button bindings (ui/ham-panels.ts)
 function bindWefax(root: HTMLElement): void {
   const g = state.ham.digi, h = state.ham;
-  qa<HTMLButtonElement>('[data-wefaxf]', root).forEach(b => b.onclick = () => { g.mode = 'wefax'; if (h.mode !== 'USB') hamSetMode('USB'); hamTune(Number(b.dataset.wefaxf)); digiSend(); });
+  qa<HTMLButtonElement>('[data-wefaxf]', root).forEach(b => b.onclick = () => { imgReset(); g.mode = 'wefax'; if (h.mode !== 'USB') hamSetMode('USB'); hamTune(Number(b.dataset.wefaxf)); digiSend(); });
   qa<HTMLButtonElement>('[data-wflpm]', root).forEach(b => b.onclick = () => { g.wefaxLpm = Number(b.dataset.wflpm); digiSend(); });
 }
 // FORK: end WEFAX

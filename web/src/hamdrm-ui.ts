@@ -6,7 +6,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 const SHOWN = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/bmp', 'image/webp']);
 
 export function hamdrmPanelHtml(): string {
-  return `<div id="hamdrm-panel" class="panel" hidden><div class="row"><b>DIGITAL SSTV</b><span class="dim" id="hamdrm-stat">listening (USB, EasyPal / QSSTV HamDRM: modes A, B, E)</span></div>
+  return `<div id="hamdrm-panel" class="panel" style="padding:10px" hidden><div class="row"><b>DIGITAL SSTV</b><span class="dim" id="hamdrm-stat">listening (USB, EasyPal / QSSTV HamDRM: modes A, B, E)</span></div>
     <div class="dim" id="hamdrm-prog"></div><div id="hamdrm-files" class="tiles wide"></div></div>`;
 }
 export function hamdrmInfo(i: Record<string, unknown>): void {
@@ -23,7 +23,7 @@ export function hamdrmFile(m: Record<string, unknown>): void {
 }
 function renderFiles(): void {
   const el = document.getElementById('hamdrm-files'); if (!el) return;
-  el.innerHTML = files.map(f => `<div class="chip">${SHOWN.has(f.mime) ? `<img src="${f.url}" alt="${esc(f.name)}" style="max-width:100%;display:block">` : ''}<a href="${f.url}" download="${esc(f.name)}">${esc(f.name)}</a> <span class="dim">${(f.size / 1024).toFixed(1)} kB${SHOWN.has(f.mime) ? '' : ` · ${esc(f.mime)}${f.mime === 'image/jp2' ? ' (JPEG 2000: save and open in an image viewer)' : ''}`}</span></div>`).join('');
+  el.innerHTML = files.map(f => `<div class="panel" style="padding:8px;overflow-wrap:anywhere">${SHOWN.has(f.mime) ? `<img src="${f.url}" alt="${esc(f.name)}" style="max-width:100%;display:block">` : ''}<a href="${f.url}" download="${esc(f.name)}">${esc(f.name)}</a> <span class="dim">${(f.size / 1024).toFixed(1)} kB${SHOWN.has(f.mime) ? '' : ` · ${esc(f.mime)}${f.mime === 'image/jp2' ? ' (JPEG 2000: save and open in an image viewer)' : ''}`}</span></div>`).join('');
 }
 /** After the DIGITAL view is drawn again. */
 export function hamdrmRedraw(): void { renderFiles(); }

@@ -224,6 +224,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | Weather Balloons asks SondeHub with the position rounded to 0.1° (about 11 km), and the privacy page says how this copy differs from upstream's | own | n/a |
 | [x] | The published site saves itself for use with no signal (`precache.json` in `web.yml`, as upstream's release.yml does), and `web/scripts/smoke.mjs` opens the built app in Chrome before every publish. Verified: the site opens with its server stopped; a build that throws at start fails the check | upstream / own | GPL-3.0 |
 | [x] | Home: icons in the tile's own color (they were blue on blue), and search finds everyday words, singular or plural (key fob, walkie talkie, weather radio, drones; "planes" puts Flights first) | own | n/a |
+| [x] | Controls lost in the December 8 merge, back (`src/ui/ham-panels.ts`, `web/test/ham-panels.test.ts`, which fails if a merge drops them again): WEFAX's stations and lines-a-minute buttons, HAMDRM's picture panel, the FST4 / FST4W / Q65 / JT65 options, and the Analyzer's EXPORT PROTOCOLS and IMPORT of that .json. A finished fax chart stays until CLEAR, another station or the next chart (noise used to wipe it). Checked in Chrome by playing made-up fax and HamDRM audio through AUDIO IN. Hardware: WEFAX from NMG 8503.9 kHz or NMC 8682 kHz on an HF antenna; HAMDRM on 14.233 MHz | own | n/a |
 
 ## CardputerZero port (`cardputer/`)
 

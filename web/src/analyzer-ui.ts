@@ -15,7 +15,7 @@ import { analyze, carrierOf, noiseOf, FM_SCALE, bitsToAscii, bitsToHex, pulsesUs
 import { align, similar, type Alignment } from './dsp/analyzer/align.js';
 import { decodeBundle, encodeBundle, exportName, freqFromName, toCs8, toCu8, toSub } from './dsp/analyzer/files.js';
 import { checkHolds, dataStart, fieldValue, recognize, suggest, FIELD_KINDS, type CheckFound, type Field, type FieldKind, type Protocol } from './dsp/analyzer/fields.js';
-import { libraryJson } from './dsp/analyzer/library.js';   // FORK: protocol library export (import follows upstream's file opener, which has none)
+import { libraryJson, mergeProtocols, readLibrary } from './dsp/analyzer/library.js';   // FORK: protocol library export / import
 import { DEFAULT_FILTER, NO_FILTER, channelText, hasData, hiddenAt, hideChannel, normalizeLabel, passes, showChannel, uniqueLabels, type Burst, type CaptureFilter } from './dsp/analyzer/capture.js';
 import { groupPresses, informative, newestFirst, sameFrame, trimKept, type Transmission } from './dsp/analyzer/group.js';
 import { store, type StoredBurst } from './analyzer-store.js';
@@ -285,6 +285,7 @@ export class AnalyzerUi {
     cap.classList.toggle('on', this.capturing);
     cap.onclick = () => { this.capturing = !this.capturing; cap.classList.toggle('on', this.capturing); this.host.post({ type: 'analyzer', cmd: 'pause', on: !this.capturing }); this.draw(); };
     const file = $('an-file') as HTMLInputElement;
+    file.accept += ',.json';   // FORK: EXPORT PROTOCOLS' file
     $('an-imp').onclick = () => file.click();
     file.onchange = () => { const fs = [...(file.files ?? [])]; file.value = ''; void this.importFiles(fs); };
     // files dropped anywhere on the Analyzer open as IMPORT would open them
@@ -1099,7 +1100,9 @@ export class AnalyzerUi {
     const out = cands.filter(x => this.left.has(x.id) && x.id !== b.id);
     const inout = `<div class="an-sub">FRAMES · TAP TO LEAVE ONE OUT</div><div class="an-inout">${rows.map(x => `<button class="chip on" data-anin="${x.id}" ${x.id === b.id ? 'disabled' : ''}>${x.id}${x.name ? ` ${esc(x.name)}` : ''}</button>`).join('')}</div>`
       + (out.length ? `<div class="an-sub">LEFT OUT (tap to put back)</div><div class="an-inout">${out.map(x => `<button class="chip" data-anin="${x.id}">#${x.id}${x.name ? ` ${esc(x.name)}` : ''}</button>`).join('')}</div>` : '');
-    const protos = this.showProtocols ? `<div class="an-protos">${this.protocols.length ? this.protocols.map((p, i) => `<div><b>${esc(p.name)}</b><span>${p.mod} · ${p.coding} · sync ${bitsToHex(p.sync)} · ${p.fields.length} fields${p.check ? ` · ${esc(p.check.name.split(' (')[0])}` : ''} · ${this.bursts.filter(x => x.proto?.protocol === p).length} heard</span><button class="chip" data-anprn="${i}">RENAME</button><button class="chip" data-anprd="${i}">DELETE</button></div>`).join('') : '<div class="mt-wait">no saved protocols yet: SUGGEST or drag out fields here, then SAVE AS PROTOCOL</div>'}</div>` : '';
+    let protos = this.showProtocols ? `<div class="an-protos">${this.protocols.length ? this.protocols.map((p, i) => `<div><b>${esc(p.name)}</b><span>${p.mod} · ${p.coding} · sync ${bitsToHex(p.sync)} · ${p.fields.length} fields${p.check ? ` · ${esc(p.check.name.split(' (')[0])}` : ''} · ${this.bursts.filter(x => x.proto?.protocol === p).length} heard</span><button class="chip" data-anprn="${i}">RENAME</button><button class="chip" data-anprd="${i}">DELETE</button></div>`).join('') : '<div class="mt-wait">no saved protocols yet: SUGGEST or drag out fields here, then SAVE AS PROTOCOL</div>'}</div>` : '';
+    // FORK: the protocol library as a file to share or move to another computer (lost December 8)
+    if (this.showProtocols) protos += `<div class="row" style="margin:6px 0"><button class="chip" data-ando="protoexport" ${this.protocols.length ? '' : 'disabled'} title="save the protocols as a JSON file; IMPORT reads one back">EXPORT PROTOCOLS</button></div>`;
     if (rows.length < 2) return head + `<div class="an-scroll">${protos}${inout}<div class="mt-wait">capture the same button a few more times: frames that read alike are lined up here</div></div>`;
     return head + `<div class="an-scroll an-cmp">${protos}${this.alignedHtml(align(rows.map(x => this.cmpBits(x))), rows, b.id)}${inout}</div>`;
   }
@@ -1288,6 +1291,9 @@ export class AnalyzerUi {
 
   /** IMPORT or a drop: recordings to the files panel, sessions and Flipper files read as before. */
   private async importFiles(fs: File[]): Promise<void> {
+    // FORK: a .json is a protocol library (EXPORT PROTOCOLS), not a recording: read here before the file opener sees it
+    for (const f of fs.filter(f => /\.json$/i.test(f.name))) this.importLibrary(await f.text(), f.name);
+    fs = fs.filter(f => !/\.json$/i.test(f.name));   // FORK
     if (!fs.length) return;
     const rest = await this.files.open(fs);
     for (const f of rest) {
@@ -1527,6 +1533,13 @@ export class AnalyzerUi {
     if (!this.protocols.length) { this.flash('NO PROTOCOLS TO EXPORT YET'); return; }
     const d = new Date();
     save(`analyzer_protocols_${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}.json`, new TextEncoder().encode(libraryJson(this.protocols, 'Mayhem Mobile Analyzer', d)));
+  }
+  private importLibrary(text: string, name: string): void {
+    const r = readLibrary(text);
+    if (r.error) { this.flash(`${name}: ${r.error.toUpperCase()}`); return; }
+    const m = mergeProtocols(this.protocols, r.protocols);
+    this.saveProtocols(); this.recognizeAll(); this.draw();
+    this.flash(`${m.added} PROTOCOL${m.added === 1 ? '' : 'S'} FROM ${name}${m.same ? ` · ${m.same} ALREADY SAVED` : ''}${m.renamed ? ` · ${m.renamed} RENAMED` : ''}${r.skipped ? ` · ${r.skipped} NOT READABLE` : ''}`);
   }
   // FORK: end of protocol library
 
