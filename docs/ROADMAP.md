@@ -1688,7 +1688,10 @@ for "or later" first.
   station that kept talking and shut it off. 2 m tunes in 5 kHz steps (12.5 kHz missed most US repeaters), FM never narrows below 12.5 kHz by
   itself, REV can be switched back, plain audio returns after DMR / P25 / FreeDV, favorites keep their filter and decoder, the app
   no longer opens on Audio's broadcast station, and an FT8 line goes to the log with the right call, grid and reports. Audio's own squelch still
-  uses the old rule (its scanner leans on it).
+  uses the old rule (its scanner leans on it). REV and the sound after DMR checked in Chrome with a simulated radio. On a HackRF Pro, receive only:
+  a steady NOAA carrier kept the squelch (6 dB) open for 85 s, an empty channel stayed shut. Hardware, not yet run: a 2 m repeater
+  with REV, plain FM after real DMR.
 - **Weather Balloons, small things** (`web/test/sonde-land.test.ts`): how far off the landing may be, DIRECTIONS to it (Google Maps, on a tap only),
   launch sites that fly on certain weekdays, DFM-09 / DFM-17 / iMet-4 named right, reported frequencies forgotten after 20 minutes.
+  Page checked in Chrome with made-up balloons. Hardware, not yet run: DIRECTIONS on a phone during a real flight.
   Left for later: a chase screen, your own repeater list (CHIRP), LOG buttons in the ham apps.
