@@ -1702,8 +1702,12 @@ for "or later" first.
   channel's part of the spectrum against the span's noise, as the dial's meter shows it. The old floor climbed into a station that kept
   talking and cut it off (12 dB over the noise at SQL 6: after 5 s). Hunt and every app heard through the plain receiver get it too. SCAN
   keeps the old rule while it runs, so it stops and moves on when it always did (same hops to 10 ms, old worker against new), which also takes
-  it off a carrier that never stops. A span under three channel widths (WFM below 600 kHz) keeps the old rule. Hardware, not yet run: a
-  NOAA station at SQL 6 / 12 / 20 for a minute, an empty channel right on the radio's spike, SCAN over a few favorites.
+  it off a carrier that never stops. A span under three channel widths (WFM below 600 kHz) keeps the old rule. On a HackRF Pro and an
+  antenna, receive only (23 Dec 2026): a NOAA station 13 dB over the noise kept SQL 6 open 60 s of 60; at SQL 12 it was marginal, open 98 % of the time
+  with 12 changes; SCAN passed two empty channels in 0.3 s, stopped on the station and moved on after 24 s. Two empty channels stayed open: a power
+  supply's noise stood there in humps 50 to 500 kHz wide, one every 2.45 MHz. The squelch, the meter and Ham Radio's squelch now measure from the noise
+  beside the channel (50 kHz each side, the quieter one), and both stay shut with the station still open. Hardware, not yet run: SQL 20 with a
+  strong station, an empty channel right on the radio's spike.
 - **Weather Balloons, small things** (`web/test/sonde-land.test.ts`): how far off the landing may be, DIRECTIONS to it (Google Maps, on a tap only),
   launch sites that fly on certain weekdays, DFM-09 / DFM-17 / iMet-4 named right, reported frequencies forgotten after 20 minutes.
   Page checked in Chrome with made-up balloons. Hardware, not yet run: DIRECTIONS on a phone during a real flight.
@@ -1735,7 +1739,8 @@ for "or later" first.
   channels heard from it, keeps it in the browser and removes it. Every cell is checked and escaped; a bad file says why and leaves the list as it
   was. LOG in Repeaters (live bar, channel card, each log row), Ham Radio (RX, DIGITAL) and Satellites opens the logbook with the
   frequency, mode and time heard, and the caller when the signal names one; nothing is saved until LOG IT. Digital voice goes to ADIF as DIGITALVOICE.
-  Checked in Chrome with made-up transmissions. Hardware, not yet run: LOG on a 2 m repeater, with a real CHIRP or RepeaterBook file loaded.
+  Checked in Chrome with made-up transmissions. LOG in Ham Radio pressed with a real radio running, a made-up call saved. Hardware, not yet run: LOG in
+  Repeaters on a real transmission, with a real CHIRP or RepeaterBook file loaded.
 - **SD card apps after a firmware update** (`web/src/ppshell.ts`, `web/src/firmware-apps.ts`; `web/test/firmware-apps.test.ts`): once
   the Firmware tool has written Mayhem and the PortaPack has restarted, COPY TO THE SD CARD puts the matching APPS files on the card over
   Mayhem's serial shell (Web Serial on a computer, WebUSB on Android) and reads every byte back. It asks once, tries one small file under a
@@ -1756,3 +1761,10 @@ for "or later" first.
   the browser for a day, per frequency; DIRECTIONS (Google Maps) on a tap. Hardware, not yet run: everything on a real phone and radio. Try first: the
   heading against a real compass, upright and both ways sideways, Android and iPhone (that their compasses give magnetic north is from documentation);
   then a known transmitter from two places a few hundred meters apart, once with a beam and once against the chest.
+- **Repeaters: interference is not talk** (`web/src/dsp/hamplus/engine.ts`, `speech.ts`, `tracker.ts`; `web/test/repeaters-interference.test.ts`): on a
+  real antenna, with nobody on the air, 2 m and 70 cm logged transmissions all the time. A channel must now stand over the band beside it as well as over the
+  span; a tone counts as Morse only when it goes right off, twice in two seconds (a 975 Hz whistle did not); a voice must reach 10 dB in some block (an
+  oscillator that wobbles sat at 4 to 8). With fewer demodulators than carriers they take turns, 4 s each: a channel nobody had listened to counted as a
+  transmission. Opening the page again doubled every channel's count and minutes; it no longer does. Same recordings, before and after: 14 channels
+  opened and 12 "talking" became 7 and none, also with only two demodulators. A real voice (NOAA, moved into the 2 m band) with noise added is heard down to the same
+  strength as before. Live on a HackRF Pro: nothing false in two openings. Not yet run: a real repeater conversation, a weak one beside interference.

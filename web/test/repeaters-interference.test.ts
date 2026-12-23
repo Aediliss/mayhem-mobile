@@ -41,6 +41,31 @@ test('a station opens its channel, on flat noise and on the hump', () => {
   assert.ok(opened(1, { hz: 400_000, width: 150_000, over: 16 }, { hz: 400_000, snr: 36 }).some(hz => Math.abs(hz - CENTER - 400_000) <= 2_500), 'on the hump');
 });
 
+test('fewer demodulators than carriers: each takes its turn, none counts unheard, a voice on the last one is found', () => {
+  const e = new HamPlusEngine(() => {}, () => {}) as unknown as { followClock: boolean; centerHz: number; fixedCap: number; reset(r: number): void; onIq(iq: Int8Array, r: number): void; opens: Map<number, { hz: number; talk: boolean; startMs: number }>; nowMs(): number };
+  e.followClock = false; e.centerHz = CENTER; e.fixedCap = 1; e.reset(FS);
+  const at = [300_000, 500_000, 700_000], ph = [0, 0, 0], t0 = 3, secs = 12, noise = Float32Array.from({ length: 1 << 20 }, () => 4 * g.gauss()),
+    chord = Float32Array.from({ length: FS / 10 }, (_, k) => 700 * [500, 740, 1_130, 1_900, 2_600].reduce((a, f) => a + Math.sin(2 * Math.PI * f * k / FS), 0)); let n = 0, early = 0, unheard = 0;
+  for (let b = 0; b < secs * FS / BUF; b++) {
+    const iq = new Int8Array(2 * BUF), t = b * BUF / FS;
+    for (let k = 0; k < BUF; k++, n++) {
+      let re = noise[2 * n & 0xfffff], im = noise[2 * n + 7 & 0xfffff];
+      for (let c = 0; c < 3; c++) {
+        // the last one starts talking at 3 s, on and off
+        const v = c === 2 && t > t0 && t % 0.9 < 0.6 ? chord[n % chord.length] : 0;
+        ph[c] += 2 * Math.PI * (at[c] + v) / FS; re += 5 * Math.cos(ph[c]); im += 5 * Math.sin(ph[c]);
+      }
+      iq[2 * k] = Math.round(re); iq[2 * k + 1] = Math.round(im);
+    }
+    e.onIq(iq, FS);
+    const os = [...e.opens.values()], talk = os.filter(o => o.talk);
+    if (t > t0 + 4 && os.length === 3) { early++; if (talk.some(o => Math.abs(o.hz - CENTER - at[2]) > 2_500)) unheard++; }
+  }
+  const os = [...e.opens.values()];
+  assert.equal(os.length, 3); assert.ok(early > 0); assert.equal(unheard, 0, 'a bare carrier counted');
+  assert.deepEqual(os.filter(o => o.talk).map(o => Math.round((o.hz - CENTER) / 100_000)), [7]);
+});
+
 const AF = 24_000;
 /** FM audio of `blocks` blocks: noise, and a tone at `level(block)` dB over the noise's own median bin. */
 function meter(blocks: number, hz: number, level: (b: number) => number): FmSpeech {
@@ -61,8 +86,8 @@ test('a whistle that wavers across the mark is not talk; a tone keyed on and off
   assert.equal(meter(120, 975, b => b % 6 < 3 ? 26 : -100).heard, true);
 });
 test('a callsign in Morse at 20 words a minute is heard', () => {
-  const code: Record<string, string> = { W: '.--', A: '.-', '0': '-----', S: '...', O: '---', '/': '-..-.', R: '.-.' }, dit = 0.06, on: [number, number][] = []; let t = 0.5;
-  for (const c of 'WA0SOW/R') { for (const e of code[c]) { const d = e === '.' ? dit : 3 * dit; on.push([t, t + d]); t += d + dit; } t += 2 * dit; }
+  const code: Record<string, string> = { N: '-.', '0': '-----', C: '-.-.', A: '.-', L: '.-..' }, dit = 0.06, on: [number, number][] = []; let t = 0.5;
+  for (const c of 'N0CALL') { for (const e of code[c]) { const d = e === '.' ? dit : 3 * dit; on.push([t, t + d]); t += d + dit; } t += 2 * dit; }
   const m = new FmSpeech(AF, () => 1), n = Math.ceil((t + 0.5) * AF), x = new Float32Array(n);
   for (let k = 0; k < n; k++) x[k] = 0.1 * g.gauss() + (on.some(([a, b]) => k / AF >= a && k / AF < b) ? 0.6 * Math.sin(2 * Math.PI * 800 * k / AF) : 0);
   m.push(x, n);
