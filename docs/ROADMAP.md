@@ -1778,3 +1778,7 @@ for "or later" first.
   needs two frames. One real aircraft in 12 s of recording: 9 messages before, 17 now (readsb, on the recording at 2.4 MS/s: 24). Made-up frames beginning
   anywhere: 82 % before and all of them now at 20 dB, 46 % and 65 % at 12 dB. Nine minutes of noise gave none. It costs three times the
   processor time (15 % of one core on a MacBook). Hardware, not yet run: live beside the old one with many aircraft; a phone.
+- **Airband: interference is not a station** (`besideHz` in `web/src/dsp/cb/engine.ts`, set by `airband/engine.ts`, so the Military app's air channels too;
+  `web/test/airband-interference.test.ts`): on a real antenna SCAN BAND logged 10 transmissions in 15 s, all of them humps of a power supply's noise about 50 kHz wide. A channel is
+  now measured against the noise beside it: none on the same recording, none in a minute live. A real voice mixed in as a made-up AM station is heard as before on quiet
+  channels; on top of a hump one may need up to about 6 dB more. Hardware, not yet run: a real aircraft or tower voice (none was on the air).
