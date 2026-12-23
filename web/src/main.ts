@@ -12965,7 +12965,7 @@ function sondeSitesHtml(now: number): string {
 /** FORK: the way there, in the phone's map app: to the forecast landing place, else to where it was last heard. Opens on a tap only. */
 function sondeRoute(s: SondeRow): string {
   const to = s.phase !== 'landed' && s.predict ? s.predict : s.lat !== undefined && s.lon !== undefined ? { lat: s.lat, lon: s.lon } : null;
-  return to ? `<a class="chip" target="_blank" rel="noopener noreferrer" style="text-decoration:none" title="Directions in your map app" href="https://www.google.com/maps/dir/?api=1&amp;destination=${to.lat.toFixed(5)},${to.lon.toFixed(5)}&amp;travelmode=driving">DIRECTIONS</a>` : '';
+  return to ? `<a class="chip" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center" title="Directions in your map app" href="https://www.google.com/maps/dir/?api=1&amp;destination=${to.lat.toFixed(5)},${to.lon.toFixed(5)}&amp;travelmode=driving">DIRECTIONS</a>` : '';
 }
 function sondeDetail(s: SondeRow, onMap: boolean): string {
   const f = (name: string, value: string | undefined | false) => value ? [{ name, value }] : [];
@@ -12983,7 +12983,7 @@ function sondeDetail(s: SondeRow, onMap: boolean): string {
     ...f('BATTERY', s.battV !== undefined && `${s.battV.toFixed(1)} V`), ...f('BURST TIMER', s.killS !== undefined && sondeMins(s.killS)),
     ...f('BURST', s.burst && `${U.fmtAlt(s.burst.alt)} at ${loraClock(s.burst.ms)}`),
     ...f('PREDICTED LANDING', s.predict && `${s.predict.lat.toFixed(4)}, ${s.predict.lon.toFixed(4)} in ${sondeMins(s.predict.inS)}`),
-    ...f('LANDING WITHIN', s.predict && `about ${U.fmtDist(s.predict.doubt / 1000)} of there, three times in four`),   // FORK
+    ...f('LANDING WITHIN', s.predict && `${U.fmtDist(s.predict.doubt / 1000)} of there, usually`),   // FORK
     ...f('LANDING FROM YOU', s.predict && sondeFromHere(s.predict.lat, s.predict.lon)),
     ...f('ASSUMED BURST', s.predict && s.phase === 'ascent' && U.fmtAlt(s.predict.burstAlt)),
     ...f('ERRORS FIXED', s.fixed > 0 && `${s.fixed}`), ...s.fields.map(x => ({ name: x.name, value: U.fmtText(x.value) }))];
