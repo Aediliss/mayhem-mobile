@@ -192,6 +192,7 @@ import { CHANNELS as ATSC_CHANNELS, centerOf, pilotOf } from './dsp/atsc/channel
 import { FlightLog, flightDetail, flightsHtml, nearDetail, nearHtml, setHtml } from './flights-ui.js';   // FORK: balloon flights kept, and those others hear
 import { flightOf, gpxName, toGpx, type Flight } from './flights.js';   // FORK
 import { nearNow, type Near } from './sonde-near.js';   // FORK
+import { SondeWinds } from './sonde-winds.js';   // FORK
 import { screenOn } from './screen-on.js';   // FORK
 import { hubSites, hubSondes, nextLaunchMs, type HubSite, type HubSonde } from './sondehub.js';
 import { productsOf, radarBlocks, textOf, parseMetar, stationOf, hazardBlocks, icingOf, overlayOf, suaOf, type Metar, type RadarBlock, type HazardBlock, type Overlay } from './dsp/uat/fisb.js';
@@ -13057,6 +13058,8 @@ function sondeRoute(s: SondeRow): string {
   const to = s.phase !== 'landed' && s.predict ? s.predict : s.lat !== undefined && s.lon !== undefined ? { lat: s.lat, lon: s.lon } : null;
   return to ? `<a class="chip" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center" title="Directions in your map app" href="https://www.google.com/maps/dir/?api=1&amp;destination=${to.lat.toFixed(5)},${to.lon.toFixed(5)}&amp;travelmode=driving">DIRECTIONS</a>` : '';
 }
+// FORK: the winds and the ground where a balloon comes down, asked while one is heard (sonde-winds.ts)
+const sondeWinds = new SondeWinds((serial, help) => worker?.postMessage({ type: 'sondeHelp', serial, help }), undefined, log);
 // FORK: the chase screen (chase-ui.ts, chase.ts), over this one from CHASE in a balloon's details until its ✕
 const chase = new ChaseUi({
   row: serial => sondeUi.snap?.sondes.find(x => x.serial === serial),
@@ -15455,7 +15458,7 @@ function ensureWorker(): Worker {
       case 'uatStat': uatData.bad = m.bad as number; break;
       case 'lora': loraUi.snap = m as LoraSnap; loraHistTake(loraUi.snap); refreshLora(); break;
       case 'sondeMeter': chase.onMeter(m as unknown as MeterMsg); break;   // FORK
-      case 'sonde': sondeUi.snap = m as unknown as SondeSnap; flightLog.heard(sondeUi.snap.sondes, radio?.kind === 'file'); /* FORK */ refreshSondes(); break;
+      case 'sonde': sondeUi.snap = m as unknown as SondeSnap; flightLog.heard(sondeUi.snap.sondes, radio?.kind === 'file'); if (radio?.kind !== 'file') sondeWinds.heard(sondeUi.snap.sondes, Date.now()); /* FORK */ refreshSondes(); break;
       case 'trains': trainsUi.snap = m as TrainsSnap; refreshTrains(); break;
       case 'satcom': satcomUi.snap = m.snap as SatcomSnap; refreshSatcom(); break;
       case 'fleet': fleetUi.snap = m as unknown as FleetSnap; refreshFleet(); break;

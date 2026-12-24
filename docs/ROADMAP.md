@@ -1672,14 +1672,22 @@ for "or later" first.
   half the frames come through at (Eb/N0, before → now) RS41 17.6 → 7 dB, DFM 19.7 → 3, M10 and M20 12 → 8, RS92 12 → 4, LMS6 9 → 2,
   iMet-54 11 → 5. Tested with the sonde 1.5 kHz off tune, its clock 30 ppm out, either polarity, narrow and wide tones
   (RS41 ±1450-2900 Hz, DFM ±2000-3300 Hz), the transmitter off or a bare carrier between bursts, the 2.4 Msps radio's odd channel
-  rate; noise and carriers decode nothing, and a bare carrier loses its channel after 6 s. Hardware, not yet run: no real balloon has been
-  decoded with it. Launches are near 11 and 23 UTC: open Weather Balloons on the 400 MHz band then, AMP off when a strong
-  transmitter is near, and note the type, the strength and the frames counted.
+  rate; noise and carriers decode nothing, and a bare carrier loses its channel after 6 s. On a HackRF Pro, receive only
+  (23 Dec 2026, from recordings and live in the app): an RS41 falling through 20 km, 12 to 14 dB over the noise in 5 kHz on a base station
+  antenna with AMP on, gave 44 to 51 frames a minute; the first 46 had the time, position and height SondeHub has for those frames. With AMP
+  off (5 dB over the noise) 3 to 14 frames in 22 s against 17 with it. A short antenna beside the computer left the same balloon 9 dB under
+  the noise: nothing decoded. Hardware, not yet run: any other type on the air, a balloon right after launch.
 - **Where a balloon lands** (`web/src/dsp/sonde/land.ts`; `web/test/sonde-land.test.ts`): the forecast uses the height of the
   ground, how the fall slows in thick air, the winds the balloon met on the way up (or a wind forecast), and says how far off it may be.
   63 flights through real winter winds over the USA, heard from the launch on, median miss at 5 km / 3 km / 1.5 km up: 1.7 / 1.2 / 0.6 km; first heard at 10 km on
   the way up: 5.0 / 3.2 / 1.0 km (upstream's forecast: 13.7 / 5.5 / 2.4 km). At burst it can still be 14-18 km off. The stated circle holds the landing
-  in roughly three flights of four. Hardware, not yet run: follow one flight down and compare with SondeHub's landing place.
+  in roughly three flights of four. Scored on real flights: see the next entry.
+- **Where a balloon lands: the winds forecast there** (`web/src/sonde-winds.ts`; `web/test/sonde-winds.test.ts`): the forecast could use forecast winds and
+  the height of the ground, but nothing gave it either. Now Open-Meteo (CC BY 4.0, no key) is asked about the place where a balloon the radio
+  hears is coming down, to about 1 km: once a balloon, again when that place moves far or after an hour, never about where you are and never for
+  a recording. Without an answer the forecast works as before. Scored on SondeHub's tracks of the first four US balloons down on the evening of 23 Dec 2026, first
+  heard falling at 20 km, how far off the landing was at 10 km up, without → with: 10 → 6, 31 → 2, 14 → 3, 15 → 1 km. Above the height where a
+  balloon still falls oddly (one hung on at 15-20 km) it stays tens of kilometers off either way.
 - **Ham apps: what a listener ran into** (`web/test/ham-suite.test.ts`): Repeaters hears again after a visit to another app (its receiver kept
   the other app's centre frequency). Satellites: packets and FUNcube frames reach the screen, a tap or a hand tune moves the receiver
   and keeps its place while Doppler is followed, a weather bird's wide filter does not stay on, the 9600 Bd list sets FM
