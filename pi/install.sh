@@ -175,7 +175,14 @@ ok=0
 for _ in $(seq 20); do curl -fsk -o /dev/null "https://127.0.0.1/pi/status.json" && { ok=1; break; }; sleep 1; done
 [ $ok = 1 ] || { journalctl -u mayhem-pi -n 20 --no-pager; die "the service did not start; its last words are above"; }
 if lsusb | grep -qiE '0bda:283[28]'; then echo "Radio: found an RTL-SDR."
-else echo "Radio: NO RTL-SDR on USB. The hat's radio needs its own USB cable to the Pi (its 40-pin plug does not carry USB)."; fi
+else
+  echo "Radio: NO RTL-SDR on USB. A dongle goes in one of the Pi's USB ports. The HackerGadgets hat needs one USB cable to a USB port:"
+  echo "       its internal cable (underneath) or one from its USB-C port, NEVER BOTH. With both in, neither works."
+  if [ -n "$(dmesg 2>/dev/null | grep 'unable to enumerate USB device' || true)" ]; then
+    echo "       Since it started, this Pi has seen something on USB that it could not talk to: two cables at once, a bad cable, or a loose one."
+  fi
+  echo "       Once it is plugged in, check with: lsusb   There is no need to run this again."
+fi
 openssl x509 -in "$DATA/tls/ca-$HOST.crt" -noout -fingerprint -sha256
 echo
 echo "On each phone or computer, the first time:  http://$HOST.local/   (or http://$(hostname -I | cut -d' ' -f1)/)"

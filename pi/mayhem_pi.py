@@ -87,7 +87,7 @@ class RtlDongle:
     def __init__(self):
         self.lib = load_librtlsdr()
         if not self.lib.rtlsdr_get_device_count():
-            raise RadioError('no RTL-SDR found on the Pi: check the USB cable between the hat and the Pi')
+            raise RadioError('no RTL-SDR found on the Pi: check its USB cable (with the hat, one cable only: internal or USB-C, never both)')
         self.dev = ctypes.c_void_p()
         r = self.lib.rtlsdr_open(ctypes.byref(self.dev), 0)
         if r < 0:
