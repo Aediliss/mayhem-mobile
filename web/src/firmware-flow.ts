@@ -45,11 +45,13 @@ export interface FlowHooks {
   /** On while the flash is being erased or written: the leave-page guard and the do-not-unplug banner. */
   guard(on: boolean): void;
 }
+/** FORK: `warning` is what building it found out. */
+export interface Built { img: Uint8Array; same?: boolean; warning?: string }
 export interface Target {
   /** Its name in the confirm and the result, e.g. "Mayhem v2.4.0 (stable)". */
   label: string;
   /** What to write, made from the backup just read (NetRF is patched into the Mayhem already there). */
-  build(current: Uint8Array): { img: Uint8Array; same?: boolean };
+  build(current: Uint8Array): Built | Promise<Built>;   // FORK: may wait
   /** 'mayhem' must pass every image check; 'restore' must be the right size, and a bad checksum needs a second yes. */
   kind: 'mayhem' | 'restore';
   warning?: string;
@@ -102,9 +104,9 @@ export async function runFlash(f: HackRfFlasher, dev: DeviceInfo, target: Target
 
     at = 'check';
     h.stage('check', 'run', 30);
-    const built = target.build(b.img);
+    const built = await target.build(b.img);   // FORK
     const img = built.img;
-    let warning = target.warning;
+    let warning = [built.warning, target.warning].filter(Boolean).join(' ') || undefined;   // FORK
     if (target.kind === 'mayhem') {
       const c = checkImage(img, dev.board);
       if (!c.ok) { h.stage('check', 'err'); return { ok: false, written: 'nothing', title: 'Not written', detail: `${c.reason} ${NOTHING}`, next: 'none', backup }; }

@@ -3,7 +3,7 @@
  * DFU recovery for a HackRF that will not start. The progress view follows hackrf.app's firmware manager; the work
  * itself is in firmware.ts and firmware-flow.ts.
  */
-import { withDeaf } from './firmware-fpga.js';   // FORK
+import { checkNetrfFpga, GOOD_FPGA, MENDED_TEXT, mendFpga, withDeaf } from './firmware-fpga.js';   // FORK
 import {
   DFU_PID, DFU_VID, HACKRF_PID, HACKRF_VID, KIND_BOARD, MAYHEM_SERIAL_PID, NETRF_CHUNK, RELEASES_URL, WONT_BOOT_URL, ZADIG_URL,
   HackRfFlasher, checkImage, checkRestore, dfuDownload, fetchPackage, fetchVersions, identify, isTar, lpcHeaderOk, makeZip,
@@ -361,9 +361,12 @@ export class FirmwareUi {
       this.log(`Downloading Mayhem ${version} (${channel}) for the ${n.dev.board.name}`);
       const pkg = await fetchPackage(channel, n.dev.board);
       this.log(`Downloaded ${pkg.firmwareName}, ${pkg.apps.length} SD card apps`);
-      let img = pkg.firmware;
+      let img = pkg.firmware, mended = false;
       const c = checkImage(img, n.dev.board);
       if (!c.ok) return { ok: false, written: 'nothing', title: 'Not written', detail: `The download from hackrf.app did not pass the checks: ${c.reason} Nothing was written.`, next: 'retry' };
+      try { ({ img, mended } = await mendFpga(img, () => asset(GOOD_FPGA))); if (withNetrf) await checkNetrfFpga(img); }   // FORK
+      catch (e) { return { ok: false, written: 'nothing', title: 'Not written', detail: `${(e as Error).message} Nothing was written.`, next: 'none' }; }
+      if (mended) this.log('This version\'s FPGA file leaves a HackRF Pro almost deaf: the one from June 2026 goes in its place');
       if (withNetrf) {
         try { img = patchHrf1(img, await asset(NETRF_CHUNK[n.dev.board.kind])).out; }
         catch (e) { return { ok: false, written: 'nothing', title: 'Not written', detail: `${(e as Error).message} Nothing was written.`, next: 'none' }; }
@@ -372,7 +375,7 @@ export class FirmwareUi {
       this.apps = { version, pkg, kind: n.dev.board.kind /* FORK */ };
       const label = `Mayhem ${version} (${channel})${withNetrf ? ' with iPhone support' : ''}`;
       const warning = this.ident?.netrfRunning && !withNetrf ? 'iPhone support (NetRF) is on it now. This update puts back the stock HackRF mode, so an iPhone can no longer use it. Choose an update + IPHONE SUPPORT to keep it.' : undefined;
-      return runFlash(n.f, n.dev, { label, kind: 'mayhem', warning: await withDeaf(img, warning) /* FORK */, build: () => ({ img }) }, this.hooks());
+      return runFlash(n.f, n.dev, { label, kind: 'mayhem', warning: await withDeaf(img, warning, mended) /* FORK */, build: () => ({ img }) }, this.hooks());
     });
   }
 
@@ -383,7 +386,11 @@ export class FirmwareUi {
       this.apps = null;
       const r = await runFlash(n.f, n.dev, {
         label: 'your Mayhem with iPhone support', kind: 'mayhem',
-        build: cur => { const p = patchHrf1(cur, chunk); return { img: p.out, same: p.same }; },
+        build: async cur => {   // FORK: async; the FPGA file looked at first
+          await checkNetrfFpga(cur); const m = await mendFpga(cur, () => asset(GOOD_FPGA)), p = patchHrf1(m.img, chunk);
+          if (m.mended) this.log('The Mayhem on this HackRF Pro has an FPGA file that leaves it almost deaf: the one from June 2026 goes in its place');
+          return { img: p.out, same: p.same && !m.mended, warning: m.mended ? MENDED_TEXT : undefined };
+        },
         doneText: 'iPhone support is installed. Restart the HackRF, open Mayhem, tap HackRF, plug it into the iPhone, then open Mayhem Mobile or Wardrive Go there.',
       }, this.hooks());
       if (r.same) return { ...r, title: 'iPhone support is already installed', detail: 'Nothing needed changing, and nothing was written.' };

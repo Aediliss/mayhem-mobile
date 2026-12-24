@@ -1762,11 +1762,14 @@ for "or later" first.
   now one USB packet, 64 bytes, and waits for its answer. With that, 23 Dec 2026 on the same radio and card over its serial port from a Mac: all 83 apps written from
   scratch and read back in 79 s, listed by Mayhem; a copy cut off in the middle of a write left Mayhem working, and the next go finished it with the apps already
   written skipped. Hardware, not yet run: the same from Chrome's own USB on a Mac and on Android.
-- **Firmware tool: a version that leaves a HackRF Pro deaf** (`web/src/firmware-fpga.ts`; `web/test/firmware-fpga.test.ts`): Mayhem v3.0.0 (23 Dec 2026) and the nightly
-  before it leave a real HackRF Pro r1.2 almost deaf: in HackRF mode `hackrf_info` says "FPGA SPI: FAIL", a weather station 22 dB over the noise on v2.4.0 is gone and the
-  middle of the band carries a 29 dB spike; Mayhem's own Audio app shows noise and spurs in place of the stations. With v2.4.0's HackRF mode and FPGA bitstream in v3.0.0, HackRF mode hears
-  as on v2.4.0, but Mayhem's own apps do not. The tool now says so before it writes an image with that bitstream (by its hash, so a release that mends it is not
-  warned about) and names v2.4.0. Back on v2.4.0 the levels are as before. Compare mayhem-firmware issue 3209. Open: other Pro boards; the next nightly.
+- **Firmware tool: Mayhem v3.0.0 on a HackRF Pro, mended** (`web/src/firmware-fpga.ts`; `web/test/firmware-fpga.test.ts`): v3.0.0 (23 Dec 2026) and the nightly
+  before it leave a real HackRF Pro r1.2 almost deaf: `hackrf_info` says "FPGA SPI: FAIL", a weather station 22 dB over the noise on v2.4.0 is gone, and Mayhem's own Audio
+  app shows noise and spurs. It is their FPGA bitstream (HackRF c5e5b7b2, 28 Aug 2026). The two before it with the same registers (e32695e2, 3 June, and d39cc690) in an
+  otherwise untouched v3.0.0 pass every self-test and hear as v2.4.0 does, within 0.4 dB on four stations, in HackRF mode and in Mayhem's Audio app. So a Mayhem download with
+  the deaf bitstream (known by its hash) is now written with the June one (`web/assets/firmware/`, Great Scott Gadgets, BSD-3-Clause), and the tool says so before
+  the yes. FLASH A FILE writes a file as it is, with a warning. NetRF (iPhone support) sets the newer registers, so on v2.4.0 or older it heard almost nothing: ADD IPHONE
+  SUPPORT now refuses there and names the update that works. v3.0.0, the June bitstream and NetRF together, as the tool makes them: same levels over USB. What in the
+  August bitstream fails is not known (its SPI port was rewritten between the two). Compare mayhem-firmware issue 3209. Open: other Pro boards; NetRF on an iPhone with this; the next nightly.
 - **Fox Hunt, bearings and their map** (`web/src/foxhunt.ts`, `foxmap.ts`, `foxmap-ui.ts`, `magnetic.ts`; `web/test/foxhunt-map.test.ts`): it named a
   bearing whatever it heard ("178° (±173°)" for the same level all around). Now there is one only when no more than 60° of the circle is missing, the
   best side stands 6 dB and five times the sector-to-sector flicker over the worst, and it is one side (or a loop's two opposite nulls, both given);
