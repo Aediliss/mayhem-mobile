@@ -72,6 +72,14 @@ test('through the receiver as the Satellites page runs it: 1.92 Msps, 8 bits, be
   assert.ok(got.length >= 4 && inRow(got) && !got.includes(-1), got.join(' '));
 });
 
+test('at every span the page offers the picture tap runs at 240 kHz', () => {
+  for (const rate of [1_920_000, 3_840_000, 7_680_000, 15_360_000, 19_200_000]) {
+    let n = 0; const ham = new HamDemod(() => {}, () => {}); ham.reset(rate); ham.set({ mode: 'NFM', lo: 0, hi: 20_000, offsetHz: -250_000 }); ham.iqTaps = [{ onIq240: (_b, k) => { n += k; } }];
+    for (let k = 0; k < 10; k++) ham.onIq(new Int8Array(rate / 50), rate);   // 0.1 s
+    assert.ok(Math.abs(n - 24_000) < 30, `${rate}: ${n}`);
+  }
+});
+
 test('noise, a bare carrier and a frame with its data spoilt give nothing', () => {
   const g = gauss(rng(9)); let logs = 0;
   const d = new LrptDecoder(); d.onFrame = () => assert.fail('a frame out of noise'); d.onStrip = () => assert.fail('a strip out of noise'); d.onLog = () => logs++;
