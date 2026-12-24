@@ -3,6 +3,9 @@
 # Started where there is none, it takes about a minute. Wi-Fi lost while running is given five minutes to come back, so
 # a router restarting does not trip it. One radio cannot both hold a hotspot and look for other networks, so while
 # nobody has joined, it stops every ten minutes and looks for the Wi-Fi it knows.
+#
+# Set up for a car (install.sh --car): a phone sharing its internet by cable brings the hotspot up at once, even with a
+# known Wi-Fi in reach, and NetworkManager passes the phone's internet on to whoever joins.
 set -u
 RUN=${MAYHEM_RUN:-/run}
 MISSED=$RUN/mayhem-pi-hotspot.missed SEEN=$RUN/mayhem-pi-hotspot.seen HELD=$RUN/mayhem-pi-hotspot.held
@@ -20,6 +23,14 @@ up() {
   nmcli connection modify mayhem-hotspot 802-11-wireless.band bg 802-11-wireless.channel 6
   nmcli connection up mayhem-hotspot
 }
+
+if [ -e "${MAYHEM_CAR:-/etc/mayhem-pi-car.json}" ]; then
+  ip addr replace 240.3.3.4/32 dev lo   # CAR_IP in car.py: what the car's name leads to
+  if nmcli -t -f TYPE,STATE device | grep -q '^ethernet:connected'; then
+    nmcli -t -f TYPE,STATE,CONNECTION device | grep -q '^wifi:connected.*:mayhem-hotspot$' || up
+    rm -f "$MISSED" "$HELD"; exit 0
+  fi
+fi
 
 if home; then rm -f "$MISSED" "$HELD"; touch "$SEEN"; exit 0; fi
 nmcli -t -f TYPE,STATE device | grep -q '^wifi:' || exit 0
