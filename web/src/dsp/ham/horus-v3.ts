@@ -13,7 +13,7 @@ export interface HorusV3 {
 }
 const CALL = '-/0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', NAME = '-0123456789abcdefghijklmnopqrstuvwxyz',
   STR = ' +-./0123456789=ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz';
-const POWER = ['not active', 'enabled', 'acquisition', 'tracking', 'optimized', 'inactive'];
+const POWER = ['not active', 'enabled', 'acquisition', 'tracking', 'optimised', 'inactive'];
 export const V3_SIZES = [32, 48, 64, 96, 128];
 
 /** Anything outside what the format allows throws: with the CRC, that is what keeps noise out. */
@@ -105,6 +105,7 @@ export function v3Text(h: HorusV3): string {
   if (v.custom2 !== undefined) out.push(`volts 2 ${v.custom2} V`);
   if (h.counts.length) out.push(`counts ${h.counts.join(' ')}`);
   h.sensors.forEach((s, i) => { if (s.values.length) out.push(`${s.name || `sensor ${i + 1}`} ${typeof s.values[0] === 'boolean' ? s.values.map(x => x ? 1 : 0).join('') : s.values.map(x => typeof x === 'number' ? num(x) : x).join(' ')}`); });
+  if (h.powerSave) out.push(`GPS ${h.powerSave}`);
   if (h.custom?.length) out.push(`data ${Array.from(h.custom, x => x.toString(16).padStart(2, '0')).join('')}`);
   return out.join(' · ');
 }
