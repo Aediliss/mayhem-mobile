@@ -61,6 +61,7 @@ import { WlanCensus } from './dsp/wlan/census.js';
 import { ZbRemote, ZB_WORKER_NAME, startZbWorker } from './dsp/wlan/zbworker.js';
 import { TEA1_SIEVE_NAME, startTea1SieveWorker } from './tea1crack.js';
 import { SondeProcessor } from './dsp/sonde/front.js';
+import type { SondeHelp } from './dsp/sonde/track.js';   // FORK
 import { UatProcessor } from './dsp/uat/demod.js';
 import { IsmDecoder } from './dsp/ism/ism.js';
 import { R433Processor, protocolList } from './dsp/r433/index.js';
@@ -707,6 +708,7 @@ self.onmessage = (e: MessageEvent) => {
     case 'sondeBand': sonde.setBand(m.id as string); break;
     case 'sondeChase': sonde.setChase(String(m.serial ?? ''), Number(m.hz ?? 0)); break;   // FORK: chase.ts
     case 'sondeHints': sonde.setHints(m.hz as number[]); break;
+    case 'sondeHelp': sonde.setHelp(String(m.serial ?? ''), m.help as SondeHelp); break;   // FORK: sonde-winds.ts
     // the channels local to the LoRa area in use (local.ts, on the main thread): the scanner places its channels again
     case 'loraPlan': setLocalChannels(m.channels as LocalChannel[]); lora.scanner.replan(); break;
     case 'rds': rdsOn = !!m.on; if (!rdsOn) { rds.reset(); rdsN = 0; } break;

@@ -10,7 +10,7 @@ import type { Emit, IqProcessor } from '../core.js';
 import { Ddc } from '../trains.js';
 import { Retuner } from '../sweep.js';
 import { makeDecoders, type ChannelDecoder } from './bank.js';
-import { SondeTracker } from './track.js';
+import { SondeTracker, type SondeHelp /* FORK */ } from './track.js';
 import type { SondeFrame } from './types.js';
 import { IQ_TYPES, IqBank, PLAIN_MS } from './iqbank.js'; // FORK: the two-tone sondes, heard 4 to 17 dB further down
 
@@ -130,6 +130,8 @@ export class SondeProcessor implements IqProcessor {
   get wide(): boolean { return this.rate >= 6_000_000; }
   /** Where others (SondeHub) hear balloons right now: a narrow radio goes to those windows first. */
   private hints: number[] = []; private hintsAt = 0;   // FORK: hintsAt
+  /** FORK: what others know about a sonde (sonde-winds.ts): the ground and the winds where it comes down. */
+  setHelp(serial: string, h: SondeHelp): void { this.tracker.help(serial, h); }
   setHints(hz: number[]): void { this.hints = hz.filter(h => Number.isFinite(h) && h > 0); this.hintsAt = this.now(); }
   /**
    * FORK: the balloon being chased (chase.ts). Its frequency is measured at every look, decoded or not, a stepping radio stays
