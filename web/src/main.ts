@@ -4507,6 +4507,9 @@ const ppUi = new ProtoPirateUi({
   paused: () => paused.has('protopirate'),
   freq: () => state.freq,
   here: () => state.home,
+  txReason: () => !tx.enabled ? 'turn on transmit in Settings' : (!radio || radio.kind !== 'hackrf') ? 'sending needs a HackRF' : '',   // FORK: restored with the rest of upstream's transmit features (receive-only rule lifted 2026-12-24)
+  // hand the built press to the Transmit app, which asks its own safety question and replays it (same path the Analyzer uses)
+  emulate: (sub, hz, fsk) => { txHandoff = { sub, hz, fsk }; open('transmit'); tune(hz); },
   makeMap: (el, onPick): PPMapHandle => {
     const gm = new GeoMap(el, { onPick, home: state.home, start: mapStart(state.home), fitPins: true, twoFinger: true, log });
     let last: PPMapItem[] = [], sel = '';

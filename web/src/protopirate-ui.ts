@@ -5,18 +5,23 @@
  * Each tag's emblem shows the brand and its outline the kind (car, garage, gate). Newest first.
  *
  * There are no tabs: filters at the top only narrow the one list (search, kind, saved, heard now). Actions live on
- * the tag and in the readout - SAVE keeps a remote on this device (pinned at the top with a saved mark), and OPEN FILE
- * decodes a `.sub` (key or RAW) straight into the list. The map plots where each capture was heard when location is
- * allowed.
- *
- * FORK: receive only. Upstream's EMULATE (which builds and sends a fob's next rolling code), its encoders
- * (dsp/ism/pirate/pp-encode.ts) and the `.sub` export are left out here; on a merge, keep them out.
+ * the tag and in the readout - SAVE keeps a remote on this device (pinned at the top with a saved mark), EMULATE
+ * sends the next press with its counter stepped on, through the app's own transmit path and gate. Saved remotes
+ * export and import as Flipper `.sub` key files, and OPEN FILE decodes a `.sub` (key or RAW) straight into the list.
+ * The map plots where each capture was heard when location is allowed. Receive only unless the user emulates.
  */
 
 import type { HeardDevice } from './dsp/r433/index.js';
 import { KeyDecoders, type KeyReading } from './dsp/r433/keys.js';
-import { parseSub } from './dsp/analyzer/files.js';
+import { toSub, parseSub } from './dsp/analyzer/files.js';
 import { glyph } from './glyphs.js';
+import {
+  princetonEncode, keeloqEncode, keeloqLearnedKey, secplusV1Encode, secplusV2Encode, reverse32, toBase3,
+  kiaV0Encode, kiaV1Encode, kiaV2Encode, kiaV3V4Encode, kiaV5Encode, kiaV6Encode, kiaV7Encode,
+  subaruEncode, mazdaV0Encode, fordV0Encode, fordV1Encode, fordV2Encode, hondaStaticEncode, fiatV0Encode,
+  hondaV1Encode, hondaV2Encode, renaultV0Encode, fiatV1Encode, renaultV1Encode, starLineEncode, psaEncode, type PPTx,
+} from './dsp/ism/pirate/pp-encode.js';
+import { mfcodes } from './dsp/ism/keeloq-keystore.js';
 import { brandLogo } from './brand-logos.js';
 
 /** What the map host must offer ProtoPirate; main.ts backs it with the shared GeoMap. */
@@ -36,6 +41,10 @@ export interface Host {
   freq(): number;
   /** Where the user is, when precise location is allowed; null otherwise. */
   here(): { lat: number; lon: number } | null;
+  /** Why transmit cannot run right now ('' when it can): drives whether EMULATE is live. */
+  txReason(): string;
+  /** Hand a built `.sub` to the Transmit app, which asks its own safety question and sends it. */
+  emulate(sub: string, hz: number, fsk: boolean): void;
   /** Build the shared map into this element (optional; without it the map button is hidden). */
   makeMap?(el: HTMLElement, onPick: (key: string) => void): PPMapHandle;
   log(s: string): void;
@@ -64,7 +73,7 @@ interface Fob {
   saved: boolean; places: Place[];
 }
 
-/** What is kept on this device for a saved remote (the readout can be rebuilt from it). */
+/** What is kept on this device for a saved remote (the readout can be rebuilt from it, and it exports to `.sub`). */
 interface SavedFob {
   key: string; model: string; make: string; kind: Kind; family: string; id: string;
   data: Record<string, unknown>; last: number; places: Place[];
@@ -178,7 +187,59 @@ const CORNER_EXIT = '<svg viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M15 20v
 const CORNER_MAP = '<svg viewBox="0 0 24 24"><path d="M9 3L3 5v16l6-2 6 2 6-2V3l-6 2-6-2zM9 3v16M15 5v16"/></svg>';
 const CORNER_LIST = '<svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>';
 
-export const PP_ABOUT = 'ProtoPirate listens for the remotes on the sub-GHz bands and reads every press, car key fobs (its own decoders and Mayhem\'s car keys), Security+ 1.0 and 2.0 garage remotes, KeeLoq gate, garage and alarm remotes, and the fixed-code remotes (Princeton, Linear, CAME, Nice FLO and more). Each tag\'s emblem is the brand and its outline the kind. SAVE keeps a remote on this device. 433.92 also hears Ford\'s 434.25 and VAG\'s 434.42 in the same span, most US cars use 315, and HOP takes turns. Receive only.';
+export const PP_ABOUT = 'ProtoPirate listens for the remotes on the sub-GHz bands and reads every press, car key fobs (its own decoders and Mayhem\'s car keys), Security+ 1.0 and 2.0 garage remotes, KeeLoq gate, garage and alarm remotes, and the fixed-code remotes (Princeton, Linear, CAME, Nice FLO and more). Each tag\'s emblem is the brand and its outline the kind. SAVE keeps a remote on this device, EMULATE sends the next press with its counter stepped on, through the app\'s transmit gate. 433.92 also hears Ford\'s 434.25 and VAG\'s 434.42 in the same span, most US cars use 315, and HOP takes turns. Receive only unless you emulate.';
+
+/**
+ * The car-key protocols we can emulate: a builder that re-encodes the next press (counter stepped on) and the
+ * buttons that protocol's fob carries, with the field value each sends. A protocol whose rolling code is an opaque
+ * encrypted hop, or needs a manufacturer key we never hold, is not here and keeps EMULATE disabled with a reason.
+ * Button values follow ProtoPirate's own emulate map (protopirate_emulate_plugin.c emu_button_for_protocol).
+ */
+interface CarProto { encode(serial: number, button: number, counter: number): PPTx; buttons: Partial<Record<Btn, number>> }
+/** A decoded hex field (e.g. the captured Hitag2 authenticator), as a number, or undefined when absent. */
+const hexField = (d: Record<string, unknown> | undefined, name: string): number | undefined => {
+  const v = d?.[name]; if (v === undefined || v === null) return undefined;
+  const n = parseInt(String(v).replace(/^0x/i, ''), 16); return Number.isFinite(n) ? n >>> 0 : undefined;
+};
+const CAR_ENCODERS: Record<string, CarProto> = {
+  'Kia V0': { encode: kiaV0Encode, buttons: { lock: 0x1, unlock: 0x2, trunk: 0x3, panic: 0x4 } },
+  'Kia V1': { encode: kiaV1Encode, buttons: { lock: 0x1, unlock: 0x2, trunk: 0x3, panic: 0x4 } },
+  'Kia V2': { encode: kiaV2Encode, buttons: { lock: 0x1, unlock: 0x2, trunk: 0x3, panic: 0x4 } },
+  'Kia V4': { encode: (s, b, c) => kiaV3V4Encode(s, b, c, false), buttons: { lock: 0x1, unlock: 0x2, trunk: 0x3, panic: 0x4 } },
+  'Kia V3': { encode: (s, b, c) => kiaV3V4Encode(s, b, c, true), buttons: { lock: 0x1, unlock: 0x2, trunk: 0x3, panic: 0x4 } },
+  'Kia V3/V4': { encode: (s, b, c) => kiaV3V4Encode(s, b, c, false), buttons: { lock: 0x1, unlock: 0x2, trunk: 0x3, panic: 0x4 } },
+  'Kia V5': { encode: kiaV5Encode, buttons: { lock: 0x1, unlock: 0x2, trunk: 0x3, panic: 0x4 } },
+  'Kia V6': { encode: kiaV6Encode, buttons: { lock: 0x1, unlock: 0x2, trunk: 0x3, panic: 0x4 } },
+  'Kia V7': { encode: kiaV7Encode, buttons: { lock: 0x1, unlock: 0x2, trunk: 0x3, panic: 0x8 } },
+  'Subaru': { encode: subaruEncode, buttons: { lock: 0x1, unlock: 0x2, trunk: 0x3, panic: 0x4 } },
+  'Mazda V0': { encode: mazdaV0Encode, buttons: { lock: 0x1, unlock: 0x2, trunk: 0x4, panic: 0x8 } },
+  'Ford V0': { encode: fordV0Encode, buttons: { lock: 0x2, unlock: 0x4, trunk: 0x8, panic: 0x1 } },
+  'Ford V1': { encode: fordV1Encode, buttons: { lock: 0x1, unlock: 0x2, trunk: 0x4, panic: 0x8 } },
+  'Ford V2': { encode: fordV2Encode, buttons: { lock: 0x10, unlock: 0x11, trunk: 0x13, panic: 0x14 } },
+  'Honda Static': { encode: hondaStaticEncode, buttons: { lock: 0x1, unlock: 0x2, trunk: 0x4, panic: 0x8 } },
+  'Honda V1': { encode: hondaV1Encode, buttons: { lock: 0x08, unlock: 0x00, trunk: 0x09, panic: 0x0A } },
+  // Honda V2 carries only Lock and Unlock (a 24-bit command signature); Land Rover (ProtoPirate "Land Rover V0")
+  // emulates as Honda V2, so its captures reach the same encoder here.
+  'Honda V2': { encode: hondaV2Encode, buttons: { lock: 0x02, unlock: 0x04 } },
+  'Land Rover FSK': { encode: hondaV2Encode, buttons: { lock: 0x02, unlock: 0x04 } },
+  // Renault V0's checksum gate (C1) depends on the serial, so a real capture's own serial re-encodes cleanly.
+  'Renault V0': { encode: renaultV0Encode, buttons: { lock: 0x06, unlock: 0x0A, trunk: 0x05 } },
+  // Fiat V1 (BCM Hitag2): emulation resolves the fob's known key from the captured authenticator in a dedicated
+  // buildPress branch; this generic entry (for the button picker) uses the first known key as a fallback.
+  'Fiat V1': { encode: (s, b, c) => fiatV1Encode(s, b, c), buttons: { lock: 0x4, unlock: 0x8, trunk: 0x2, panic: 0x1 } },
+  // Renault V1 (Hitag2): the dedicated buildPress branch resolves the key from the captured hop; this entry is the
+  // button picker and a first-known-key fallback.
+  'Renault V1': { encode: (s, b, c) => renaultV1Encode(s, b, c), buttons: { lock: 0x1, unlock: 0x2, trunk: 0x4, panic: 0x8 } },
+  // Fiat V0 carries its end byte (the button) as a lossy value and rolls the hop counter; emulate the heard button.
+  'Fiat V0': { encode: fiatV0Encode, buttons: {} },
+};
+/** Why a car protocol that was heard still cannot be emulated, by model, when no encoder is wired. */
+function carDisabledReason(model: string): string {
+  if (/vag/i.test(model)) return 'this VAG fob needs the AUT64 keys, which are not in the keystore yet';
+  if (/chrysler/i.test(model)) return 'Chrysler V0 sends two serial blocks and a 6-bit seed, not a plain counter, and a single capture does not retain both decrypted blocks needed to build the next press';
+  if (/hyundai|fiat v2|scher/i.test(model)) return 'this car-key protocol has no encoder (receive only)';
+  return 'this car-key rolling code has no re-encoder yet, so a stepped press cannot be built';
+}
 
 export class ProtoPirateUi {
   sel = '';
@@ -199,6 +260,7 @@ export class ProtoPirateUi {
   private drawnList = '';
   private drawnDetail = '';
   private hold = false;
+  private emu: { key: string } | null = null;
 
   constructor(private host: Host) { this.loadSaved(); }
 
@@ -248,7 +310,7 @@ export class ProtoPirateUi {
 
   clear(): void {
     for (const [k, f] of this.fobs) if (!f.saved) this.fobs.delete(k);
-    this.sel = ''; this.drawnList = ''; this.drawnDetail = ''; this.draw(true);
+    this.sel = ''; this.emu = null; this.drawnList = ''; this.drawnDetail = ''; this.draw(true);
   }
 
   // ---- saved store ---------------------------------------------------------
@@ -304,13 +366,14 @@ export class ProtoPirateUi {
       + `<div class="seg pp-kseg">${kinds.map(([k, l]) => `<button data-ppkind="${k}">${l}</button>`).join('')}</div>`
       + `<button id="pp-fsaved" class="tog pp-ftog">SAVED</button><button id="pp-flive" class="tog pp-ftog">HEARD NOW</button>`
       + `<button id="pp-open" class="chip pp-open" title="open a .sub or a recording">OPEN FILE</button>`
+      + `<button id="pp-export" class="chip pp-open" title="export the saved remotes as Flipper .sub files">EXPORT</button>`
       + `<input id="pp-file" type="file" accept=".sub,.cu8,.cs8,.c8,.iq,.raw,.u8" hidden multiple></div>`;
     const corners = `<button class="pp-corner pp-corner-map" id="pp-map" title="map" aria-label="show the map">${CORNER_MAP}</button>`
       + `<button class="pp-corner" id="pp-full" title="full screen" aria-label="full screen">${CORNER_FULL}</button>`;
     return `<div class="ctlrow pp-tabs"><span class="row">${extra}</span></div>${filters}`
       + `<div class="pp-stage" id="pp-stage">${corners}`
       + `<div class="pp-list" id="pp-list"></div><div class="pp-detail" id="pp-detail" hidden></div><div class="pp-map" id="pp-mapwrap" hidden></div>`
-      + '</div>'
+      + `<div class="pp-emu" id="pp-emu" hidden></div></div>`
       + `<div class="note about">${esc(PP_ABOUT)}</div>`;
   }
 
@@ -333,6 +396,7 @@ export class ProtoPirateUi {
     const file = view.querySelector<HTMLInputElement>('#pp-file')!;
     view.querySelector<HTMLButtonElement>('#pp-open')!.onclick = () => file.click();
     file.onchange = () => { const fs2 = file.files; if (fs2) for (const f of Array.from(fs2)) void this.openFile(f); file.value = ''; };
+    view.querySelector<HTMLButtonElement>('#pp-export')!.onclick = () => this.exportSaved();
 
     const list = view.querySelector<HTMLElement>('#pp-list')!;
     list.onclick = (e) => {
@@ -353,6 +417,7 @@ export class ProtoPirateUi {
       const b = t.closest<HTMLElement>('[data-ppdo]');
       if (b?.dataset.ppdo === 'close') { this.sel = ''; this.draw(true); }
     };
+    view.querySelector<HTMLElement>('#pp-emu')!.onclick = (e) => this.emuClick(e);
 
     // Click off an open card (empty stage or list background) to back out of it.
     const stage = view.querySelector<HTMLElement>('#pp-stage')!;
@@ -371,6 +436,8 @@ export class ProtoPirateUi {
 
   private action(act: string, key: string): void {
     if (act === 'save') this.toggleSave(key);
+    else if (act === 'emu') this.openEmulate(key);
+    else if (act === 'sub') this.exportOne(key);
   }
 
   private runHop(): void {
@@ -509,17 +576,19 @@ export class ProtoPirateUi {
   }
   private checkChip(c: Check): string { return `<span class="pp-chk ${c.state}">${esc(c.text)}</span>`; }
 
-  /** One remote as a tag: the emblem (brand), the kind outline, its serial, button, counter and the SAVE act. */
+  /** One remote as a tag: the emblem (brand), the kind outline, its serial, button, counter and the SAVE / EMULATE acts. */
   private tagHtml(f: Fob, now: number): string {
     const p = f.presses[f.presses.length - 1], age = now - f.last, live = age < 15_000, flash = Math.max(0, 1 - age / 2500);
     const rep = f.presses.some(x => x.repeat);
+    const emu = this.emulator(f);
     return `<div class="pp-tag ${f.kind}${this.sel === f.key ? ' sel' : ''}${live ? '' : ' dim'}${rep ? ' rep' : ''}${f.saved ? ' saved' : ''}" data-ppsel="${esc(f.key)}" style="--flash:${flash.toFixed(2)}">`
       + `<i class="pp-hole"></i><span class="pp-kind" title="${KIND_WORD[f.kind]}">${KIND_SVG[f.kind]}</span><div class="pp-tag-in">`
       + `<div class="pp-th">${this.emblem(f.make)}<span class="pp-proto">${esc(f.model)}</span><span class="mt-live ${live ? 'on' : ''}"><i></i>${live ? 'LIVE' : ago(age)}</span>${f.saved ? '<span class="pp-savemk" title="saved">★</span>' : ''}</div>`
       + `<div class="pp-sn"><small>SERIAL</small><b>${esc(f.id || 'none sent')}</b></div>`
       + `<div class="pp-tr"><span class="pp-bt ${p.btn}">${BTN_SVG[p.btn]}<b>${BTN_WORD[p.btn]}</b>${p.button ? `<small>${esc(p.button)}</small>` : ''}</span>`
       + `<span class="pp-cn"><small>COUNTER</small><b>${p.counter ?? '-'}</b></span>${this.checkChip(p.check)}</div>`
-      + `<div class="pp-acts"><button class="pp-act${f.saved ? ' on' : ''}" data-ppact="save" data-ppkey="${esc(f.key)}">${f.saved ? '★ SAVED' : '☆ SAVE'}</button></div>`
+      + `<div class="pp-acts"><button class="pp-act${f.saved ? ' on' : ''}" data-ppact="save" data-ppkey="${esc(f.key)}">${f.saved ? '★ SAVED' : '☆ SAVE'}</button>`
+      + `<button class="pp-act emu" data-ppact="emu" data-ppkey="${esc(f.key)}"${emu.ok ? '' : ' disabled title="' + esc(emu.reason) + '"'}>⇈ EMULATE</button></div>`
       + `<div class="pp-tf"><span>${f.presses.length} press${f.presses.length === 1 ? '' : 'es'}${rep ? ' · <em>COUNTER REPEATED</em>' : ''}${f.places.length ? ` · ${f.places.length} place${f.places.length === 1 ? '' : 's'}` : ''}</span><span>${p.hz ? mhz(p.hz) : ''}</span></div>`
       + '</div></div>';
   }
@@ -534,8 +603,11 @@ export class ProtoPirateUi {
     for (const [k, val] of Object.entries(d)) if (!skip.has(k) && !['crc', 'chk', 'checksum'].includes(k)) rows.push([k.replace(/_/g, ' ').toUpperCase(), String(val)]);
     if (p.hz) rows.push(['FREQUENCY', mhz(p.hz)]);
     rows.push(['HEARD', `${f.presses.length} press${f.presses.length === 1 ? '' : 'es'} · first ${clock(f.first)} · last ${clock(f.last)}`]);
+    const emu = this.emulator(f);
     return `<div class="pp-dh">${this.emblem(f.make, true)}<span class="pp-dt"><b>${esc(f.id || f.model)}</b><small>${esc(f.model)} · ${KIND_WORD[f.kind]} · <span id="pp-d-ago">${ago(Date.now() - f.last)}</span></small></span>${this.checkChip(p.check)}<button class="chip" data-ppdo="close" aria-label="close">✕</button></div>`
-      + `<div class="pp-dacts"><button class="pp-act${f.saved ? ' on' : ''}" data-ppact="save" data-ppkey="${esc(f.key)}">${f.saved ? '★ SAVED' : '☆ SAVE'}</button></div>`
+      + `<div class="pp-dacts"><button class="pp-act${f.saved ? ' on' : ''}" data-ppact="save" data-ppkey="${esc(f.key)}">${f.saved ? '★ SAVED' : '☆ SAVE'}</button>`
+      + `<button class="pp-act emu" data-ppact="emu" data-ppkey="${esc(f.key)}"${emu.ok ? '' : ' disabled title="' + esc(emu.reason) + '"'}>⇈ EMULATE</button>`
+      + `<button class="pp-act" data-ppact="sub" data-ppkey="${esc(f.key)}">⇩ .SUB</button>${emu.ok ? '' : `<span class="pp-emunote">EMULATE off: ${esc(emu.reason)}</span>`}</div>`
       + (reps.length ? `<div class="pp-warn"><b>COUNTER ${reps.join(', ')} HEARD ON TWO PRESSES</b><span>A fob steps its counter on every press and never sends one twice. A repeat means a replayed or recorded signal, or a misread frame, so compare the rolling codes below.</span></div>` : '')
       + `<div class="pp-dash">${this.dashTile('BUTTON', `<span class="pp-bt ${p.btn}">${BTN_SVG[p.btn]}<b>${BTN_WORD[p.btn]}</b></span>`)}${this.dashTile('COUNTER', `<div class="pp-drums small">${this.drumsHtml(p.counter)}</div>`)}${this.dashTile('PRESSES', `<b class="pp-big">${f.presses.length}</b>`)}${this.dashTile('BITS', `<b class="pp-big">${p.bits}</b>`)}</div>`
       + `<div class="pp-sec"><p>THE KEY, BIT BY BIT</p>${this.traceHtml(p.code, d)}</div>`
@@ -584,11 +656,233 @@ export class ProtoPirateUi {
       + `<div class="pp-tll"><span>${hi}</span><span>${lo}</span></div><div class="pp-tlx"><span>${clock(t0)}</span><span>${ps.length} presses · counter ${lo} to ${hi}</span><span>${clock(t1)}</span></div></div>`;
   }
 
-  /** Back out of whatever card is open (detail, then map). Returns whether one closed. */
+  // ---- EMULATE -------------------------------------------------------------
+
+  /** Whether a remote can be emulated, and if not, why - shown in the disabled button's caption. */
+  private emulator(f: Fob): { ok: boolean; reason: string; protocol: string } {
+    // whether an encoder exists; the transmit gate (txReason) is checked again when SEND is pressed, not here, so a
+    // remote can be opened to see what it would send even before a HackRF is plugged in
+    const b = this.buildPress(f, this.lastButtonValue(f), (this.lastCounter(f) ?? 0) + 1);
+    if ('error' in b) return { ok: false, reason: b.error, protocol: '' };
+    return { ok: true, reason: '', protocol: b.protocol };
+  }
+
+  private lastButtonValue(f: Fob): number {
+    const bs = String(f.data.button ?? f.presses[f.presses.length - 1]?.button ?? '');
+    const m = /^([0-9A-Fa-f]{1,2})/.exec(bs.replace(/^0x/i, ''));
+    return m ? parseInt(m[1], 16) : 0;
+  }
+  private lastCounter(f: Fob): number | null { const c = f.presses[f.presses.length - 1]?.counter; return c ?? (f.data.counter !== undefined ? Number(f.data.counter) : null); }
+
+  /** Build the next press for a remote and button, or say why it cannot. Counter is stepped on by the caller. */
+  private buildPress(f: Fob, button: number, counter: number): { protocol: string; tx: PPTx } | { error: string } {
+    const serial = parseInt(String(f.id || '0').replace(/^0x/i, ''), 16) || 0;
+    // fixed-code remotes (Princeton and the EV1527 family): sent as heard
+    if (/princeton|pt2262|smc5326|holtek|came\b|nice flo\b|linear\b|\bfaac\b|doorbell|gate tx|clemsa/i.test(f.model)) {
+      return { protocol: 'Princeton', tx: princetonEncode(serial & 0xFFFFF, button & 0xF) };
+    }
+    // KeeLoq: re-encrypt the hop with the manufacturer key (only when the capture named a known manufacturer)
+    if (/keeloq/i.test(f.model)) {
+      const man = String(f.data.manufacturer ?? '').trim();
+      if (!man || /unknown/i.test(man)) return { error: 'KeeLoq needs the manufacturer key, and this capture matched none' };
+      const mc = mfcodes.find(m => m.name === man);
+      if (!mc) return { error: 'the manufacturer key for this KeeLoq remote is not in the keystore' };
+      if (mc.type !== 1 && mc.type !== 2) return { error: 'this KeeLoq learning type is not supported for emulation yet' };
+      const fix = ((BigInt(button & 0xF) << 28n) | BigInt(serial & 0x0FFFFFFF));
+      const learned = keeloqLearnedKey(fix, mc.key, mc.type === 2 ? 'normal' : 'simple');
+      return { protocol: 'KeeLoq', tx: keeloqEncode(serial & 0x0FFFFFFF, button & 0xF, counter & 0xFFFF, learned) };
+    }
+    // Security+ 1.0: re-send with the counter stepped on, when the fixed and rolling codes were recovered. The
+    // decoder reports the rolling counter through a 32-bit reversal, so step it in the remote's own domain.
+    if (/secplus.*1|security\+.*1|secplus_?v1/i.test(f.model)) {
+      const fixed = Number(f.data.fixed), rolling = Number(f.data.rolling);
+      if (!Number.isFinite(fixed) || !Number.isFinite(rolling)) return { error: 'Security+ 1.0 needs the fixed and rolling codes, not in this capture' };
+      // the decoder reports the counter through a 32-bit reversal; the remote's own odometer is that reversed value,
+      // which is what steps by one each press
+      const nextState = (reverse32(rolling >>> 0) + 1) >>> 0;
+      return { protocol: 'Secplus_v1', tx: secplusV1Encode(toBase3(nextState, 20), toBase3(fixed >>> 0, 20)) };
+    }
+    // Security+ 2.0: the same, built from the published obfuscation keyed by the counter
+    if (/secplus.*2|security\+.*2|secplus_?v2/i.test(f.model)) {
+      const fixed = f.data.fixed, rolling = Number(f.data.rolling);
+      if (fixed === undefined || !Number.isFinite(rolling)) return { error: 'Security+ 2.0 needs the fixed and rolling codes, not in this capture' };
+      return { protocol: 'Secplus_v2', tx: secplusV2Encode(BigInt(String(fixed)), (rolling + 1) >>> 0) };
+    }
+    // Star Line (KeeLoq): re-encrypt the hop with the manufacturer key the decode resolved (like the generic KeeLoq
+    // branch), when the capture named a known manufacturer.
+    if (f.family === 'key' && f.model === 'Star Line') {
+      const man = String(f.data.mf ?? '').trim();
+      if (!man || /unknown/i.test(man)) return { error: 'Star Line needs the manufacturer key, and this capture matched none' };
+      const mc = mfcodes.find(m => m.name === man);
+      if (!mc) return { error: 'the manufacturer key for this Star Line remote is not in the keystore' };
+      if (mc.type !== 1 && mc.type !== 2) return { error: 'this Star Line learning type is not supported for emulation yet' };
+      const fix = (((button & 0xFF) << 24) | (serial & 0x00FFFFFF)) >>> 0;
+      const learned = keeloqLearnedKey(BigInt(fix), mc.key, mc.type === 2 ? 'normal' : 'simple');
+      return { protocol: 'Star Line', tx: starLineEncode(serial & 0x00FFFFFF, button & 0xFF, counter & 0xFFFF, learned) };
+    }
+    // Fiat V1 (BCM Hitag2): resolve the fob's built-in known key from the captured authenticator, then re-encrypt.
+    if (f.family === 'key' && f.model === 'Fiat V1') {
+      return { protocol: f.model, tx: fiatV1Encode(serial, button & 0x0F, counter & 0x3FF, hexField(f.data, 'auth')) };
+    }
+    // Renault V1 (Hitag2): resolve the key from the captured hop against the known keys, then re-encrypt.
+    if (f.family === 'key' && f.model === 'Renault V1') {
+      return { protocol: f.model, tx: renaultV1Encode(serial, button & 0x0F, counter & 0x3FF, hexField(f.data, 'hop')) };
+    }
+    // PSA (Peugeot / Citroen): mode 0x23 re-encode. The captured Key1 (its byte 1 low nibble 0xA) and Key2 are
+    // preserved so the decoder commits; only type 0x23 captures carry the decoded serial/counter to re-encode.
+    if (f.family === 'key' && f.model === 'PSA') {
+      const type = hexField(f.data, 'type');
+      if (type !== 0x23) return { error: 'this PSA frame is a TEA (type 0x36) capture, whose serial and counter are not recovered, so a stepped press cannot be built' };
+      const key1High = Number((BigInt('0x' + (String(f.data.code ?? '0').replace(/^0x/i, '') || '0')) >> 32n) & 0xFFFFFFFFn) >>> 0;
+      // Preserve only Key1 bytes 0..1 (the decoder's commit gate); let the encoder pick a clean Key2 validation byte.
+      return { protocol: f.model, tx: psaEncode(serial & 0xFFFFFF, button & 0x0F, counter & 0xFFFF, (hexField(f.data, 'crc') ?? 0) & 0xFF, key1High, 0) };
+    }
+    // car key fobs: re-encode the next press with its counter stepped on, where we have the encoder
+    if (f.family === 'key') {
+      const car = CAR_ENCODERS[f.model];
+      if (car) return { protocol: f.model, tx: car.encode(serial, button & 0xFF, counter) };
+      return { error: carDisabledReason(f.model) };
+    }
+    return { error: 'this remote has no encoder yet (receive only)' };
+  }
+
+  /**
+   * Open the emulate card over the stage. It reuses the receiver's fob face: the LOCK / UNLOCK / TRUNK / PANIC
+   * buttons (or a remote's own buttons) are the picker and light up the way RX lights the last press, the odometer
+   * drums roll to the counter the next press will send, and the maker logo, serial, protocol and check chip read
+   * like the tag. Rolling codes keep the desync warning; fixed codes get the replay note. SEND still hands off to
+   * the Transmit app and its safety gate - nothing goes on air from here.
+   */
+  private openEmulate(key: string): void {
+    const f = this.fobs.get(key); if (!f) return;
+    this.emu = { key };
+    const v = this.root; if (!v) return;
+    const panel = v.querySelector<HTMLElement>('#pp-emu')!;
+    const emu = this.emulator(f);
+    const tx = this.host.txReason();
+    const canSend = emu.ok && !tx;
+    const p = f.presses[f.presses.length - 1];
+    const status = !emu.ok ? emu.reason
+      : tx ? tx
+      : `ready to hand to Transmit, ${esc(emu.protocol)} at ${mhz(this.host.freq())}, sending needs a HackRF or radio`;
+    const rolling = this.isRolling(f);
+    const choices = this.buttonChoices(f);
+    const curBtn = this.lastButtonValue(f);
+    const car = f.family === 'key' ? CAR_ENCODERS[f.model] : undefined;
+    const isFob = f.kind === 'car' && !!(car && Object.keys(car.buttons).length > 1);
+    const cur = this.lastCounter(f);
+    const hasCounter = cur !== null && Number.isFinite(cur);
+    const next = (cur ?? 0) + 1;
+    panel.hidden = false;
+    panel.innerHTML = `<div class="pp-emubox">`
+      + `<div class="pp-emuhead">${this.emblem(f.make, true)}<span class="pp-dt"><b>${esc(f.id || f.model)}</b><small>${esc(f.model)} · ${KIND_WORD[f.kind]} · NEXT PRESS</small></span>${p ? this.checkChip(p.check) : ''}<button class="chip" data-ppemu="close" aria-label="close">✕</button></div>`
+      + (rolling
+          ? `<div class="pp-warn big"><b>⚠ ROLLING CODE, THIS MAY DESYNC THE REMOTE</b><span>Sending the next press steps the counter on. If the real receiver does not hear this press, the real fob can be a step behind and may need several presses, or a re-sync, before it works again. Only do this with a receiver you own.</span></div>`
+          : `<div class="pp-note emu">A fixed-code remote repeats the same code, so emulating it is a replay, with no counter to step.</div>`)
+      + this.emuFaceHtml(choices, curBtn, isFob, rolling, hasCounter, cur, next)
+      + `<div class="pp-emufoot"><span id="pp-emustat">${esc(status)}</span>`
+      + `<button class="chip send" id="pp-emusend" data-ppemu="send"${canSend ? '' : ' disabled'}>⇈ SEND NEXT PRESS</button></div></div>`;
+    (panel.querySelector('#pp-emusend') as HTMLElement | null)?.setAttribute('data-ppemubtnval', String(curBtn));
+    // roll the drums forward: render at the current counter, then step to +1 so the odometer reads as moving on
+    if (rolling && hasCounter) {
+      const drums = panel.querySelector<HTMLElement>('#pp-emu-drums');
+      if (drums) requestAnimationFrame(() => {
+        const s = String(next).padStart(6, '0').slice(-6);
+        const reels = drums.querySelectorAll<HTMLElement>('.pp-reel');
+        if (reels.length === 6) [...s].forEach((ch, i) => reels[i].style.setProperty('--d', ch));
+      });
+    }
+  }
+
+  /**
+   * The emulate face card: the fob graphic (its buttons are the picker) for a 4-button car fob, or a keypad of the
+   * remote's own buttons otherwise, in the same lit-button style the receiver uses for the last press; beside it the
+   * odometer drums for the counter the next press will send, and the rolling / fixed tell-tale.
+   */
+  private emuFaceHtml(choices: { val: number; label: string; btn: Btn }[], curVal: number, isFob: boolean, rolling: boolean, hasCounter: boolean, cur: number | null, next: number): string {
+    const lit = (c: { val: number; label: string; btn: Btn }) =>
+      `<button type="button" class="pp-fb ${c.btn}${c.val === curVal ? ' on lit' : ''}" data-ppemubtn="${c.val}">${BTN_SVG[c.btn]}<small>${esc(c.label)}</small></button>`;
+    const picker = isFob
+      ? `<div class="pp-fob"><i class="pp-ring"></i><div class="pp-fobbody">${choices.map(lit).join('')}</div></div>`
+      : `<div class="pp-pad">${choices.map(lit).join('')}</div>`;
+    const drumVal = hasCounter ? cur : null;
+    const odoLabel = rolling && hasCounter ? 'NEXT COUNTER' : 'COUNTER';
+    const odoWho = rolling && hasCounter ? `steps ${cur} to ${next}` : hasCounter ? `${cur}, sent as heard` : 'fixed code, no counter';
+    return `<div class="pp-cluster emu">${picker}`
+      + `<div class="pp-gauges"><div class="pp-odo"><small>${odoLabel}</small><div class="pp-drums" id="pp-emu-drums">${this.drumsHtml(drumVal)}</div><em>${esc(odoWho)}</em></div>`
+      + `<div class="pp-tells"><span class="pp-tell ${rolling ? 'red' : 'amber'} on"><i></i>${rolling ? 'ROLLING' : 'FIXED'}</span><span class="pp-tell"><i></i>NEEDS RADIO</span></div></div></div>`;
+  }
+  /** Whether this remote is a rolling code (a stepping counter), which alone earns the desync warning. */
+  private isRolling(f: Fob): boolean {
+    if (f.family === 'key') return true;                               // every car-key fob here rolls
+    if (/keeloq|secplus|security\+|hcs/i.test(f.model)) return true;  // KeeLoq and Security+ roll
+    return f.presses.some(p => p.counter !== null && p.counter > 0);   // otherwise, only if a counter was seen
+  }
+
+  /**
+   * The buttons to offer. A car fob shows the buttons that protocol supports (LOCK, UNLOCK, TRUNK, PANIC), with the
+   * field value each sends; a garage, gate or fixed-code remote shows the button it was heard sending, by its own
+   * decoded number or name, so nothing is offered that the remote never sends. The heard button is the default.
+   */
+  private buttonChoices(f: Fob): { val: number; label: string; btn: Btn }[] {
+    const car = f.family === 'key' ? CAR_ENCODERS[f.model] : undefined;
+    if (car && Object.keys(car.buttons).length) {
+      return (['lock', 'unlock', 'trunk', 'panic'] as Btn[])
+        .filter(b => car.buttons[b] !== undefined)
+        .map(b => ({ val: car.buttons[b]!, label: BTN_WORD[b], btn: b }));
+    }
+    // garage / gate / fixed, and car protocols without an encoder: the button exactly as heard
+    const heard = this.lastButtonValue(f);
+    const txt = String(f.data.button ?? f.presses[f.presses.length - 1]?.button ?? '').trim();
+    const label = txt && !/^0x?[0-9a-f]+$/i.test(txt) ? txt.toUpperCase() : `BUTTON ${heard}`;
+    return [{ val: heard, label, btn: btnOf(txt) }];
+  }
+
+  private emuClick(e: Event): void {
+    const t = e.target as HTMLElement;
+    const btn = t.closest<HTMLElement>('[data-ppemubtn]');
+    const act = t.closest<HTMLElement>('[data-ppemu]');
+    const v = this.root; if (!v) return;
+    const panel = v.querySelector<HTMLElement>('#pp-emu')!;
+    if (btn) {
+      panel.querySelectorAll('[data-ppemubtn]').forEach(b => b.classList.toggle('on', b === btn));
+      btn.classList.remove('lit'); void btn.offsetWidth; btn.classList.add('lit');
+      const send = panel.querySelector('#pp-emusend'); if (send) send.setAttribute('data-ppemubtnval', btn.dataset.ppemubtn!);
+      return;
+    }
+    if (act?.dataset.ppemu === 'close' || t === panel) { this.closeEmu(); return; }
+    if (act?.dataset.ppemu === 'send') this.sendEmulate();
+  }
+
+  private closeEmu(): void {
+    const p = this.root?.querySelector<HTMLElement>('#pp-emu');
+    if (p) p.hidden = true;
+    this.emu = null;
+  }
+
+  /** Back out of whatever card is open (emulate, then detail, then map). Returns whether one closed. */
   private closeOverlays(): boolean {
+    if (this.emu) { this.closeEmu(); return true; }
     if (this.sel) { this.sel = ''; this.map?.select(''); this.draw(true); return true; }
     if (this.mapOn) { this.setMap(false); return true; }
     return false;
+  }
+
+  private sendEmulate(): void {
+    const v = this.root; if (!v || !this.emu) return;
+    const f = this.fobs.get(this.emu.key); if (!f) return;
+    const send = v.querySelector('#pp-emusend');
+    const button = parseInt(send?.getAttribute('data-ppemubtnval') ?? '0', 10) || 0;
+    const counter = (this.lastCounter(f) ?? 0) + 1;
+    const built = this.buildPress(f, button, counter);
+    const stat = v.querySelector('#pp-emustat');
+    if ('error' in built) { if (stat) stat.textContent = built.error; return; }
+    const reason = this.host.txReason();
+    if (reason) { if (stat) stat.textContent = reason; return; }
+    const sub = toSub(built.tx.pulses, this.host.freq(), built.tx.fsk, built.tx.shiftHz);
+    this.host.emulate(sub, this.host.freq(), built.tx.fsk);
+    if (stat) stat.textContent = `handed to Transmit · ${built.protocol} · press REPLAY there to send`;
+    this.host.log(`ProtoPirate emulate: ${built.protocol} button 0x${button.toString(16)} counter ${counter} queued to Transmit`);
   }
 
   // ---- files ---------------------------------------------------------------
@@ -653,5 +947,39 @@ export class ProtoPirateUi {
     void prevHere;
     this.host.log(`ProtoPirate: opened ${proto} from ${name}`);
     this.draw(true);
+  }
+
+  /** Export one remote as a Flipper `.sub` key file; downloads it. */
+  private exportOne(key: string): void {
+    const f = this.fobs.get(key); if (!f) return;
+    this.download(`${f.make.replace(/\W+/g, '_')}_${f.id || 'remote'}.sub`, this.keySub(f));
+  }
+  /** Export every saved remote as a `.sub` key file each (bundled into one download per remote). */
+  private exportSaved(): void {
+    const saved = [...this.fobs.values()].filter(f => f.saved);
+    if (!saved.length) { this.host.log('ProtoPirate: no saved remotes to export'); return; }
+    for (const f of saved) this.download(`${f.make.replace(/\W+/g, '_')}_${f.id || 'remote'}.sub`, this.keySub(f));
+    this.host.log(`ProtoPirate: exported ${saved.length} saved remote${saved.length === 1 ? '' : 's'} as .sub`);
+  }
+  /** A Flipper SubGhz Key File for a remote, with the protocol fields and a Lat/Lon when a place is known. */
+  private keySub(f: Fob): string {
+    const p = f.presses[f.presses.length - 1], d = f.data;
+    const lines = ['Filetype: Flipper SubGhz Key File', 'Version: 1', `Frequency: ${Math.round(p?.hz || this.host.freq())}`, 'Preset: FuriHalSubGhzPresetOok650Async', `Protocol: ${f.model}`];
+    if (p?.bits) lines.push(`Bit: ${p.bits}`);
+    if (f.id) lines.push(`Serial: ${f.id}`);
+    if (p?.button) lines.push(`Btn: ${p.button}`);
+    if (p?.counter !== null && p?.counter !== undefined) lines.push(`Cnt: ${p.counter}`);
+    if (p?.code) lines.push(`Key: ${p.code}`);
+    for (const [k, v] of Object.entries(d)) if (!['model', 'id', 'button', 'counter', 'code', 'bits', 'key'].includes(k)) lines.push(`${k}: ${v}`);
+    const pl = f.places[f.places.length - 1];
+    if (pl) lines.push(`Lat: ${pl.lat.toFixed(6)}`, `Lon: ${pl.lon.toFixed(6)}`);
+    return lines.join('\n') + '\n';
+  }
+  private download(name: string, text: string): void {
+    try {
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { this.host.log(`ProtoPirate: download failed: ${(e as Error).message}`); }
   }
 }
