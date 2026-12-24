@@ -15965,6 +15965,7 @@ async function connectRtl(d: USBDevice, events: { onIq: (b: Int8Array) => void; 
   applyLauncherView();
   if (r.targetRateHz !== state.rate) { state.rate = r.targetRateHz; worker?.postMessage({ type: 'config', rate: state.rate }); refreshReadout(); }
   await r.open();
+  if (isPiDevice(d)) refreshLauncherLimits();   // FORK: a Pi names its tuner on opening, and with it whether HF is in reach
   radioOpened = d;
   btn.textContent = 'DISCONNECT'; syncRadioPanel();
   hideHint();                       // claimed — clear any stale connect hint

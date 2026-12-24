@@ -29,6 +29,9 @@ Open `http://<pi's name>.local/` and follow its two steps: trust the Pi's certif
 location and the offline copy only on pages with a trusted certificate. This one can vouch only for this Pi's name and private
 addresses, so it is no use for imitating a website.
 
+The certificate comes over plain http, so do this on your own Wi-Fi. If others you do not trust share it, compare the SHA-256 fingerprint your device
+shows with the one the installer printed, before you trust it.
+
 After that the app is at `https://<pi's name>.local/`. Add it to your home screen and it opens like any other app. If a phone cannot find
 the name, use the Pi's address instead.
 
