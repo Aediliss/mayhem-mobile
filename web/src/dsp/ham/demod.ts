@@ -119,8 +119,9 @@ export class HamDemod implements IqProcessor {
     this.rate = rate;
     this.offRange = Math.abs(this.params.offsetHz) > rate / 2 - 40_000;
     this.mixer.setRate(rate);
+    // FORK: 3.84 Msps too (>=): the tap below promises 240 kHz, and at 480 kHz Meteor pictures decoded nothing
     // wide spans (7.68 / 15.36 / 19.2 Msps) first come down to 1.92 M through a cheap third-order CIC
-    const preD = rate > 3_840_000 ? Math.max(2, Math.round(rate / 1_920_000)) : 1;
+    const preD = rate >= 3_840_000 ? Math.max(2, Math.round(rate / 1_920_000)) : 1;
     this.pre = preD > 1 ? new Cic3Decimator(preD) : null;
     const base = rate / preD;
     // base → 48 k in two stages: /8 then /(rest); 1.92 M → 240 k → 48 k exactly, 2 M → 250 k → 50 k + resample
