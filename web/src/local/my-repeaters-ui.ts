@@ -2,6 +2,7 @@
  * FORK (local): the MY REPEATERS card in the Repeaters app: load a CHIRP CSV file, see it, listen to an entry, remove it.
  * Attached from outside like repeaters-ui.ts; main.ts has an import and an init line. Every word from the file is escaped.
  */
+import { nearHost } from '../ui/tidy.js';
 import { MAX_BYTES, clearMine, isMineKey, loadMine, mineText, myRepeaters, parseChirp, saveMine, type MyRepeater } from './my-repeaters.js';
 
 export interface MineDeps { listen(hz: number): void; changed(): void; log(line: string): void }
@@ -44,7 +45,8 @@ function decorate(): void {
   if (!card) {
     card = document.createElement('div'); card.className = 'mr-card'; dirty = true;
     const area = controls.querySelector('.lc-card');
-    controls.insertBefore(card, area ? area.nextSibling : controls.firstElementChild);
+    const near = nearHost(controls);
+    if (near) near.append(card); else controls.insertBefore(card, area ? area.nextSibling : controls.firstElementChild);
   }
   if (dirty) { dirty = false; card.innerHTML = mineHtml(myRepeaters(), open, say, bad); }
 }

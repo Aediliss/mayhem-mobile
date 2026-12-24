@@ -33,7 +33,7 @@ const cardKey = (el: Element) => FOLD_CARDS.find(k => el.classList.contains(k));
 function mark(root: ParentNode): void {
   for (const k of FOLD_CARDS) root.querySelectorAll<HTMLElement>(`.${k}`).forEach(el => {
     el.classList.add('lf-card');
-    el.classList.toggle('lf-open', open.has(k));
+    el.classList.toggle('lf-open', open.has(k) || !!el.closest('.td-near'));   // the drop-down already hides it on a wide screen
   });
 }
 

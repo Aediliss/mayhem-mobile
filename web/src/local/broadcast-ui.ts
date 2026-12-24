@@ -5,6 +5,7 @@
  * Attached from outside like learn/: main.ts has an import and an init line, which passes the TV app's own
  * hold-a-channel action.
  */
+import { nearHost } from '../ui/tidy.js';
 import { FM, TV, CHECKED, FM_QUERY, TV_QUERY, type TvStation } from './broadcast.js';
 
 export interface BroadcastDeps { tune(hz: number): void; setMode(mode: string): void; atscHold(rf: number): void }
@@ -61,7 +62,7 @@ function place(controls: HTMLElement, cls: string): HTMLElement {
     card.className = `lb-card ${cls}`;
     // after the scroll shadows, the help box and the other local rows, ahead of the app's own controls
     const first = [...controls.children].find(c => !(c.tagName === 'I' && c.classList.contains('sh')) && !['ah-box', 'ah-chip', 'lw-row', 'lb-card'].some(k => c.classList.contains(k)));
-    controls.insertBefore(card, first ?? null);
+    const near = nearHost(controls); if (near) near.append(card); else controls.insertBefore(card, first ?? null);
   }
   return card;
 }
