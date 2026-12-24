@@ -164,6 +164,8 @@ export class SameDecoder implements IqProcessor {
     }
     this.t += n;
     // a copy that never came: report what the earlier copies agreed on once the third is overdue
+    // FORK: not while the next copy is coming in: one that names ten counties or more takes longer than that by itself
+    if (this.group && this.synced) this.group.lastT = this.t;
     if (this.group && this.t - this.group.lastT > 2.5 * this.rate) this.finalize();
   }
 

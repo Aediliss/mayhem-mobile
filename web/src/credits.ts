@@ -58,6 +58,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "Bluetooth Classic sync words (libbtbb's generator) · libbtbb by Dominic Spill, Michael Ossmann, Will Code · GPL-2.0-or-later"],   // FORK
   [false, "Reticulum packet and announce format from the Reticulum manual (Mark Qvist; Reticulum is MIT)"],   // FORK
   [false, "DECT R-CRC as gr-dect2 computes it · gr-dect2 by Pavel Yazev · GPL-3.0"],   // FORK
+  [false, "Recordings the decoders are checked against: gr-gsm test data (Piotr Krysik), vhf-dsc (James Blackwell, MIT), satellite-recordings (Daniel Estevez, public domain), dsd-neo test signals (GPL-3.0) and dsdcc samples (Edouard Griffiths, F4EXB, GPL-3.0), Signal Identification Wiki"],   // FORK
   [false, "GSM SCH field layout and xCCH bit orders as gr-gsm (Piotr Krysik, GPL-3.0-or-later) and libosmocore (Osmocom, GPL-2.0-or-later) use them"],   // FORK
   [false, "5G NR polar reliability sequence (3GPP TS 38.212 Table 5.3.1.2-1) as Sionna's polar_5G.csv · Sionna by NVIDIA · Apache-2.0"],   // FORK
   [false, "5G NR LDPC base graph 2 (3GPP TS 38.212 Table 5.3.2-3) as Sionna's 5G_bg2.csv · Sionna by NVIDIA · Apache-2.0"],   // FORK
