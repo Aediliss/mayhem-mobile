@@ -1820,3 +1820,8 @@ for "or later" first.
   listed on 137.1 MHz only, now 137.9 with 137.1 as its backup. Verified: a real recording of M2-4 (2.4 s, MIT) gives SatDump's own frames, 18 of 20 (the first two pass while it locks; before: none), and
   84 picture strips without a gap; made-up signals to an Eb/N0 of 2.5 dB, off frequency, drifting, retuned every second; through the Ham receiver at 1.92 Msps; noise gives nothing. Nine times real time
   on one core of a cloud machine. Hardware, not yet run: a whole pass with a V-dipole, on Satellites → METEOR M2-3 or M2-4 → LRPT images with Doppler tracking on; watch for "locked" and three channels filling.
+- **Horus Binary v3** (`web/src/dsp/ham/horus-v3.ts`, `horus.ts`; `web/test/horus.test.ts`): the format most amateur balloons use now (SondeHub's amateur trackers over 30 days: 43 v3, 14 v2, 1 v1; in
+  North America 15 v3, no v2). Packets of 32 to 128 bytes with the callsign inside, and whichever of speed, climb, satellites, temperatures, humidity, pressure, voltages, counters, named sensors and
+  raw data the tracker chose. Each length is tried as soon as it is in. Written from horusdemodlib's schema (LGPL-2.1). Verified: payloads made with that schema and asn1tools; horusdemodlib's own v3 sample
+  gives the payload its test expects; every length through noise at 6 to 8 dB in 2500 Hz, v1 and v2 between them; damage is refused. Ham Map shows the callsign. Not done: a chase page for these
+  balloons, sending to SondeHub. Hardware, not yet run: a real balloon (70 cm, Ham Radio → DIGITAL → HORUS; frequencies on amateur.sondehub.org).

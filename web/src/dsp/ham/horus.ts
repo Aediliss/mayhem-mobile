@@ -1,5 +1,5 @@
 /**
- * FORK: Horus Binary (amateur high-altitude balloon telemetry, v1 and v2) on the HAM receiver's USB audio, receive only.
+ * FORK: Horus Binary (amateur high-altitude balloon telemetry, v1, v2 and v3) on the HAM receiver's USB audio, receive only.
  * Layer 2 after horusdemodlib's horus_l2.c (David Rowe; LGPL-2.1) and golay23.c, packet layouts after its decoder.py:
  *  - the unique word "$$", then the payload bytes, then the (23,12) Golay parity of each 12 payload bits (11 bits each,
  *    MSB first; a last, partial group too, as horus_l2_encode_tx_packet makes it), all after the unique word interleaved
@@ -7,6 +7,7 @@
  *    (the 16-bit DVB additive scrambler from 0x4a80, again LSB first);
  *  - v1: 22 bytes <BH3sffHBBbBH (payload ID, counter, hh mm ss, lat, lon, alt, speed, sats, temperature, battery,
  *    CRC-16); v2: 32 bytes <HH3sffHBBbB9sH (a 16-bit ID and 9 custom bytes); CRC-16 CCITT from 0xFFFF, little-endian.
+ *  - v3: 32, 48, 64, 96 or 128 bytes, the CRC-16 first, then the fields the tracker chose (horus-v3.ts).
  * The full Golay words are corrected (up to 3 errors each); the bits of the last, partial word are taken as sent (the
  * code is systematic), and the CRC decides. Modem (written here): 4FSK at 100 baud (the usual 270 Hz spacing, but any):
  * audio at 8 kHz; the four tones found as the strongest peaks of the last 4 s of spectrum (evenly spaced, as 4FSK's
@@ -16,6 +17,7 @@
 import { fft } from '../../fft.js';
 import { ftxShared } from './ft8.js';
 import type { DigitalDecoder } from './digital.js';
+import { parseV3, v3Text, V3_SIZES, type HorusV3 } from './horus-v3.js';
 
 const FS = 8000, BAUD = 100, SPS = FS / BAUD, PHASES = 10;
 
@@ -69,8 +71,12 @@ export function horusEncode(payload: Uint8Array): Uint8Array {
   const body = scramble(interleave(out.subarray(2), 0)); out.set(body, 2);
   return out;
 }
-/** The bytes after the unique word → the payload of [n] bytes if its CRC holds, else null. */
-export function horusDecode(after: Uint8Array, n: number): Uint8Array | null {
+/** The bytes after the unique word → the payload of [n] bytes if its CRC holds, else null. v3's CRC is at the front. */
+export function horusDecode(after: Uint8Array, n: number, v3 = false): Uint8Array | null {
+  const p = horusLayer2(after, n), crc = v3 ? crc16(p.subarray(2)) : crc16(p, n - 2), at = v3 ? 0 : n - 2;
+  return crc === (p[at] | (p[at + 1] << 8)) ? p : null;
+}
+function horusLayer2(after: Uint8Array, n: number): Uint8Array {
   const d = interleave(scramble(after), 1), payload = d.slice(0, n), bit = (i: number) => (d[n + (i >> 3)] >> (7 - (i & 7))) & 1;
   const words = Math.floor(n * 8 / 12);
   for (let w = 0; w < words; w++) {
@@ -79,11 +85,10 @@ export function horusDecode(after: Uint8Array, n: number): Uint8Array | null {
     const fixed = golayDecode23((data << 11) | par);
     for (let k = 0; k < 12; k++) { const i = w * 12 + k, m = 0x80 >> (i & 7); if ((fixed >> (11 - k)) & 1) payload[i >> 3] |= m; else payload[i >> 3] &= ~m; }
   }
-  const crc = crc16(payload, n - 2);
-  return crc === (payload[n - 2] | (payload[n - 1] << 8)) ? payload : null;
+  return payload;
 }
 
-export interface HorusPacket { hex?: string; version: 1 | 2; id: number; counter: number; time: string; lat: number; lon: number; alt: number; speed: number; sats: number; temp: number; batt: number }
+export interface HorusPacket { hex?: string; /** v3: the tracker's callsign and the rest (the numbers beside it are 0 where it sent none). */ v3?: HorusV3; version: 1 | 2 | 3; id: number; counter: number; time: string; lat: number; lon: number; alt: number; speed: number; sats: number; temp: number; batt: number }
 export function horusParse(p: Uint8Array): HorusPacket {
   const v = new DataView(p.buffer, p.byteOffset, p.byteLength), v2 = p.length === 32, o = v2 ? 1 : 0;
   const two = (x: number) => String(x).padStart(2, '0');
@@ -101,9 +106,11 @@ export function horusPack(h: Omit<HorusPacket, 'time'> & { hh: number; mm: numbe
 }
 
 // ---- the modem ----------------------------------------------------------------------------------------------------------
+/** The lengths a packet can have: the bytes after the unique word, and the payload in them. */
+const TRIES = [22, ...V3_SIZES].map(size => ({ size, after: txBytes(size) - 2, bits: (txBytes(size) - 2) * 8 }));
 /** One symbol phase: its last 16 bits, and a collector for every unique word heard (a false match in the preamble must
  *  not hide the real one that follows). */
-class PhaseStream { reg = 0; open: number[][] = []; }
+class PhaseStream { reg = 0; open: { bits: number[]; tried: number }[] = []; }
 
 export class HorusDecoder implements DigitalDecoder {
   readonly name = 'HORUS';
@@ -114,7 +121,7 @@ export class HorusDecoder implements DigitalDecoder {
   private readonly hist = new Float32Array(FS * 4); private hp = 0; private n = 0;
   tones: number[] = []; private misses = 0;
   private readonly ring = new Float32Array(SPS); private ri = 0;
-  private streams: PhaseStream[] = []; private recent: string[] = [];
+  private streams: PhaseStream[] = []; private recent: string[] = []; private readonly names = new Map<string, string[]>();   // v3 trackers name their sensors only now and then
   constructor() { this.reset(); }
   reset(): void { this.rs.reset(); this.n = 0; this.tones = []; this.streams = Array.from({ length: PHASES }, () => new PhaseStream()); this.confidence = 0; }
 
@@ -176,26 +183,36 @@ export class HorusDecoder implements DigitalDecoder {
   }
 
   private bit(st: PhaseStream, b: number): void {
-    for (const c of st.open) c.push(b);
-    while (st.open.length && st.open[0].length >= 63 * 8) this.packet(st.open.shift()!);
+    // each length is tried as soon as it is all here: 43 bytes v1, 63 v2 and the shortest v3, then the longer v3
+    for (const c of st.open) { c.bits.push(b); if (c.tried < TRIES.length && c.bits.length >= TRIES[c.tried].bits) { if (this.packet(c.bits, TRIES[c.tried])) c.tried = TRIES.length; else c.tried++; } }
+    while (st.open.length && st.open[0].tried >= TRIES.length) st.open.shift();
     st.reg = ((st.reg << 1) | b) & 0xFFFF;
     // "$$" with at most two bits wrong
     let x = st.reg ^ 0x2424, d = 0; while (x) { d += x & 1; x >>= 1; }
-    if (d <= 2 && st.open.length < 12) st.open.push([]);
+    if (d <= 2 && st.open.length < 24) st.open.push({ bits: [], tried: 0 });
   }
 
-  private packet(bits: number[]): void {
-    const bytes = (k: number) => { const out = new Uint8Array(k); for (let i = 0; i < k * 8; i++) out[i >> 3] |= bits[i] << (7 - (i & 7)); return out; };
-    const p = horusDecode(bytes(43), 22) ?? horusDecode(bytes(63), 32);
-    if (!p) return;
-    const h = horusParse(p), key = `${h.version}:${h.id}:${h.counter}`;
+  private packet(bits: number[], t: { after: number; size: number }): boolean {
+    const raw = new Uint8Array(t.after); for (let i = 0; i < t.after * 8; i++) raw[i >> 3] |= bits[i] << (7 - (i & 7));
+    let h: HorusPacket | null = null, p = t.size === 22 || t.size === 32 ? horusDecode(raw, t.size) : null;
+    if (p) h = horusParse(p);
+    else if (t.size !== 22 && (p = horusDecode(raw, t.size, true))) {
+      const v = parseV3(p.subarray(2)), two = (x: number) => String(Math.floor(x)).padStart(2, '0');
+      if (v) h = { v3: v, version: 3, id: 0, counter: v.counter, time: v.secs === null ? '--:--:--' : `${two(v.secs / 3600)}:${two(v.secs / 60 % 60)}:${two(v.secs % 60)}`, lat: v.lat ?? 0, lon: v.lon ?? 0, alt: v.alt ?? 0,
+        speed: v.speed ?? 0, sats: v.sats ?? 0, temp: v.temps.internal ?? 0, batt: v.volts.battery ?? 0 };
+    }
+    if (!p || !h) return false;
+    const who = h.v3?.call ?? `ID ${h.id}`, key = `${h.version}:${who}:${h.counter}`;
     h.hex = Array.from(p, x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
-    if (this.recent.includes(key)) return;
+    if (this.recent.includes(key)) return true;
     this.recent.push(key); if (this.recent.length > 20) this.recent.shift();
+    if (h.v3) { const known = this.names.get(who) ?? []; h.v3.sensors.forEach((s, i) => { if (s.name) known[i] = s.name; else s.name = known[i] ?? ''; }); if (known.length) this.names.set(who, known); }
     this.confidence = 1;
     this.onPacket(h);
-    this.onText(`HORUS v${h.version} ID ${h.id} #${h.counter} ${h.time} ${h.lat.toFixed(5)},${h.lon.toFixed(5)} ${h.alt} m ${h.speed} km/h ${h.sats} sats ${h.temp} °C batt ${h.batt}\n`,
+    const rest = h.v3 ? v3Text(h.v3) : `${h.speed} km/h ${h.sats} sats ${h.temp} °C batt ${h.batt}`, place = h.v3 && h.v3.lat === null ? 'no position' : `${h.lat.toFixed(5)},${h.lon.toFixed(5)}`;
+    this.onText(`HORUS v${h.version} ${who} #${h.counter} ${h.time} ${place}${h.v3 && h.v3.alt === null ? '' : ` ${h.alt} m`} ${rest}`.trimEnd() + "\n",
       `Horus Binary 4FSK ${this.tones.length === 4 ? Math.round(this.tones[1] - this.tones[0]) : '?'} Hz`);
+    return true;
   }
 }
 /** Tx bytes → 4FSK audio at [rate]: [f0] the lowest tone, [spacing] Hz between tones, 2 bits a symbol MSB first. */

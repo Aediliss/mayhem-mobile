@@ -105,7 +105,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "HF DSC and CCIR 493-4 selcall written from ITU-R M.493 (HF tones and rate), on the marine DSC decoder"],
   [false, "Q65 after WSJT-X (GPL-3.0-or-later): the QRA codec by Nico Palermo IV3NWV (q65.c, qracodes.c, the (65,15) GF(64) code tables), the frame and periods by Joe Taylor K1JT; test recording: WSJT-X's samples"],
   [false, "Rogue-cell heuristics after the ideas published by SeaGlass (Ney et al., University of Washington, PETS 2017) and EFF's Crocodile Hunter (no code used)"],
-  [false, "Horus Binary after horusdemodlib (LGPL-2.1: layer 2 by David Rowe: Golay (23,12), the interleaver and scrambler, CRC-16; packet layouts; Project Horus: Mark Jessop and contributors); test recordings: horusdemodlib's samples"],
+  [false, "Horus Binary after horusdemodlib (LGPL-2.1: layer 2 by David Rowe: Golay (23,12), the interleaver and scrambler, CRC-16; packet layouts, v3's ASN.1 schema; Project Horus: Mark Jessop and contributors); test recordings: horusdemodlib's samples"],
   [false, "AFSK RX in the spirit of PortaPack Mayhem's AFSK RX app (GPL: Furrtek and Mayhem contributors); tone pairs from the Bell 202 / Bell 103 and ITU-T V.23 modem standards"],
   [false, "FUNcube / AO-40 FEC after gr-satellites (GPL-3.0-or-later, Daniel Estevez: the AO-40 FEC deframer, FUNcube telemetry layouts; the AO-40 FEC design by Phil Karn KA9Q); test frame: gr-satellites' AO-73 test vector"],
   [false, "WWV / WWVH time code from NIST Special Publication 432, Appendix B (US Government work)"],
