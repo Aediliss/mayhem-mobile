@@ -42,6 +42,8 @@ jobs:
       - name: Test
         working-directory: web
         run: npm test
+      - name: The Raspberry Pi's server (pi/)
+        run: python3 -m unittest discover -s pi && shellcheck -S warning pi/*.sh
       - name: The app opens (Home shows its apps in Chrome)
         run: node web/scripts/smoke.mjs web
 

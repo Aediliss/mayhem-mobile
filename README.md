@@ -85,6 +85,8 @@ On Android it also runs straight from the web app in Chrome with a USB-OTG cable
 - **Nothing else.** Open the web app in Chrome or Edge and plug the radio in, or install the Android or Apple
   app. No account, no driver, no setup. Without a radio attached the app still opens and shows every screen.
 
+An RTL-SDR on a Raspberry Pi works too, from any phone or computer on the same Wi-Fi, iPhones included: see [`pi/`](pi/README.md).<!-- FORK -->
+
 ## How it works
 
 There is no native code and no prebuilt libraries: the radio is driven from scratch, in Kotlin on Android,

@@ -62,6 +62,7 @@ import { zwRateMhz, type ZwLink, type ZwNode } from './dsp/r433/zwave.js';
 import { ssnTree, ssnShort, type SsnLink, type SsnNode } from './dsp/r433/ssn.js';
 import { CREDITS } from './credits.js';
 import { FileRadio, speedLabel } from './fileradio.js';   // FORK: play recordings (Phase 1)
+import { PiRadio, isPiDevice, piDevice, piHost } from './piradio.js';   // FORK: a radio on a Raspberry Pi (pi/)
 import { openIqSource } from './filesrc/open.js';   // FORK
 import { LOG_KEY, LOG_PAGE, qsoBand, qsoFreq, storeLog, saveFailText, mergeUnsaved, uniqueIds, importContacts, searchLog, type SaveFail } from './logbook.js';   // FORK
 import { AudioRadio, type AudioSource } from './audioradio.js';   // FORK: audio in (Phase 1)
@@ -15945,7 +15946,7 @@ async function openAudioIn(): Promise<void> {
 
 async function connectRtl(d: USBDevice, events: { onIq: (b: Int8Array) => void; onGap: (g: Gap) => void; onLog: (l: string) => void }): Promise<void> {
   const btn = $<HTMLButtonElement>('connect');
-  const r = new RtlSdr(d, {
+  const r = new (isPiDevice(d) ? PiRadio : RtlSdr)(d, {   // FORK: or the one on the Pi this page came from
     ...events,
     onStatus: s => {
       ackTune(s);
@@ -16019,6 +16020,7 @@ function platform(): 'windows' | 'mac' | 'linux' | 'android' | 'other' {
 let radioPulled = false;
 /** FORK: why CONNECT did not work, or why the radio stopped, in plain words (ui/connect-help.ts). */
 function showConnectHelp(err: { name: string; message: string }): void {
+  if (isPiDevice(lastTried)) { showHint(new Error(err.name === NO_ANSWER ? 'The Pi is not answering. Check that it is on and that this device is on its Wi-Fi.' : `The radio on ${piHost()}: ${err.message.replace(/^Pi radio error: /, '')}. Tap CONNECT to try again.`)); return; }   // FORK
   const name = lastTried && isRtlSdr(lastTried) ? 'RTL-SDR' : lastTried && isPluto(lastTried) ? 'Pluto' : 'HackRF';
   showHint(new Error(connectHelp(err, platform(), name, Date.now() - ppSwitchedAt < 30_000)));
 }
@@ -16442,14 +16444,15 @@ function radioDevName(d: USBDevice): string {
 /** The radios this site may open without the chooser, the last one used first. */
 async function grantedRadios(): Promise<USBDevice[]> {
   const pref = radioPrefKey();
-  const ds = (await navigator.usb.getDevices()).filter(isRadioDev);
+  const ds = 'usb' in navigator ? (await navigator.usb.getDevices()).filter(isRadioDev) : [];   // FORK: a page from a Pi has a radio without WebUSB
+  const pi = piDevice(); if (pi) ds.unshift(pi);   // FORK
   return ds.sort((a, b) => Number(radioKey(b) === pref) - Number(radioKey(a) === pref));
 }
 /** The radio to open on its own: the last one used if it is plugged in, otherwise the first HackRF, then RTL-SDR. */
 async function preferredRadio(): Promise<USBDevice | undefined> {
   if (deck) return deck.mine();   // FORK: several radios: a panel connects to its own radio only
   const ds = await grantedRadios();
-  return ds.find(d => radioKey(d) === radioPrefKey()) ?? ds.find(isHackRf) ?? ds.find(isMayhemSerial) ?? ds.find(isPluto) ?? ds.find(d => RTLSDR_READY && isRtlSdr(d));
+  return ds.find(d => radioKey(d) === radioPrefKey()) ?? ds.find(isPiDevice) /* FORK */ ?? ds.find(isHackRf) ?? ds.find(isMayhemSerial) ?? ds.find(isPluto) ?? ds.find(d => RTLSDR_READY && isRtlSdr(d));
 }
 /** Stop the radio and wait for it to let go of the USB device. */
 async function radioRelease(): Promise<void> {
@@ -16486,7 +16489,7 @@ async function drawRadioList(): Promise<void> {
       + (on ? '<span class="rp-inuse">IN USE</span>' : held[i] ? `<span class="rp-inuse">PANEL ${held[i]}</span>` /* FORK */ : `<button class="chip primary" data-rpuse="${i}">USE</button>`)
       + `<button class="chip" data-rpforget="${i}" title="this site forgets the radio; the chooser asks again next time">FORGET</button></div>`;
   }).join('');
-  box.innerHTML = `<div class="rp-devs"><div class="rp-devh"><b>RADIOS</b><small>${ds.length ? 'plugged in and allowed on this site · USE switches with no chooser' : 'none allowed on this site yet'}</small><button class="chip" data-rpadd>ADD A RADIO</button>${deck ? '' : '<button class="chip" data-rpmulti>SEVERAL AT ONCE</button>' /* FORK */}</div>${rows}</div>`;
+  box.innerHTML = `<div class="rp-devs"><div class="rp-devh"><b>RADIOS</b><small>${ds.length ? 'plugged in and allowed on this site · USE switches with no chooser' : 'none allowed on this site yet'}</small>${'usb' in navigator ? '<button class="chip" data-rpadd>ADD A RADIO</button>' : '' /* FORK */}${deck || !('usb' in navigator) ? '' : '<button class="chip" data-rpmulti>SEVERAL AT ONCE</button>' /* FORK */}</div>${rows}</div>`;
   box.onclick = async e => {
     const t = e.target as HTMLElement;
     const use = t.closest<HTMLElement>('[data-rpuse]'), fg = t.closest<HTMLElement>('[data-rpforget]');
@@ -16842,7 +16845,7 @@ function init(): void {
   // the top bar fits its words again once the skin's font has loaded (it is wider than the fallback)
   document.fonts?.ready.then(() => requestAnimationFrame(fitTopnav)).catch(() => undefined);
   initFullscreen();
-  const supported = 'usb' in navigator;
+  const supported = 'usb' in navigator || !!piHost();   // FORK: a page from a Pi has the Pi's radio
   $<HTMLButtonElement>('connect').disabled = !supported;
   if (!supported) { setStatus('WebUSB not available in this browser', false); initUsbNote(); }
   $('connect').onclick = () => connect();
@@ -16932,11 +16935,11 @@ function init(): void {
     // user has permitted before, so the receiver is running by the time the page has finished settling.
     preferredRadio().then(d => {
       if (!d || radio || radioUserOff) return;
-      const what = isRtlSdr(d) ? 'RTL-SDR' : isMayhemSerial(d) ? 'PortaPack' : 'HackRF';
+      const what = isPiDevice(d) ? 'Pi radio' /* FORK */ : isRtlSdr(d) ? 'RTL-SDR' : isMayhemSerial(d) ? 'PortaPack' : 'HackRF';
       setStatus(`${what} remembered, connecting…`, false);
       void connect(d).catch(() => setStatus(`${what} remembered, tap CONNECT`, false));
     }).catch(() => undefined);
-    navigator.usb.addEventListener('connect', (e) => {
+    navigator.usb?.addEventListener('connect', (e) => {   // FORK: ?.
       const d = e.device;
       log(`USB attached: ${d.productName ?? ''}`);
       if (radioPanelOpen()) void drawRadioList();
@@ -16956,7 +16959,7 @@ function init(): void {
     });
     // Only the radio leaving stops the radio. Any USB device detaching used to end the session - a phone on charge,
     // a hub dropping a port - which looked like the SDR disconnecting by itself.
-    navigator.usb.addEventListener('disconnect', (e) => { log(`USB detached: ${e.device.productName ?? ''}`); if (e.device === radioDev || (e.device === lastTried && !radioUserOff && !isMayhemSerial(e.device))) { if (e.device === radioDev) radio?.stop(); radioPulled = true; if (!firmwareOpen()) showConnectHelp({ name: 'NotFoundError', message: 'The device was disconnected.' }); hintStays(); } /* FORK: says so */ if (radioPanelOpen()) setTimeout(() => void drawRadioList(), 300); });
+    navigator.usb?.addEventListener('disconnect', /* FORK: ?. */ (e) => { log(`USB detached: ${e.device.productName ?? ''}`); if (e.device === radioDev || (e.device === lastTried && !radioUserOff && !isMayhemSerial(e.device))) { if (e.device === radioDev) radio?.stop(); radioPulled = true; if (!firmwareOpen()) showConnectHelp({ name: 'NotFoundError', message: 'The device was disconnected.' }); hintStays(); } /* FORK: says so */ if (radioPanelOpen()) setTimeout(() => void drawRadioList(), 300); });
   }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => undefined);
   log(`${FORK_NAME} web ready`);   // FORK: build identity
