@@ -1830,3 +1830,8 @@ for "or later" first.
   plays in stereo, fading to mono as the pilot weakens (Settings: Stereo, on). Call signs and tags after redsea (MIT); the stereo decoder from ITU-R BS.450. Voice recordings mix both sides. Verified:
   made-up stations through the whole page in Chrome at 2.4 and 2.0 Msps (names, song, clock, 33 dB between left and right); mono without a pilot, in noise and on a weak station. Not
   done: stereo while an SCA subcarrier plays, call signs of translators and national networks. Hardware, not yet run: a strong local station, then a weak one; does the call sign match, does a weak one hiss less with Stereo on than it would without the fade.
+- **Flights: what the crew has selected, and collision advisories** (`web/src/dsp/adsb-intent.ts`, `adsb.ts`, `adsb-notable.ts`; `web/test/adsb-intent.test.ts`): ADS-B type 29 gives the selected altitude and
+  whether it is the crew's or the flight computer's, the altimeter setting, the selected heading and the autopilot's modes. TCAS advisories come from type 28 subtype 2, Comm-B 3,0 and the DF16 reply; one
+  counts when the aircraft repeats it within 10 s, shows for a minute as COLLISION ALERT (list, map, banner, journal) and stays on the card. Written from DO-260B and Annex 10 volume IV. Verified: a real type
+  29 frame gives its published values; made-up advisories by all three ways through the decoder and the page in Chrome; empty, damaged and single ones give nothing. Not done: the older type 29 layout
+  (DO-260A). Hardware, not yet run: airliners near an airport should show a selected altitude within seconds; an advisory is rare, days of listening may give none.

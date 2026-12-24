@@ -17,7 +17,7 @@
  *    registration is a US "N...PD" police tail. Needs the registry lookup, so it fills in late.
  */
 
-export type NotableCat = 'emergency' | 'special' | 'military' | 'police' | 'medevac';
+export type NotableCat = 'emergency' | 'collision' /* FORK */ | 'special' | 'military' | 'police' | 'medevac';
 
 export interface NotableHit { cat: NotableCat; reason: string }
 
@@ -28,6 +28,7 @@ export interface NotableHit { cat: NotableCat; reason: string }
  */
 export const NOTABLE_CAT: Record<NotableCat, { label: string; color: string; priority: number }> = {
   emergency: { label: 'EMERGENCY', color: '#ff2a2a', priority: 100 },   // reserved squawk: red
+  collision: { label: 'COLLISION ALERT', color: '#ff7a1a', priority: 95 },   // FORK: a TCAS advisory: orange
   special: { label: 'SPECIAL', color: '#ffc107', priority: 90 },        // AF1 / Marine One / blimps / display teams: gold
   military: { label: 'MILITARY', color: '#6abf4b', priority: 80 },       // mil ICAO block or mil callsign: olive green
   police: { label: 'POLICE / GOV', color: '#42a5f5', priority: 70 },     // announced law-enforcement / government: blue
