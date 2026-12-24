@@ -1687,7 +1687,9 @@ for "or later" first.
   hears is coming down, to about 1 km: once a balloon, again when that place moves far or after an hour, never about where you are and never for
   a recording. Without an answer the forecast works as before. Scored on SondeHub's tracks of the first four US balloons down on the evening of 23 Dec 2026, first
   heard falling at 20 km, how far off the landing was at 10 km up, without → with: 10 → 6, 31 → 2, 14 → 3, 15 → 1 km. Above the height where a
-  balloon still falls oddly (one hung on at 15-20 km) it stays tens of kilometers off either way.
+  balloon still falls oddly (one hung on at 15-20 km) it stays tens of kilometers off either way. The balloon this radio followed, compared with where SondeHub last had it
+  (830 m up): from 10 km up 42 → 7 km off, from 5 km 14 → 2, from 3 km 5 → 1. Heard down to about 4 km up. The chase screen was checked with its recording: signal lost, no internet, phone and
+  laptop size. Hardware, not yet run: a chase to the balloon itself.
 - **Ham apps: what a listener ran into** (`web/test/ham-suite.test.ts`): Repeaters hears again after a visit to another app (its receiver kept
   the other app's centre frequency). Satellites: packets and FUNcube frames reach the screen, a tap or a hand tune moves the receiver
   and keeps its place while Doppler is followed, a weather bird's wide filter does not stay on, the 9600 Bd list sets FM
@@ -1760,6 +1762,11 @@ for "or later" first.
   now one USB packet, 64 bytes, and waits for its answer. With that, 23 Dec 2026 on the same radio and card over its serial port from a Mac: all 83 apps written from
   scratch and read back in 79 s, listed by Mayhem; a copy cut off in the middle of a write left Mayhem working, and the next go finished it with the apps already
   written skipped. Hardware, not yet run: the same from Chrome's own USB on a Mac and on Android.
+- **Firmware tool: a version that leaves a HackRF Pro deaf** (`web/src/firmware-fpga.ts`; `web/test/firmware-fpga.test.ts`): Mayhem v3.0.0 (23 Dec 2026) and the nightly
+  before it leave a real HackRF Pro r1.2 almost deaf: in HackRF mode `hackrf_info` says "FPGA SPI: FAIL", a weather station 22 dB over the noise on v2.4.0 is gone and the
+  middle of the band carries a 29 dB spike; Mayhem's own Audio app shows noise and spurs in place of the stations. With v2.4.0's HackRF mode and FPGA bitstream in v3.0.0, HackRF mode hears
+  as on v2.4.0, but Mayhem's own apps do not. The tool now says so before it writes an image with that bitstream (by its hash, so a release that mends it is not
+  warned about) and names v2.4.0. Back on v2.4.0 the levels are as before. Compare mayhem-firmware issue 3209. Open: other Pro boards; the next nightly.
 - **Fox Hunt, bearings and their map** (`web/src/foxhunt.ts`, `foxmap.ts`, `foxmap-ui.ts`, `magnetic.ts`; `web/test/foxhunt-map.test.ts`): it named a
   bearing whatever it heard ("178° (±173°)" for the same level all around). Now there is one only when no more than 60° of the circle is missing, the
   best side stands 6 dB and five times the sector-to-sector flicker over the worst, and it is one side (or a loop's two opposite nulls, both given);
