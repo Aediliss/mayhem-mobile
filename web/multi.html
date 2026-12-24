@@ -3,6 +3,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!-- FORK: only this app's own files run as scripts (and Chat's two sign-in libraries): text off the air that ended up in the
+       page as markup could not run. No inline scripts or on... attributes anywhere, then. -->
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#070a12">
   <title>Several radios · Mayhem Mobile</title>

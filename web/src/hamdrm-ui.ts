@@ -16,7 +16,7 @@ export function hamdrmInfo(i: Record<string, unknown>): void {
 }
 export function hamdrmFile(m: Record<string, unknown>): void {
   const bytes = m.bytes as Uint8Array, mime = String(m.mime), name = String(m.name || 'hamdrm.bin');
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: SHOWN.has(mime) ? mime : 'application/octet-stream' }));
   files.unshift({ name, mime, url, size: bytes.length, at: Date.now() });
   while (files.length > 12) URL.revokeObjectURL(files.pop()!.url);
   renderFiles();

@@ -3103,7 +3103,7 @@ function refreshDmr(): void {
     el.classList.toggle('voice', sl.voice);
     el.classList.toggle('on', s.locked && s.audioSlot === i + 1);
     const who = sl.tg || sl.src ? `${sl.group ? 'TG' : 'ID'} ${sl.tg} ← ${sl.src}${sl.alias ? ` “${sl.alias}”` : ''}` : 'no call seen';
-    el.innerHTML = `<b>SLOT ${i + 1}${sl.voice ? ' · ▶ VOICE' : ''}${s.locked && s.audioSlot === i + 1 ? ' · 🔊' : ''}</b><span>${who}</span><span class="dim">${sl.last || (s.locked ? 'idle' : '—')}${sl.cc >= 0 ? ` · CC ${sl.cc}` : ''}${sl.errs > 0.02 ? ` · ${(sl.errs * 100).toFixed(0)}% frame errors` : ''}</span>${sl.gps ? `<span class="dim">GPS ${sl.gps.lat.toFixed(5)}, ${sl.gps.lon.toFixed(5)}</span>` : ''}`;
+    el.innerHTML = `<b>SLOT ${i + 1}${sl.voice ? ' · ▶ VOICE' : ''}${s.locked && s.audioSlot === i + 1 ? ' · 🔊' : ''}</b><span>${esc(who) /* FORK: a talker alias is text off the air */}</span><span class="dim">${esc(sl.last || (s.locked ? 'idle' : '—'))}${sl.cc >= 0 ? ` · CC ${sl.cc}` : ''}${sl.errs > 0.02 ? ` · ${(sl.errs * 100).toFixed(0)}% frame errors` : ''}</span>${sl.gps ? `<span class="dim">GPS ${sl.gps.lat.toFixed(5)}, ${sl.gps.lon.toFixed(5)}</span>` : ''}`;
   }
 }
 /** P25 Phase 1: which system, which kind of frame, and who is talking. */
@@ -3343,7 +3343,7 @@ function renderHam(view: HTMLElement): void {
         <div class="ctlrow"><span class="rl">DOMINO/THOR</span>${segHtml([4, 5, 8, 11, 16, 22].map(v => `<button data-ifk="${v}">${v}</button>`)) /* FORK: DominoEX / Thor speed; centre = PSK Hz */}</div>
         <div class="ctlrow"><span class="rl">AFSK</span>${segHtml(AFSK_PRESETS.map(p => `<button data-afsk="${p.id}" title="${p.baud} Bd, mark ${p.mark} / space ${p.space} Hz">${p.label}</button>`)) /* FORK: AFSK RX preset */}</div>
         <div class="ctlrow"><span class="rl">RTTY</span>${segHtml([['45.45', '170'], ['50', '170'], ['75', '170'], ['45.45', '450'], ['50', '850']].map(([b, s]) => `<button data-rtty="${b}/${s}">${b === '45.45' ? '45' : b}/${s}</button>`), 'tight')}<button id="rtty-rev" class="tog">REV</button></div>
-        <div class="caption">TEXT</div><pre id="digi-text" class="panel digitext">${g.text}</pre>
+        <div class="caption">TEXT</div><pre id="digi-text" class="panel digitext">${esc(g.text) /* FORK: text off the air is never markup */}</pre>
         ${wefaxTilesHtml() + hamdrmPanelHtml() + '<div id="ft-opts"></div>' /* FORK: WEFAX stations, digital SSTV, FST4 / Q65 / JT65 options */}
         <div id="sstv-panel" hidden>${imgPanelHtml()}${hsHtml(`<div class="tiles wide">${[['20m 14.230', 14_230_000, 'USB'], ['20m 14.233', 14_233_000, 'USB'], ['10m 28.680', 28_680_000, 'USB'], ['40m 7.171', 7_171_000, 'LSB'], ['ISS 145.800', 145_800_000, 'NFM']].map(([l, f, md]) => `<button class="tl" data-sstvf="${f}" data-sstvm="${md}"><b>${String(l).split(' ')[1]}</b><small>SSTV · ${String(l).split(' ')[0]} ${md}</small></button>`).join('')}</div>`)}</div>
         <div id="ft8-panel"><div class="caption">FT8 · <span id="ft8-clock"></span> · UTC  SNR  DT  Hz  message</div><div id="ft8-list" class="panel list"></div>
@@ -10707,7 +10707,7 @@ function hdOnObject(m: Record<string, unknown>): void {
   const bytes = m.bytes as Uint8Array, mime = m.mime as string, name = m.name as string, kind = m.kind as string, hz = hdKey(m.hz as number);
   if (hdUi.objects.some(o => o.hz === hz && o.port === m.port && o.name === name && o.size === m.size)) return;
   const key = `o${++hdObjSeq}`;
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: /^(image\/(?!svg)|text\/plain)/.test(mime) ? mime : 'application/octet-stream' }));   // FORK: the type is the sender's word: only pictures and plain text keep it
   const o: HdObj = { key, hz, port: m.port as number, id: m.id as number, name, size: m.size as number, mime, kind, program: m.program as number, ms: m.ms as number, url, bytes };
   hdUi.objects.unshift(o);
   while (hdUi.objects.length > 160) { const x = hdUi.objects.pop()!; URL.revokeObjectURL(x.url); hdUi.tileUrls.delete(x.key); }
@@ -15088,7 +15088,7 @@ function acRowFill(row: HTMLElement, a: Aircraft): void {
   const photo = info?.photo ?? '';
   if (th.dataset.src !== photo) {
     th.dataset.src = photo;
-    th.innerHTML = photo ? `<img src="${esc(photo)}" alt="" loading="lazy" onerror="this.parentElement.dataset.src='';this.remove()">` : glyph('adsb', 'currentColor', 26);
+    th.innerHTML = photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : glyph('adsb', 'currentColor', 26);
   }
   const call = (a.flight ?? '').trim();
   set('call', call || a.icao.toUpperCase());
@@ -15306,7 +15306,7 @@ function renderAcCard(a: Aircraft | undefined): void {
     // the squawk, and what 7500, 7600 and 7700 mean, in red
     if (a.squawk) { const why = squawkMeaning(a.squawk); lines.push(`<div class="accard-sq${why ? ' alert' : ''}">squawk ${esc(a.squawk)}${why ? ` · ${why}` : ''}</div>`); }
     if (!lines.length) lines.push(`<div class="accard-country">${info && !info.done ? 'looking up the registry…' : info?.done ? 'not in the registry' : ''}</div>`);
-    const side = info?.photo ? `<img class="accard-photo" src="${esc(info.photo)}" alt="" onerror="this.remove()">` : '';
+    const side = info?.photo ? `<img class="accard-photo" src="${esc(info.photo)}" alt="">` : '';
     card.innerHTML = `
       <div class="accard-bar">
         <b>${esc(call || a.icao.toUpperCase())}</b><span class="accard-hex">${call ? esc(a.icao.toUpperCase()) : 'no callsign yet'}</span>
@@ -15387,6 +15387,14 @@ function askDeleteCapture(name: string): void {
   $('cap-keep').onclick = close;
   $('cap-delete').onclick = () => { void removeCaptureMeta(name); worker?.postMessage({ type: 'capture', cmd: 'remove', name }); close(); };   // FORK: + its .sigmf-meta
 }
+// FORK: an aircraft photo that does not load goes away (a list row asks again later). Here and not in onerror attributes: the page's
+// Content-Security-Policy allows no script inside markup.
+document.addEventListener('error', e => {
+  const i = e.target;
+  if (!(i instanceof HTMLImageElement) || !i.matches('.acth > img, img.accard-photo')) return;
+  if (i.parentElement?.matches('.acth')) i.parentElement.dataset.src = '';
+  i.remove();
+}, true);
 function esc(s: string): string { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)); }   // FORK: + the quote: it is used inside attributes too
 
 // ---- worker / audio / radio -----------------------------------------------------------------------------------
