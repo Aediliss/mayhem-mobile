@@ -130,12 +130,15 @@ export const SATS: SatDef[] = [
       how: 'No longer transmitting.' }] },
   { name: 'METEOR M2-3', norad: 57166,
     what: 'A Russian weather satellite that replaced the old analog picture with a digital one: sharper, in color, and error corrected. This is the one to point at now that the American analog birds are gone.',
-    services: [{ name: 'LRPT images', kind: 'lrpt', down: 137_900_000, note: '72 kbaud QPSK · decoded to a color picture',
+    services: [{ name: 'LRPT images', kind: 'lrpt', down: 137_900_000, note: '72 kbaud OQPSK · decoded to a color picture' /* FORK */,
       how: 'Receive only. Start it as the satellite rises and leave it: the app demodulates, corrects the errors and builds the picture line by line across the pass. A turnstile or a simple V antenna makes a real difference.' }] },
   { name: 'METEOR M2-4', norad: 59051,
-    what: 'The newest of the Russian digital weather satellites, launched in 2024. Same picture format as M2-3 on a different channel, so on a good day you can catch both.',
-    services: [{ name: 'LRPT images', kind: 'lrpt', down: 137_100_000, note: '72 kbaud QPSK · decoded to a color picture',
-      how: 'Receive only, exactly like M2-3. Check the pass list: the two often rise within an hour of each other.' }] },
+    what: 'The newest of the Russian digital weather satellites, launched in 2024. Same picture format as M2-3, so on a good day you can catch both.',
+    // FORK: 137.9 is where it sends now (recordings of 2026); 137.1 is its other channel, which it has been moved to at times
+    services: [{ name: 'LRPT images', kind: 'lrpt', down: 137_900_000, note: '72 kbaud OQPSK · decoded to a color picture',
+      how: 'Receive only, exactly like M2-3. Check the pass list: the two often rise within an hour of each other. Nothing at all on a high pass? Try the backup channel.' },
+    { name: 'LRPT backup', kind: 'lrpt', down: 137_100_000, note: '72 kbaud OQPSK · its other channel',
+      how: 'The operators have moved this satellite between its two channels before. If 137.9 MHz stays silent on a high pass, look here.' }] },
 ];
 
 export interface Tle { name: string; line1: string; line2: string; }

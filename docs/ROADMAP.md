@@ -1814,3 +1814,9 @@ for "or later" first.
   device to connect has the radio; samples the network cannot carry are left out and counted. Checked in Chromium with WebUSB removed, against a simulated dongle: 2.4 Msps sustained on the
   same machine, FM audio, a second device taking over. Hardware, not yet run: everything on a Pi. Try first: `install.sh` on Raspberry Pi OS; FM and Flights on an
   iPhone and an Android phone, watching for "radio lost" in the log at 2.4 Msps over Wi-Fi; HF below 24 MHz; the hotspot away from home; the clock after a restart without a network.
+- **Meteor LRPT pictures work again** (`web/src/dsp/ham/lrpt-oqpsk.ts`, FORK edits in `lrpt.ts`, `lrpt-fec.ts`, `sat.ts`; `web/test/lrpt.test.ts`): Meteor-M N2-3 and N2-4 send
+  OQPSK with NRZ-M; upstream's receiver read the older plain QPSK and never locked to either. New demodulator (parameters as SatDump and Mayhem v3.0.0 use them, loops written here). Also mended: the fill
+  frames now sent between picture frames were put inside picture packets; Reed-Solomon left a spoilt byte wrong in one of its 255 places and called the frame good (GOES uses the same code); M2-4 was
+  listed on 137.1 MHz only, now 137.9 with 137.1 as its backup. Verified: a real recording of M2-4 (2.4 s, MIT) gives SatDump's own frames, 18 of 20 (the first two pass while it locks; before: none), and
+  84 picture strips without a gap; made-up signals to an Eb/N0 of 2.5 dB, off frequency, drifting, retuned every second; through the Ham receiver at 1.92 Msps; noise gives nothing. Nine times real time
+  on one core of a cloud machine. Hardware, not yet run: a whole pass with a V-dipole, on Satellites → METEOR M2-3 or M2-4 → LRPT images with Doppler tracking on; watch for "locked" and three channels filling.

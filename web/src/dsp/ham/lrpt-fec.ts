@@ -122,13 +122,13 @@ export function descramble(cadu: Uint8Array): void { for (let i = 0; i < 1020; i
 
 // ------------------------------------------------------------------------------------------- Reed-Solomon
 const RS_N = 255, RS_K = 223, RS_T = RS_N - RS_K, RS_T2 = RS_T / 2, GEN_POLY = 0x187, FIRST_ROOT = 112, ROOT_SKIP = 11;
-const ALPHA = new Uint8Array(RS_N + 1), LOGT = new Uint8Array(RS_N + 1), GAPROOT = new Uint8Array(RS_N), ZEROES = new Uint8Array(RS_T);
+const ALPHA = new Uint8Array(RS_N + 1), LOGT = new Uint8Array(RS_N + 1), GAPROOT = new Uint8Array(RS_N + 1) /* FORK: the entry for 255 fell off the end, so one byte position was never corrected */, ZEROES = new Uint8Array(RS_T);
 {
   ALPHA[0] = 1; LOGT[1] = 0; LOGT[0] = 183;
   for (let i = 1; i < RS_N; i++) { let t = ALPHA[i - 1] << 1; if (t > RS_N) t ^= GEN_POLY; ALPHA[i] = t; LOGT[t] = i; }
   LOGT[255] = 183; ALPHA[255] = 0;
   const gfpow = (x: number, e: number) => x === 0 ? 0 : ALPHA[(LOGT[x] * e) % RS_N];
-  for (let i = 0; i < RS_N; i++) GAPROOT[gfpow(i, ROOT_SKIP)] = i;
+  for (let i = 0; i <= RS_N; i++) GAPROOT[gfpow(i, ROOT_SKIP)] = i;
   for (let i = 0; i < RS_T; i++) ZEROES[i] = ALPHA[((i + FIRST_ROOT) * ROOT_SKIP) % RS_N];
 }
 const gfmul = (x: number, y: number) => x === 0 || y === 0 ? 0 : ALPHA[(LOGT[x] + LOGT[y]) % RS_N];
