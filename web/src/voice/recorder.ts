@@ -52,7 +52,7 @@ export class VoiceRecorder {
     this.attached = true; this.rate = ctx.sampleRate;
     try {
       await ctx.audioWorklet.addModule('./mic-worklet.js');
-      const node = new AudioWorkletNode(ctx, 'mayhem-mic', { numberOfOutputs: 0 });
+      const node = new AudioWorkletNode(ctx, 'mayhem-mic', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });   // stereo comes in mixed to one
       node.port.onmessage = e => this.block(e.data as Float32Array);
       this.tap = { source, node };
       this.connect();
