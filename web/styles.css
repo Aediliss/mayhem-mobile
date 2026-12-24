@@ -1849,7 +1849,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .view.lora.lorafull .mt-stage .map { height: 100%; }
 .view.sondes.sondefull { position: fixed; inset: 0; z-index: 60; margin: 0; padding: 10px; background: var(--paper); display: block !important; overflow: hidden; }
 .view.sondes.sondefull > .visual, .view.sondes.sondefull > .controls > :not(.ctlrow):not(.mt-stage):not(.mt-sum) { display: none !important; }
-.view.sondes.sondefull > .controls > .ctlrow ~ .ctlrow { display: none !important; }
+/* FORK: the hidden resume-a-chase row comes first, so it must not count, or the tabs and the way out go with it */
+.view.sondes.sondefull > .controls > .ctlrow:not(#sd-resume) ~ .ctlrow { display: none !important; }
 .view.sondes.sondefull > .controls { height: 100%; max-height: none; display: flex !important; flex-direction: column; overflow: hidden; padding: 0; }
 .view.sondes.sondefull .mt-stage { flex: 1; min-height: 0; }
 .view.sondes.sondefull .mt-cards, .view.sondes.sondefull .mt-cards { max-height: none; height: 100%; }
@@ -5238,5 +5239,16 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
   .view.td .lr-tiles { display: flex; flex-wrap: wrap; gap: 4px 22px; }
   .view.td .lr-tile { display: flex; align-items: baseline; gap: 6px; padding: 0; border: 0; background: none; }
   .view.td .lr-tile b { font-size: 14px; }
-  .view.td.lora:not(.lorafull) > .visual:not(.nowf) #scope { height: 100px; }
+  main#view.view.td.lora:not(.lorafull) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(560px, 1.7fr); grid-template-rows: minmax(0, 1fr); gap: 12px; }
+  .view.td.lora:not(.lorafull) > .visual { display: flex; flex-direction: column; min-height: 0; }
+  .view.td.lora:not(.lorafull) > .visual:not(.nowf) #scope { flex: 1; height: auto; }
+  .view.td.lora:not(.lorafull) > .controls { min-width: 0; }
+  .view.td:is(.acars, .vdl2, .hfdl) .mt-nopos { bottom: auto; top: 14px; left: 56px; z-index: 600; }
+  .view.td .hp-live { z-index: auto; }
+  /* the cards or the map take the rest of the column */
+  .view.td:is(.sondes, .ert, .acars, .vdl2, .hfdl):not(.sondefull):not(.metersfull) > .controls { display: flex; flex-direction: column; }
+  .view.td:is(.sondes, .ert, .acars, .vdl2, .hfdl):not(.sondefull):not(.metersfull) > .controls > * { flex: none; }
+  .view.td:is(.sondes, .ert, .acars, .vdl2, .hfdl):not(.sondefull):not(.metersfull) > .controls > .mt-stage:not([hidden]) { flex: 1 1 0; min-height: 260px; }
+  .view.td:is(.sondes, .ert, .acars, .vdl2, .hfdl) .mt-stage > .mt-cards { max-height: none; align-content: start; }
+  .view.td:is(.sondes, .ert, .acars, .vdl2, .hfdl) .mt-stage > .map { height: 100%; min-height: 0; margin: 0; }
 }

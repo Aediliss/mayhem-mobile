@@ -41,6 +41,7 @@ export const PAGES: Record<string, Page> = {
   aprs: { label: '@.hs@0', tuck: ['.hs@0'], beside: ['.hm-layers'], near: true, map: true },
   ais: { map: true },
   acars: { label: '@.hs@0', tuck: ['.hs@0'], beside: ['.ctlrow@0'], map: true },
+  hfdl: { label: '@.hs@0', tuck: ['.hs@0'], beside: ['.ctlrow@0'], map: true }, vdl2: { map: true },
   ert: { label: '@.hs@0', tuck: ['.hs@0', '.ctlrow@1'], beside: ['#mt-sum'], map: true },
   sondes: { label: '@.ctlrow@2', tuck: ['.ctlrow@2', '#sd-about'], beside: ['#sd-sum'], map: true },
   sat: { label: 'Details', tuck: ['#sat-what', '#sat-how', '#sat-note', '[data-satsq]', '#sat-status', '#sat-ptt', '#sat-rxonly', '#tx-status'], beside: ['=#sat-track', '=#sat-log', '=#sat-refresh'], left: '#sat-map' },
@@ -54,6 +55,7 @@ export const PAGES: Record<string, Page> = {
   atsc: { label: 'Local TV', beside: ['.ctlrow@0'], near: true },
   cell: { label: '@.ctlrow@1', tuck: ['.ctlrow@0', '.ctlrow@1'], beside: ['#cl-head'] },
   trains: { label: '@.ctlrow@0', tuck: ['.ctlrow@0'], beside: ['#tr-lamps'] },
+  lora: { map: true },
   btle: { label: 'Channels', tuck: ['.row@0', '.row@1', '.ctlrow@0'], beside: ['.ctlrow@1'] },
   wlan: { label: '@.wl-chs', or: 'Channels', tuck: ['.wl-chs'], beside: ['=.wl-sweep', '#wl-stats'] },
   atsc3: { label: '@#atsc3-grid', or: 'Channels', tuck: ['#atsc3-grid'], beside: ['=#atsc3-scan', '=#atsc3-now'] },
@@ -142,7 +144,7 @@ export function tidy(view: HTMLElement, app: string, wide = matchMedia(TIDY_WIDE
   if (listening) return;
   listening = true;
   // Esc or a tap elsewhere in the page closes it; the app's own dialogs are outside the view
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && openFor) { close?.(); e.stopPropagation(); } }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && openFor && document.querySelector('.td-panel:not([hidden])')) { close?.(); e.stopPropagation(); } }, true);
   document.addEventListener('pointerdown', e => { const t = e.target as HTMLElement; if (openFor && t.closest('#view') && !t.closest('.td-box')) close?.(); }, true);
 }
 
