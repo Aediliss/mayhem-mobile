@@ -132,6 +132,7 @@ import { FPV_CHANNELS, type FpvLook, type OfdmLook } from './dsp/fpv.js';   // F
 import type { AcTrack } from './dsp/modeac.js';   // FORK: Mode A/C
 /** FORK: Mode A/C codes heard as tracks (the worker's latest list). */
 let modeAc: AcTrack[] = [];
+import { advisoryText } from './dsp/adsb-intent.js';   // FORK
 import { classifyNotable, NOTABLE_CAT, type NotableHit, type NotableCat } from './dsp/adsb-notable.js';
 import type { Vessel } from './dsp/ais.js';
 import type { AprsStation } from './dsp/aprs.js';
@@ -14955,13 +14956,15 @@ function setAdsbFull(on: boolean): void {
  *  so a late callsign, squawk or operator upgrades it in place. */
 function notableOf(a: Aircraft): NotableHit | null {
   const info = acInfo.get(a.icao);
+  // FORK: a collision advisory of the last minute, unless a reserved squawk outranks it
+  if (a.ra && Date.now() - a.ra.ms < 60_000 && !(a.squawk && squawkMeaning(a.squawk))) return { cat: 'collision', reason: advisoryText(a.ra) };
   return classifyNotable(a.icao, a.flight, a.squawk, info?.owner, info?.reg);
 }
-const NOTABLE_ORDER: NotableCat[] = ['emergency', 'special', 'military', 'police', 'medevac'];
+const NOTABLE_ORDER: NotableCat[] = ['emergency', 'collision' /* FORK */, 'special', 'military', 'police', 'medevac'];
 const catRank = (c: NotableCat | '') => c ? NOTABLE_CAT[c].priority : 0;
 // which categories drop a first-seen banner; all on by default, saved per device
 const notableAlerts: Record<NotableCat, boolean> = (() => {
-  const d: Record<NotableCat, boolean> = { emergency: true, special: true, military: true, police: true, medevac: true };
+  const d: Record<NotableCat, boolean> = { emergency: true, collision: true /* FORK */, special: true, military: true, police: true, medevac: true };
   try { const v = JSON.parse(localStorage.getItem('mm.adsb.alerts') ?? 'null'); if (v) for (const c of NOTABLE_ORDER) if (c in v) d[c] = !!v[c]; } catch { /* ignore */ }
   return d;
 })();
@@ -15028,8 +15031,8 @@ function journalAndAnnounce(list: Aircraft[]): void {
       if (a.squawk) e.squawk = a.squawk;
       if (hit && catRank(hit.cat) > catRank(e.cat)) { e.cat = hit.cat; e.reason = hit.reason; }
     }
-    if (hit && notableAlerts[hit.cat] && !bannerSeen.has(a.icao)) {
-      bannerSeen.add(a.icao);
+    if (hit && notableAlerts[hit.cat] && !bannerSeen.has(hit.cat === 'collision' ? `${a.icao} ra` : a.icao)) {   // FORK: an advisory is news even about an aircraft already announced
+      bannerSeen.add(hit.cat === 'collision' ? `${a.icao} ra` : a.icao); if (a.ra && hit.cat === 'collision') log(`${call || a.icao.toUpperCase()}: ${hit.reason}`);
       pendingBanner = { icao: a.icao, call: call || a.icao.toUpperCase(), hit };
       if (state.app === 'adsb') showBanner();
     }
@@ -15285,10 +15288,10 @@ function renderAcCard(a: Aircraft | undefined): void {
   card.hidden = false;
   lookupAircraft(a);
   const info = acInfo.get(a.icao);
-  const hit = classifyNotable(a.icao, a.flight, a.squawk, info?.owner, info?.reg);
+  const hit = notableOf(a);   // FORK: + collision advisories
   card.classList.toggle('notable', !!hit);
   card.style.setProperty('--nc', hit ? NOTABLE_CAT[hit.cat].color : '');
-  const key = `${a.icao}|${a.flight ?? ''}|${info?.done ? 1 : 0}|${a.squawk ?? ''}`;
+  const key = `${a.icao}|${a.flight ?? ''}|${info?.done ? 1 : 0}|${a.squawk ?? ''}|${hit?.cat === 'collision' ? hit.reason : ''}`;   // FORK: + advisory
   const call = (a.flight ?? '').trim();
   if (key !== acCardKey) {
     acCardKey = key;
@@ -15314,7 +15317,7 @@ function renderAcCard(a: Aircraft | undefined): void {
         ${side ? `<div class="accard-side">${side}</div>` : ''}
       </div>
       <div class="accard-grid">
-        ${['ALTITUDE', 'GROUND SPEED', 'TRACK', 'CLIMB', 'POSITION', 'FROM YOU', 'HEARD', 'FIRST HEARD', 'SQUAWK', 'SELECTED ALT', 'AIR DATA' /* FORK: + Mode-S rows */].map(k => `<div><span class="k">${k}</span><span class="v" data-f="${k}">—</span></div>`).join('')}
+        ${['ALTITUDE', 'GROUND SPEED', 'TRACK', 'CLIMB', 'POSITION', 'FROM YOU', 'HEARD', 'FIRST HEARD', 'SQUAWK', 'SELECTED ALT', 'SELECTED HDG', 'AUTOPILOT', 'TCAS', 'AIR DATA' /* FORK: + Mode-S rows */].map(k => `<div><span class="k">${k}</span><span class="v" data-f="${k}">—</span></div>`).join('')}
       </div>`;
     qa<HTMLButtonElement>('[data-acclose]', card).forEach(b => b.onclick = () => { state.adsbSel = ''; refreshAdsb(); });
     qa<HTMLButtonElement>('[data-acfly]', card).forEach(b => b.onclick = () => {
@@ -15332,7 +15335,10 @@ function renderAcCard(a: Aircraft | undefined): void {
   // FORK: the other downlink formats (dsp/modes.ts): squawk (the emergency codes named), Comm-B selected altitude, air data
   { const sq = a.squawk, em: Record<string, string> = { '7500': 'HIJACK', '7600': 'RADIO FAILURE', '7700': 'EMERGENCY' };
     set('SQUAWK', sq ? `${sq}${em[sq] ? ` · ${em[sq]}` : ''}${a.alert ? ' · changed' : ''}${a.spi ? ' · IDENT' : ''}${a.ground ? ' · on the ground' : ''}` : a.ground ? 'on the ground' : '—');
-    set('SELECTED ALT', a.selAlt !== undefined ? `${a.selAlt.toLocaleString()} ft${a.qnh !== undefined ? ` · QNH ${a.qnh} hPa` : ''}` : a.qnh !== undefined ? `QNH ${a.qnh} hPa` : '—');
+    set('SELECTED ALT', a.selAlt !== undefined ? `${a.selAlt.toLocaleString()} ft${a.fms ? ' (flight computer)' : ''}${a.qnh !== undefined ? ` · QNH ${a.qnh} hPa` : ''}` : a.qnh !== undefined ? `QNH ${a.qnh} hPa` : '—');
+    set('SELECTED HDG', a.selHdg !== undefined ? `${Math.round(a.selHdg) % 360}°` : '—');
+    set('AUTOPILOT', a.apModes ? a.apModes.join(' · ') || 'off' : '—');
+    set('TCAS', a.ra ? `${advisoryText(a.ra).slice(5)} · ${ageText(Date.now() - a.ra.ms)}` : 'no advisory heard');
     const air = [a.hdg !== undefined ? `HDG ${Math.round(a.hdg)}°` : '', a.ias !== undefined ? `IAS ${a.ias} kt` : '', a.tas !== undefined ? `TAS ${a.tas} kt` : '', a.mach !== undefined ? `M${a.mach.toFixed(2)}` : '', a.roll !== undefined ? `roll ${a.roll}°` : ''].filter(Boolean);
     set('AIR DATA', air.length ? air.join(' · ') : '—'); }
   if (state.home && a.lat !== undefined && a.lon !== undefined) { const d = distanceBearing(state.home.lat, state.home.lon, a.lat, a.lon); set('FROM YOU', `${d.km.toFixed(d.km < 10 ? 1 : 0)} km · ${(d.km * 0.539957).toFixed(0)} nmi · ${Math.round(d.deg)}°`); }

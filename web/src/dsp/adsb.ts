@@ -2,6 +2,7 @@
 import type { Emit, IqProcessor } from './core.js';
 import { weakFrame } from './adsb-weak.js';   // FORK
 import { ModeS, type ModeSFrame } from './modes.js';   // FORK: every downlink format (modes.ts)
+import { Advisories, advisory, target, type Collision } from './adsb-intent.js';   // FORK: selected altitude and heading, collision advisories
 import { ModeAcDetector, ModeAcTracks } from './modeac.js';   // FORK: Mode A/C replies (modeac.ts)
 
 /** squawk: the Mode A identity code as four octal digits, e.g. "7700". */
@@ -10,6 +11,7 @@ export interface Aircraft { icao: string; flight?: string; lat?: number; lon?: n
   // QNH, roll, true airspeed, heading, IAS, Mach, baro and inertial rate), and whether ADS-B was heard at all
   squawk?: string; ground?: boolean; alert?: boolean; spi?: boolean; selAlt?: number; qnh?: number; roll?: number; tas?: number; hdg?: number; ias?: number; mach?: number; baroRate?: number;
   es?: boolean; modeSOnly?: boolean; dlVersion?: number;
+  /** FORK: adsb-intent.ts */ selHdg?: number; fms?: boolean; apModes?: string[]; ra?: Collision;
 }
 
 /**
@@ -53,6 +55,7 @@ export class AdsbDecoder implements IqProcessor {
   private readonly planes = new Map<string, Aircraft>();
   private frames = 0;
   /** FORK: the Mode-S checks (address / parity needs the addresses heard), and frames by format for the log. */
+  private readonly ras = new Advisories();   // FORK
   readonly modeS = new ModeS(); private readonly byDf = new Map<number, number>();
   /** FORK: Mode A/C replies (modeac.ts) among the samples, and the codes heard as tracks. */
   private readonly acDet = new ModeAcDetector(2_000_000); readonly acTracks = new ModeAcTracks(); private acReplies = 0;
@@ -67,7 +70,7 @@ export class AdsbDecoder implements IqProcessor {
     for (let i = 0; i <= 128; i++) for (let q = 0; q <= 128; q++) this.maglut[i * 129 + q] = Math.round(Math.sqrt(i * i + q * q) * 360);
   }
 
-  reset(): void { this.carryLen = 0; this.cpr.clear(); this.icaoFrames.clear(); this.mBase = 0; }   // FORK: + mBase (MLAT)
+  reset(): void { this.carryLen = 0; this.cpr.clear(); this.icaoFrames.clear(); this.ras.clear(); this.mBase = 0; }   // FORK: + mBase (MLAT)
   /** FORK: MLAT: `lost` samples never arrived; the clock steps over them (the samples held back are dropped). */
   gap(lost: number): void { this.mBase += this.carryLen + Math.max(0, Math.round(lost)); this.carryLen = 0; }
   /** CLEAR on the screen: forget every aircraft and the frame count, and say so, or the next frame re-sends them. */
@@ -193,6 +196,11 @@ export class AdsbDecoder implements IqProcessor {
       // emergency / priority status: the Mode A code rides in it too
       const id13 = ((msg[5] << 8) | msg[6]) & 0x1fff;
       if (id13) a.squawk = squawkOf(id13);
+    } else if (tc === 28 && (msg[4] & 7) === 2) {   // FORK: a collision advisory
+      a.ra = this.ras.heard(icao, advisory(msg.subarray(4, 11)), now) ?? a.ra;
+    } else if (tc === 29) {   // FORK: what the crew has selected
+      const t = target(msg.subarray(4, 11));
+      if (t) { a.selAlt = t.selAlt ?? a.selAlt; if (t.selAlt !== undefined) a.fms = t.fms; a.qnh = t.qnh ?? a.qnh; a.selHdg = t.selHdg ?? a.selHdg; a.apModes = t.modes ?? a.apModes; }
     }
   }
 
@@ -209,7 +217,7 @@ export class AdsbDecoder implements IqProcessor {
       if (a.track !== undefined) cur.track = a.track;
       if (a.vr !== undefined) cur.vr = a.vr;
       // FORK: the other downlink formats' fields (modes.ts)
-      for (const k of ['squawk', 'ground', 'alert', 'spi', 'selAlt', 'qnh', 'roll', 'tas', 'hdg', 'ias', 'mach', 'baroRate', 'dlVersion', 'es'] as const) if (a[k] !== undefined) (cur as unknown as Record<string, unknown>)[k] = a[k];
+      for (const k of ['squawk', 'ground', 'alert', 'spi', 'selAlt', 'qnh', 'roll', 'tas', 'hdg', 'ias', 'mach', 'baroRate', 'dlVersion', 'es', 'selHdg', 'fms', 'apModes', 'ra'] as const) if (a[k] !== undefined) (cur as unknown as Record<string, unknown>)[k] = a[k];
       cur.modeSOnly = !cur.es;
       cur.seenMs = now;
       this.planes.set(icao, cur);
@@ -240,7 +248,8 @@ export class AdsbDecoder implements IqProcessor {
     const c = f.commB;
     if (c?.callsign) a.flight = c.callsign;
     if (c?.version !== undefined) a.dlVersion = c.version;
-    if (c?.selAlt !== undefined) a.selAlt = c.selAlt;
+    if (c?.selAlt !== undefined) { a.selAlt = c.selAlt; a.fms = false; }
+    if (f.bytes[4] === 0x30 && (f.df === 16 || f.df === 20 || f.df === 21)) a.ra = this.ras.heard(f.icao, advisory(f.bytes.subarray(4, 11), f.df !== 16), now) ?? a.ra;   // a collision advisory
     if (c?.qnh !== undefined) a.qnh = c.qnh;
     if (c?.roll !== undefined) a.roll = c.roll;
     if (c?.tas !== undefined) a.tas = c.tas;
