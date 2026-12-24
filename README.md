@@ -193,7 +193,7 @@ and `ui/Credits.kt` hold the same text). In short:
   CRC), `proc_adsbrx`, Looking Glass and Search.
 - **HackRF**: [greatscottgadgets/hackrf](https://github.com/greatscottgadgets/hackrf). The USB vendor protocol,
   gain ranges and board IDs come from libhackrf and the HackRF firmware (Great Scott Gadgets, Jared Boone,
-  Michael Ossmann and contributors).
+  Michael Ossmann and contributors). The Firmware tool carries one HackRF Pro FPGA bitstream from it (BSD-3-Clause).
 - **multimon-ng**: [EliasOenal/multimon-ng](https://github.com/EliasOenal/multimon-ng) (GPL-2.0). The FLEX
   decoder lineage behind Mayhem's `proc_flex` (Tom Sailer, Elias Oenal, Craig Shelley and contributors).
 - **dump1090**: [antirez/dump1090](https://github.com/antirez/dump1090) (BSD). The Mode-S preamble / CRC / CPR
