@@ -5,6 +5,7 @@
  *
  * Attached from outside like learn/: main.ts has an import and an init line.
  */
+import { nearHost } from '../ui/tidy.js';
 import { AIRPORTS, CHECKED, EFFECTIVE, airMhz, type Airport } from './airports.js';
 
 /** The apps whose controls get the card (airband: upstream's Airband app). */
@@ -60,7 +61,7 @@ function decorate(): void {
     card = document.createElement('div');
     card.className = 'la-card';
     const first = [...controls.children].find(c => !(c.tagName === 'I' && c.classList.contains('sh')) && !c.classList.contains('ah-box') && !c.classList.contains('ah-chip'));
-    controls.insertBefore(card, first ?? null);
+    const near = nearHost(controls); if (near) near.append(card); else controls.insertBefore(card, first ?? null);
   }
   if (card.dataset.open !== String(more)) { card.innerHTML = cardHtml(more); card.dataset.open = String(more); }
 }

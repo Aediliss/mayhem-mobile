@@ -5,6 +5,7 @@
  *
  * Attached from outside like learn/: main.ts has an import and an init line.
  */
+import { nearHost } from '../ui/tidy.js';
 import { REPEATERS, CALLING, CALLING_SOURCE, CHECKED, SKYWARN, SKYWARN_INFO, upcomingNets, whenText, offsetText, type Repeater } from './repeaters.js';
 
 export interface RepeatersDeps { open(app: string): void; tune(hz: number): void; setMode(mode: string): void }
@@ -85,7 +86,7 @@ function decorate(): void {
     card = document.createElement('div');
     card.className = 'lc-card';
     const first = [...controls.children].find(c => !(c.tagName === 'I' && c.classList.contains('sh')) && !c.classList.contains('ah-box') && !c.classList.contains('ah-chip'));
-    controls.insertBefore(card, first ?? null);
+    const near = nearHost(controls); if (near) near.append(card); else controls.insertBefore(card, first ?? null);
   }
   // redraw once a minute (the countdown) or when folded / unfolded
   const key = `${listOpen}|${Math.floor(Date.now() / 60_000)}`;

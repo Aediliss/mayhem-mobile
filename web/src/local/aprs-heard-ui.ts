@@ -5,6 +5,7 @@
  *
  * Attached from outside like learn/: main.ts has an import, an init line, and one line that passes each decoded packet.
  */
+import { nearHost } from '../ui/tidy.js';
 import { emptyBook, note, sorted, agoText, type HeardBook } from './aprs-heard.js';
 
 const KEY = 'mayhem-local-aprs-heard-v1';
@@ -58,7 +59,7 @@ function decorate(): void {
     card = document.createElement('div');
     card.className = 'lq-card';
     const first = [...controls.children].find(c => !(c.tagName === 'I' && c.classList.contains('sh')) && !c.classList.contains('ah-box') && !c.classList.contains('ah-chip'));
-    controls.insertBefore(card, first ?? null);
+    const near = nearHost(controls); if (near) near.append(card); else controls.insertBefore(card, first ?? null);
   }
   const html = cardHtml(book, Date.now(), showAll);
   if (card.dataset.html !== html) { card.innerHTML = html; card.dataset.html = html; }

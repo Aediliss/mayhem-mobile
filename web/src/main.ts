@@ -80,6 +80,7 @@ import { captureNamed, captureStarting, downloadSigmf, removeCaptureMeta } from 
 import { FORK_NAME, FORK_WORDMARK, FORK_REPO, FORK_REPO_LABEL } from './fork.js';   // FORK: build identity
 import { initTxLock } from './learn/tx-lock.js';   // FORK: transmit lock until licensed (learn/)
 import { initWeatherRadio, localSameTag } from './local/weather-radio-ui.js';   // FORK: Wichita-area weather radio (local/)
+import { TIDY_WIDE, tidy } from './ui/tidy.js';   // FORK
 import { initLocalRepeaters } from './local/repeaters-ui.js';   // FORK: Wichita-area repeaters and nets (local/)
 import { initLocalAirports } from './local/airports-ui.js';   // FORK: Wichita-area airports (local/)
 import { initBroadcast } from './local/broadcast-ui.js';   // FORK: Wichita-area FM and TV (local/)
@@ -2587,10 +2588,14 @@ function render(app: AppId | null): void {
   window.scrollTo(0, 0);
   // every app shares this one scroller; a new app opens at its top, not where the last one was left (a redraw of
   // the same app keeps its place)
+  if (app) { tidy(view, app); if (app === 'sat') geo?.invalidate(); }   // FORK: setup rows behind one button on a wide screen (ui/tidy.ts)
   if (app !== renderedApp) view.scrollTop = 0;
   renderedApp = app;
 }
 let renderedApp: AppId | null | undefined;
+/** FORK: a page tidied for a wide screen is drawn again when the window crosses that width (Dispatch and the pages with their own wide layout do it themselves). */
+matchMedia(TIDY_WIDE).addEventListener('change', () => { if (state.app && renderedApp === state.app && !OWN_WIDE.has(state.app)) render(state.app); });
+const OWN_WIDE = new Set<AppId>(['fleet', 'hamplus', 'cb', 'gmrs', 'hd', 'cell', 'atsc', 'uat', 'js8', 'settings', 'transmit', 'troll', 'firmware', 'spectrum']);
 
 function renderLauncher(view: HTMLElement): void {
   view.innerHTML = `
@@ -10532,7 +10537,7 @@ interface HdSnapMsg {
   dropped: number; load: number; queued: number; audio?: HdAudioStatus;
 }
 const HD_WIDE = window.matchMedia('(min-width: 1000px)');
-HD_WIDE.addEventListener('change', () => { if (state.app === 'hd') { const v = q<HTMLElement>('main#view'); if (v) { renderHd(v); refreshReadout(); refreshChannel(); } } });
+HD_WIDE.addEventListener('change', () => { if (state.app === 'hd') { const v = q<HTMLElement>('main#view'); if (v) { renderHd(v); tidy(v, 'hd'); refreshReadout(); refreshChannel(); } } });
 const hdMhz = (hz: number) => (hz / 1e6).toFixed(1);
 const hdAgo = (ms: number) => ms < 2_000 ? 'now' : ms < 60_000 ? `${Math.floor(ms / 1000)} s ago` : ms < 3_600_000 ? `${Math.floor(ms / 60_000)} min ago` : ms < 172_800_000 ? `${Math.floor(ms / 3_600_000)} h ago` : `${Math.floor(ms / 86_400_000)} days ago`;
 const hdClock = (ms: number) => new Date(ms).toTimeString().slice(0, 8);
@@ -11195,7 +11200,7 @@ function cellSetRegion(r: CellRegion, byHand = true): void {
 }
 const CELL_HACKRF_RATE = 15_360_000, CELL_WIDE_RATE = 20_000_000, CELL_RTL_RATE = 1_920_000;
 const CELL_WIDE = window.matchMedia('(min-width: 1000px)');
-CELL_WIDE.addEventListener('change', () => { if (state.app === 'cell') { const v = q<HTMLElement>('main#view'); if (v) renderCell(v); } });
+CELL_WIDE.addEventListener('change', () => { if (state.app === 'cell') { const v = q<HTMLElement>('main#view'); if (v) { renderCell(v); tidy(v, 'cell'); } } });
 type CellView = 'alerts' | 'cells' | 'neighbors' | 'paging' | 'watch' | 'log';   // FORK: + watch (rogue-cell heuristics)
 interface CellDetail { key: string; mib: CellMib | null; sib1: Record<string, unknown> | null; sib1Hex: string; sibs: CellSibRec[] }
 const cellUi = {
@@ -11643,7 +11648,7 @@ function cellSave(st: unknown): void {
 // ---- ATSC TV: stations by their pilot, and with a HackRF the channels, the guide and a still of every subchannel --
 const ATSC_KEY = 'mm.atsc.v1', ATSC_RATE = 8_000_000;
 const ATSC_WIDE = window.matchMedia('(min-width: 1000px)');
-ATSC_WIDE.addEventListener('change', () => { if (state.app === 'atsc') { const v = q<HTMLElement>('main#view'); if (v) renderAtsc(v); } });
+ATSC_WIDE.addEventListener('change', () => { if (state.app === 'atsc') { const v = q<HTMLElement>('main#view'); if (v) { renderAtsc(v); tidy(v, 'atsc'); } } });
 type AtscView = 'channels' | 'signal' | 'guide' | 'log';
 type AtscBand = 'AUTO' | 'VHF' | 'UHF' | 'HOLD';
 interface AtscStillRec { url: string; w: number; h: number; dar: number; ms: number; complete: boolean }
@@ -13547,7 +13552,7 @@ function uatLegendHtml(): string {
 /** A desktop-size window: the map takes the big pane on the left (where the waterfall goes in other apps), the
  *  cards, log and detail share the column on the right, so nothing ever sits on top of the map. */
 const UAT_WIDE = window.matchMedia('(min-width: 1000px)');
-UAT_WIDE.addEventListener('change', () => { if (state.app === 'uat') { const v = q<HTMLElement>('main#view'); if (v) renderUat(v); } });
+UAT_WIDE.addEventListener('change', () => { if (state.app === 'uat') { const v = q<HTMLElement>('main#view'); if (v) { renderUat(v); tidy(v, 'uat'); } } });
 function renderUat(view: HTMLElement): void {
   const wide = UAT_WIDE.matches;
   if (wide && uatUi.view === 'map') uatUi.view = 'weather';

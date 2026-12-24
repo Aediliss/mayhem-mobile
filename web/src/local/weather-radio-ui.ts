@@ -4,6 +4,7 @@
  *
  * Attached from outside like learn/: main.ts has an import, an init line and one line in onSameAlert.
  */
+import { nearHost } from '../ui/tidy.js';
 import { NWR_STATIONS, alertAreaTag, CHECKED, SOURCE_COUNTIES } from './weather-radio.js';
 
 export interface WeatherRadioDeps { tune(hz: number): void; setMode(mode: string): void }
@@ -54,7 +55,7 @@ function decorate(): void {
     row.className = 'lw-row';
     // after the scroll shadows and the learn/ help box, ahead of Audio's own controls
     const first = [...controls.children].find(c => !(c.tagName === 'I' && c.classList.contains('sh')) && !c.classList.contains('ah-box') && !c.classList.contains('ah-chip'));
-    controls.insertBefore(row, first ?? null);
+    const near = nearHost(controls); if (near) near.append(row); else controls.insertBefore(row, first ?? null);
   }
   const hz = tunedHz();
   const html = rowHtml(hz);

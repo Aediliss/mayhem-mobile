@@ -5186,3 +5186,57 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 #hint:not([hidden]) { display: flex; align-items: center; gap: 10px; }
 #hint > span { flex: 1; min-width: 0; }
 #hint > .chip { flex: none; min-width: 40px; min-height: 40px; }
+
+/* FORK: every page on a wide screen, tidied like Dispatch (ui/tidy.ts puts .td on the page): a compact frequency card, one
+   button that holds the setup rows, and room for what the page hears. */
+@media (min-width: 1000px) {
+  .view.td .face :is(.ftitle, .ftech, .funit, .lscale, .health) { display: none; }
+  .view.td .face .readout { padding: 2px 0 0; }
+  .view.td .face .freq { font-size: 40px !important; padding: 0.2em 0 0.05em; }
+  .view.td .face .leds { height: 8px; margin-top: 4px; }
+  main#view.view.td.tdmap { grid-template-columns: minmax(0, 1fr) minmax(520px, 1.5fr); }
+  .view.td .td-box { position: relative; flex: none; z-index: 12; margin: 0 0 8px; }
+  .view.td .td-line { display: flex; align-items: center; gap: 10px; min-height: 36px; min-width: 0; }
+  .view.td .td-line > * { margin: 0; }
+  .view.td .td-line > :not(button) { flex: 1; min-width: 0; }
+  .view.td .td-b { max-width: 260px; }
+  .view.td .td-b b { overflow: hidden; text-overflow: ellipsis; }
+  .view.td .td-panel { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 14px;
+    border-radius: 14px; border: 1px solid var(--line); background: var(--paper); box-shadow: 0 18px 40px rgba(0, 0, 0, .45); }
+  .view.td .td-panel[hidden] { display: none; }
+  .view.td .td-panel > * { flex: none; margin: 0; }
+  .view.td .td-panel .hs { flex-wrap: wrap; overflow: visible; }
+  .view.td .td-near { display: flex; flex-direction: column; gap: 10px; }
+  .view.td .td-near:empty { display: none; }
+  .view.td .td-near > * { margin: 0; }
+  .view.td .td-near .lf-card > :first-child { cursor: default; }
+  .view.td .td-near .lf-card > :first-child::after { content: none; }
+  /* counters as one quiet line rather than a row of boxes */
+  .view.td :is(.hp-stats, .cl-count, .hd-count, .at-count) { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+  .view.td :is(.hp-stats > div, .cl-count > span, .hd-count > span, .at-count > span) { flex-direction: row; align-items: baseline; gap: 5px; padding: 0; border: 0; background: none; }
+  .view.td :is(.hp-stats, .cl-count, .hd-count, .at-count) b { font-size: 13px; }
+  .view.td :is(.hp-stats, .cl-count, .hd-count, .at-count) small { font-size: 9px; letter-spacing: .5px; }
+  .view.td .hp-cost { display: none; }
+  .view.td .td-line .hp-head { margin: 0; }
+  .view.td.tdleft > .visual > .scope { flex: 1 1 0; height: auto; min-height: 140px; }
+  .view.td.tdleft > .visual > .map { flex: 1.6 1 0; height: auto; min-height: 0; margin: 8px 0 0; }
+  /* who is heard, and the sound, on one line */
+  .view.td .td-join { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .view.td .td-join > * { margin: 0; flex: 1 1 0; min-width: 0; flex-wrap: nowrap; }
+  .view.td .td-join > .hp-audio { flex: 0 1 230px; }
+  .view.td .td-join > .hp-audio .rl, .view.td .td-join > .hp-audio .hp-volv { display: none; }
+  .view.td .td-join > .hp-audio input { flex: 1; min-width: 40px; }
+  .view.td .td-join .fl-listen { flex: 1 1 0; }
+  .view.td .td-join .fl-listen span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .view.hpwide.td .hp-bottom { height: clamp(110px, 19vh, 230px); }
+  /* a box that only says nothing came yet, over a list that says it too */
+  .view.td:is(.wfapp, .fpv) .panel.list:not(.first-steps):is(:has(> :only-child > small:only-child), :has(> small:only-child), :has(> .empty:only-child)):not(:has(b)) { display: none; }
+  .view.td .tr-cards > .empty { font-size: 12px; color: var(--muted); padding: 18px 0; text-align: center; }
+  .view.td .wl-tabhs .seg > button { padding-inline: 6px; letter-spacing: .3px; font-size: 10px; }
+  .view.td .tr-cards > .empty, .view.td .mt-cards > .empty { grid-column: 1 / -1; }
+  /* Mesh: the four counters in a line, so the map gets their room */
+  .view.td .lr-tiles { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+  .view.td .lr-tile { display: flex; align-items: baseline; gap: 6px; padding: 0; border: 0; background: none; }
+  .view.td .lr-tile b { font-size: 14px; }
+  .view.td.lora:not(.lorafull) > .visual:not(.nowf) #scope { height: 100px; }
+}
