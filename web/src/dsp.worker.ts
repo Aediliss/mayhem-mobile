@@ -479,7 +479,7 @@ function setSatService(kind: string): void {
   if (kind === 'g3ruh') g3ruh.reset();
   if (kind === 'geoscan') geoscan.reset();
   if (kind === 'lrpt') { lrpt.reset(); ham.iqTaps = [lrpt]; } else ham.iqTaps = [];
-  ham.analogMute = digiMode === 'dmr' || digiMode === 'freedv' || digiMode === 'freedv700d' || digiMode === 'freedv700e' /* FORK */ || kind === 'lrpt';
+  ham.analogMute = digiMode === 'dmr' || digiMode === 'p25' /* FORK: as in setDigital */ || digiMode === 'freedv' || digiMode === 'freedv700d' || digiMode === 'freedv700e' /* FORK */ || kind === 'lrpt';
   applyTaps();
 }
 function setDigital(mode: string, opts: Record<string, unknown>): void {
@@ -662,12 +662,13 @@ self.onmessage = (e: MessageEvent) => {
       queue.push(b); armDrain(); break;
     }
     // samples the radio sent never arrived, `back` samples before the newest one sent here
-    case 'gap': if (processor === lora) lora.gap((m.back as number) - queuedSamples(), m.slack as number); if (processor === adsb) adsb.gap(m.lost as number);   /* FORK: MLAT clock */ break;
+    case 'gap': if (processor === lora) lora.gap((m.back as number) - queuedSamples(), m.slack as number); if (processor === adsb) adsb.gap(m.lost as number);   /* FORK: MLAT clock */ recorder.gap(m.lost as number);   /* FORK */ break;
     case 'config':
       if (processor === lora && typeof m.rate === 'number' && m.rate !== rate) dropQueued();
       if (processor === lora && typeof m.centreHz === 'number' && m.centreHz !== centreHz) { dropQueued(); lora.gap(0); }
       if (typeof m.rate === 'number') rate = m.rate;
       if (typeof m.specBins === 'number') setSpecBins(m.specBins);
+      if (typeof m.rate === 'number' || typeof m.centreHz === 'number') recorder.moved(typeof m.centreHz === 'number' ? m.centreHz : centreHz, rate);   // FORK: a recording is of one frequency and rate
       if (typeof m.centreHz === 'number') { centreHz = m.centreHz; if (processor === sonde) sonde.setCenter(centreHz); if (processor === wlan) wlan.setCenter(centreHz); }
       // The channel being demodulated is the span center plus the offset, not the span center.
       orbcomm.channelHz = centreHz + offsetHz;

@@ -13,6 +13,7 @@ import {
 import { runBackup, runFlash, type FlowHooks, type FlowResult, type StageId, type StageState, type WriteSummary } from './firmware-flow.js';
 import { copyApps } from './firmware-apps.js';   // FORK
 import { PpShell, openPortaPack } from './ppshell.js';   // FORK
+import { keepStorage } from './keep-storage.js';   // FORK
 import { deleteBackup, listBackups, storeBackup, type StoredBackup } from './firmware-store.js';
 
 export interface FirmwareHost {
@@ -253,7 +254,7 @@ export class FirmwareUi {
       saveBackup: async (img, sumOk) => {
         const serial = dev.serialNumber || 'noserial', b = ident.board!;
         const name = `${b.kind === 'pro' ? 'hackrf-pro' : 'hackrf-one'}-backup-${serial.slice(-8)}-${stamp()}.bin`;
-        saveFile(img, name);
+        saveFile(img, name); keepStorage();   // FORK
         const kept = await storeBackup({ serial, boardId: b.id, board: b.name, version: ident.version, at: Date.now(), size: img.length, sumOk, data: img });
         return `Saved as ${name} in your downloads${kept ? ', and kept in this browser' : ' (this browser could not keep a copy, so keep the file)'}.`;
       },
@@ -283,8 +284,22 @@ export class FirmwareUi {
     this.draw();
   }
   private lastBackup: Uint8Array | null = null;
+  /** FORK: the board lastBackup came from, and when. */
+  private lastFor = ''; private lastAt = 0;
+  /** FORK: a retry reads back the half-written flash: that must not take the place of the good backup read before it. */
+  private noteBackup(img: Uint8Array): void {
+    const serial = this.dev?.serialNumber || 'noserial';
+    if (this.lastBackup && this.lastFor === serial && wordSum(this.lastBackup) === 0 && wordSum(img) !== 0) return;
+    this.lastBackup = img; this.lastFor = serial; this.lastAt = Date.now();
+  }
+  /** FORK: the last backup of this board that adds up, from this visit or an earlier one; else the last one there is. */
+  private async restoreLast(): Promise<void> {
+    let img = this.lastBackup, at = this.lastAt; if (!img) return;
+    if (wordSum(img) !== 0) { const good = (await listBackups()).find(s => s.serial === this.lastFor && s.sumOk && s.size === img!.length); if (good) { img = good.data; at = good.at; } }
+    await this.restore(img, `the backup read ${new Date(at).toLocaleString('en-US')}`);
+  }
   private decorate(r: FlowResult): FlowResult & { extra?: string; actions?: [string, string][] } {
-    if (r.backup) this.lastBackup = r.backup;
+    if (r.backup) this.noteBackup(r.backup);   // FORK
     if (r.ok && this.apps && (r.written === 'complete' || r.same)) { this.sd = { state: null, pct: 0, line: '', stop: false, result: null }; this.sdFor = this.dev?.serialNumber ?? ''; }   // FORK: also when the firmware was already on it
     const actions: [string, string][] = [];
     let extra = '';
@@ -566,7 +581,7 @@ export class FirmwareUi {
       case 'dfu-kind': this.dfuKind = t.dataset.kind as BoardKind; this.draw(); break;
       case 'dfu-run': await this.dfuRun(); break;
       case 'restore-file': this.root.querySelector<HTMLInputElement>('#fw-rfile')?.click(); break;
-      case 'restore-last': if (this.lastBackup) await this.restore(this.lastBackup, 'the backup read at the start of the last run'); break;
+      case 'restore-last': await this.restoreLast(); /* FORK */ break;
       case 'restore-id': case 'save-id': case 'del-id': {
         const s = this.stored.find(x => x.id === t.dataset.id); if (!s) break;
         if (a === 'save-id') saveFile(s.data, `${s.board.replace(/\W+/g, '-').toLowerCase()}-backup-${s.serial.slice(-8)}-${s.at}.bin`);

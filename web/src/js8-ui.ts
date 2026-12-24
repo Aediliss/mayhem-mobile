@@ -17,6 +17,7 @@ import { hamSpots } from './ham-spots.js';
 export interface Js8Tx {
   readonly enabled: boolean; readonly needsPrompt: boolean; readonly active: boolean;
   js8(label: string, rfHz: number, track: Float32Array, trackRate: number, symSamples: number): boolean;
+  stop(): void;   // FORK
 }
 export interface Js8Host {
   readoutHtml(): string;
@@ -66,7 +67,7 @@ const st = {
   view: 'chat' as View, room: '', sel: '' as string, target: '', draft: '',
   wf: [] as { ms: number; row: Uint8Array }[], marks: [] as { ms: number; hz: number; label: string; mode: Js8Speed }[],
   queue: [] as { at: number; label: string; tones: Uint8Array; speed: Js8Speed; entry: string; last: boolean; hz?: number }[],
-  hold: false, wired: false, timer: 0, spy: null as (() => void) | null, geo: null as GeoMap | null, saveAt: 0, status: '',
+  air: '' /* FORK: the entry whose frame went out last */, hold: false, wired: false, timer: 0, spy: null as (() => void) | null, geo: null as GeoMap | null, saveAt: 0, status: '',
 };
 const asm = new Assembler();
 asm.onMessage = m => onMessage(m);
@@ -82,7 +83,7 @@ function load(): void {
     if (Array.isArray(s.groups)) st.groups = [...new Set([...BUILTIN_GROUPS, ...s.groups.map(normGroup).filter(Boolean)])];
     if (Array.isArray(s.follow)) st.follow = [...new Set(s.follow.map(normGroup).filter(Boolean))];
     if (Array.isArray(s.stations)) for (const x of s.stations) st.stations.set(x.call, x);
-    if (Array.isArray(s.entries)) st.entries = s.entries.slice(-600);
+    if (Array.isArray(s.entries)) { st.entries = s.entries.slice(-600); for (const e of st.entries) if (e.state === 'queued' || e.state === 'sending') e.state = 'failed'; }   // FORK: what was waiting to go when the page closed never went
     if (Array.isArray(s.activity)) st.activity = s.activity.slice(0, 400);
     if (s.read) st.read = s.read;
   } catch { /* private window or old data */ }
@@ -206,6 +207,7 @@ function plan(target: string, text: string): { frames: Frame[] | null; why: stri
 const grid4 = (): string => (host?.station().grid ?? '').slice(0, 4).toUpperCase();
 /** How a frame list reads on the air, exactly as a receiver shows it. */
 const asShown = (frames: Frame[]): string => frames.map(f => unpackFrame(f).text ?? '').join('').replace(/\s+/g, ' ').trim();
+let sendSeq = 0;   // FORK
 function send(kind: 'text' | 'hbsnr' | 'hb' | 'cq', target: string, text: string, snr = 0): void {
   if (!host) return;
   const why = host.txReady();
@@ -218,7 +220,7 @@ function send(kind: 'text' | 'hbsnr' | 'hb' | 'cq', target: string, text: string
   if (!frames) { status(p.why || 'nothing to send'); return; }
   const speed = st.txSpeed, m = js8Mode(speed);
   const first = nextSlot(speed);
-  const id = `tx-${first}`;
+  const id = `tx-${first}-${++sendSeq}`;   // FORK: two sends can share a slot
   // heartbeats and CQs go in the heartbeat part of the passband, the way JS8 stations listen for them
   const hz = kind === 'hb' || kind === 'cq' ? HB_LO_HZ + Math.random() * (HB_HI_HZ - HB_LO_HZ) : st.txHz;
   const shown = asShown(frames);
@@ -243,11 +245,18 @@ function pump(now: number): void {
   }
   const m = js8Mode(q0.speed), rate = 12_000;
   const ok = host.tx.js8(q0.label, st.dial + (q0.hz ?? st.txHz), toneTrack(q0.tones, m, rate), rate, Math.round(m.symbol * rate));
+  st.air = ok ? q0.entry : '';   // FORK
   if (e) e.state = ok ? (q0.last ? 'sent' : 'sending') : 'failed';
   if (!ok) { for (let i = st.queue.length - 1; i >= 0; i--) if (st.queue[i].entry === q0.entry) st.queue.splice(i, 1); }
   refresh(true);
 }
 function status(s: string): void { st.status = s; const el = document.getElementById('j8-status'); if (el) el.textContent = s; }
+/** FORK: STOP: nothing more goes out, and the frame on the air is cut. */
+function stopSending(): void {
+  const cut = host?.tx.active ? st.entries.find(x => x.id === st.air) : undefined;
+  js8Stop(); if (cut) cut.state = 'failed';
+  host?.tx.stop(); status('stopped'); save(0); refresh(true);
+}
 export function js8Stop(): void { st.queue = []; for (const e of st.entries) if (e.mine && (e.state === 'queued' || e.state === 'sending')) e.state = 'failed'; }
 
 // ---- rendering -----------------------------------------------------------------------------------------------------
@@ -344,6 +353,7 @@ function onClick(ev: Event): void {
     case 'room': st.room = val; st.read[val] = Date.now(); if (!isGroup(val) && val !== 'BAND' && !val.includes('|') && val !== '@CQ') st.target = val; else if (isGroup(val)) st.target = val; else st.target = 'BAND'; save(0); break;
     case 'rooms': st.room = ''; break;
     case 'send': send('text', st.target, (document.getElementById('j8-text') as HTMLInputElement | null)?.value ?? st.draft); return;
+    case 'stop': stopSending(); return;   // FORK
     case 'hbsnr': { const s = st.stations.get(val); if (s) send('hbsnr', s.call, '', s.snr); return; }
     case 'hb': send('hb', '', ''); return;
     case 'cq': send('cq', '', ''); return;
@@ -432,7 +442,7 @@ function targetOptions(): string {
 function composeHtml(): string {
   const esc = host!.esc;
   return `<div class="row"><select id="j8-target" class="txin">${targetOptions()}</select><select id="j8-txspeed" class="txin">${JS8_MODES.map(m => `<option value="${m.id}" ${m.id === st.txSpeed ? 'selected' : ''}>${m.label}</option>`).join('')}</select></div>
-    <div class="row"><input id="j8-text" class="txin" placeholder="message" value="${esc(st.draft)}" autocapitalize="characters" spellcheck="false"><button class="chip primary" data-j8do="send">SEND</button></div>
+    <div class="row"><input id="j8-text" class="txin" placeholder="message" value="${esc(st.draft)}" autocapitalize="characters" spellcheck="false"><button class="chip primary" data-j8do="send">SEND</button><button id="j8-stop" class="chip" data-j8do="stop" hidden>■ STOP</button></div>
     <div class="row j8-quick"><button class="chip" data-j8do="hb">HEARTBEAT</button><button class="chip" data-j8do="cq">CQ</button></div>
     <div class="row j8-txrow"><span id="j8-budget" class="j8-budget"></span><span class="j8-off"><button class="chip" data-j8do="tx:-50">−</button><b id="j8-txhz">TX ${Math.round(st.txHz)} Hz</b><button class="chip" data-j8do="tx:50">+</button></span></div>
     <div id="j8-status" class="health">${esc(st.status)}</div>`;
@@ -444,6 +454,7 @@ function refreshCompose(): void {
   if (sel && document.activeElement !== sel && key !== targetsKey) { targetsKey = key; sel.innerHTML = targetOptions(); }
   const txt = document.getElementById('j8-text') as HTMLInputElement | null;
   if (txt && document.activeElement !== txt && txt.value !== st.draft) txt.value = st.draft;
+  const stop = document.getElementById('j8-stop'); if (stop) stop.hidden = !st.queue.length && !host?.tx.active;   // FORK
   const hz = document.getElementById('j8-txhz'); if (hz) hz.textContent = `TX ${Math.round(st.txHz)} Hz`;
   const sp = document.getElementById('j8-txspeed') as HTMLSelectElement | null; if (sp && document.activeElement !== sp) sp.value = st.txSpeed;
 }

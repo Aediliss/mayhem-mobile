@@ -44,6 +44,12 @@ export async function listBackups(): Promise<StoredBackup[]> {
   } catch { return []; }
 }
 
+/** FORK: which of a board's kept backups make room for a new one: damaged ones first, then the oldest, so the last good
+ *  one is never pushed out by backups of a flash that was already broken. */
+export function toDrop<T extends Pick<StoredBackup, 'serial' | 'at' | 'sumOk'>>(kept: T[], serial: string): T[] {
+  return kept.filter(x => x.serial === serial).sort((a, b) => Number(b.sumOk) - Number(a.sumOk) || b.at - a.at).slice(KEEP_PER_SERIAL - 1);
+}
+
 /** Keeps this backup and drops the oldest for the same serial past KEEP_PER_SERIAL. False when storage is unavailable. */
 export async function storeBackup(b: Omit<StoredBackup, 'id'>): Promise<boolean> {
   try {
@@ -52,7 +58,7 @@ export async function storeBackup(b: Omit<StoredBackup, 'id'>): Promise<boolean>
     try {
       const t = db.transaction(STORE, 'readwrite'), s = t.objectStore(STORE);
       s.put({ ...b, id: `${b.serial}-${b.at}` });
-      all.filter(x => x.serial === b.serial).slice(KEEP_PER_SERIAL - 1).forEach(x => s.delete(x.id));
+      toDrop(all, b.serial).forEach(x => s.delete(x.id));   // FORK
       await done(t);
       return true;
     } finally { db.close(); }

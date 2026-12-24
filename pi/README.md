@@ -38,11 +38,13 @@ the name, use the Pi's address instead.
 ## Away from home
 
 About a minute after it finds no Wi-Fi it knows, the Pi makes its own: **Mayhem-Pi**. Join it and open `https://10.42.0.1/`. Maps you have not
-looked at before need internet, which this network does not have. The hotspot stays until the Pi restarts.
+looked at before need internet, which this network does not have. While nobody is on it, it
+stops for half a minute every ten to look for the Wi-Fi it knows. Wi-Fi that drops while the Pi is running gets five minutes to come back first.
 
 ## Good to know
 
-- One device has the radio at a time: the last one to connect. The other shows a message and can take it back with CONNECT.
+- One device has the radio at a time: the last one to connect. The other shows a message and can take it back with CONNECT;
+  a phone that merely wakes up does not take it.
 - If the log says samples are being lost, pick a lower sample rate in Settings, RADIO, or move closer to the Wi-Fi.
 - The bias tee is off whenever nobody is connected.
 - The hat's LoRa radio and GPS are not used. Its clock is, so the time is right with no network.

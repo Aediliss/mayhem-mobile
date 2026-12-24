@@ -23,12 +23,14 @@ async function precache() {
   const had = await c.match('./precache.json');
   if (had && (await had.json()).commit === list.commit) return;
   const files = ['./', ...list.files.filter(f => !isAtlas(f))];
+  let whole = true;   // FORK
   for (let i = 0; i < files.length; i += 6) {
     await Promise.all(files.slice(i, i + 6).map(async (f) => {
-      try { const r = await fetch(f, { cache: 'no-cache' }); if (r.ok) await c.put(f, r); } catch { /* the next visit tries again */ }
+      try { const r = await fetch(f, { cache: 'no-cache' }); if (r.ok) await c.put(f, r); else if (r.status >= 500 || r.status === 429) whole = false; } catch { whole = false; }
     }));
   }
-  await c.put('./precache.json', res);
+  // FORK: only a whole copy is marked as saved: after a dropped connection the next visit fetches the rest
+  if (whole) await c.put('./precache.json', res);
 }
 
 let tilePuts = 0;

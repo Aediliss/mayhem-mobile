@@ -110,6 +110,8 @@ export class MqttSink implements Sink {
   private ping: ReturnType<typeof setInterval> | null = null;
   private closed = false;
   private rx = new Uint8Array(0);
+  /** A ping went out and nothing has come back since. */
+  private waiting = false;
   sent = 0; lastError = '';
   private readonly prefix: string;
 
@@ -126,17 +128,21 @@ export class MqttSink implements Sink {
       ws.onopen = () => ws.send(connectPacket(this.o.clientId ?? `mayhemmobile-${Math.random().toString(36).slice(2, 10)}`, this.o.keepAlive ?? 60, this.o.user || undefined, this.o.pass || undefined));
       (ws as unknown as { onmessage: ((e: { data: ArrayBuffer }) => void) | null }).onmessage = e => this.onData(new Uint8Array(e.data));
       ws.onerror = () => { this.lastError = 'connection error'; };
-      ws.onclose = () => {
-        this.down();
-        if (!this.closed) { this.later(() => this.connect(), this.retry); this.retry = Math.min(30_000, this.retry * 2); }
-      };
+      ws.onclose = () => { if (this.ws === ws) this.lost(); };
     } catch (e) { this.lastError = (e as Error).message; this.later(() => this.connect(), this.retry); }
   }
+  private lost(): void {
+    this.down();
+    if (!this.closed) { this.later(() => this.connect(), this.retry); this.retry = Math.min(30_000, this.retry * 2); }
+  }
+  /** Give a dead socket up now: its own close event can take minutes when nobody answers. */
+  private drop(): void { const ws = this.ws; this.lost(); try { ws?.close(); } catch { /* gone */ } }
   private later(f: () => void, ms: number): void { this.timers.push(setTimeout(f, ms)); }
-  private down(): void { this.ready = false; this.ws = null; if (this.ping) clearInterval(this.ping); this.ping = null; this.announced.clear(); }
+  private down(): void { this.ready = false; this.waiting = false; this.ws = null; if (this.ping) clearInterval(this.ping); this.ping = null; this.announced.clear(); }
 
   /** Broker → us: only CONNACK and PINGRESP matter at QoS 0. Packets may arrive split or joined. */
   private onData(b: Uint8Array): void {
+    this.waiting = false;
     const all = new Uint8Array(this.rx.length + b.length); all.set(this.rx); all.set(b, this.rx.length);
     let o = 0;
     while (o + 2 <= all.length) {
@@ -149,9 +155,17 @@ export class MqttSink implements Sink {
         if (rc === 0) {
           this.ready = true; this.retry = 1000; this.lastError = '';
           if (this.ping) clearInterval(this.ping);
-          this.ping = setInterval(() => this.ws?.send(PINGREQ), ((this.o.keepAlive ?? 60) * 1000) / 2);
+          this.ping = setInterval(() => {
+            // no answer to the last ping: the link is dead, however open it looks (a laptop that slept, Wi-Fi that changed)
+            if (this.waiting) { this.lastError = 'the broker stopped answering'; this.drop(); return; }
+            this.waiting = true; this.ws?.send(PINGREQ);
+          }, ((this.o.keepAlive ?? 60) * 1000) / 2);
           const p = this.pending; this.pending = []; for (const m of p) this.send(m);
-        } else { this.lastError = `broker refused: ${CONNACK_RC[rc] ?? rc}`; this.closed = true; this.ws?.close(); }
+        } else {
+          this.lastError = `broker refused: ${CONNACK_RC[rc] ?? rc}`;
+          if (rc !== 3) this.closed = true;     // 3, "server unavailable", passes; the rest need the settings changed
+          this.ws?.close();
+        }
       }
       o = i + 1 + len;
     }
@@ -165,7 +179,7 @@ export class MqttSink implements Sink {
 
   handle(ev: DecodeEvent): void {
     this.send(publishPacket(eventTopic(this.prefix, ev), JSON.stringify(ev)));
-    if (ev.kind === 'device' && ev.data) {
+    if (ev.kind === 'device' && ev.data && !ev.recorded) {   // a recording must not become the sensor's present state
       const uid = deviceUid(ev.data);
       // per discovery topic, not per device: some sensors (Acurite 5-in-1) send different fields in alternate reports
       if (this.o.ha) for (const [t, cfg] of haDiscovery(ev.data, this.prefix)) {

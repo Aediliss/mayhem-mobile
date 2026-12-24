@@ -7,7 +7,7 @@ import { wefaxTilesHtml, keepChart } from './ui/ham-panels.js';   // FORK: weath
 import { connectHelp, NO_ANSWER, ZADIG_SITE } from './ui/connect-help.js';   // FORK: plain words when a radio does not connect
 import { openKeypad, FREQ_UNITS, freqAuto } from './keypad.js';
 import { BB_FILTER_BW, HackRf, HACKRF_FILTERS, isHackRf, isMayhemSerial, MAYHEM_SERIAL_FILTER } from './hackrf.js';
-import { RTL_MAX_GAIN_DB, RTLSDR_FILTERS, RTLSDR_READY, RtlSdr, isRtlSdr } from './rtlsdr.js';
+import { RTL_LIMITS /* FORK */, RTL_MAX_GAIN_DB, RTLSDR_FILTERS, RTLSDR_READY, RtlSdr, isRtlSdr } from './rtlsdr.js';
 import { PlutoSdr, PLUTO_FILTERS, isPluto } from './pluto.js';
 /** Every radio the chooser offers: HackRF (and a PortaPack in Mayhem mode), RTL-SDR, and Pluto. */
 const radioFilters = (): USBDeviceFilter[] => [...HACKRF_FILTERS, MAYHEM_SERIAL_FILTER, ...(RTLSDR_READY ? RTLSDR_FILTERS : []), ...PLUTO_FILTERS];
@@ -74,6 +74,8 @@ import { ExportBus, loadConfig } from './export/bus.js';   // FORK: decode expor
 import { bindExportSettings, exportSettingsHtml } from './export/ui.js';   // FORK
 import type { WsCtor } from './export/sinks.js';   // FORK
 import { MqttSink } from './export/mqtt.js';   // FORK
+import { keepStorage } from './keep-storage.js';   // FORK
+import { aprsPosition } from './aprs-text.js';   // FORK
 import { captureNamed, captureStarting, downloadSigmf, removeCaptureMeta } from './capture-sigmf.js';   // FORK: SigMF in Capture
 import { FORK_NAME, FORK_WORDMARK, FORK_REPO, FORK_REPO_LABEL } from './fork.js';   // FORK: build identity
 import { initTxLock } from './learn/tx-lock.js';   // FORK: transmit lock until licensed (learn/)
@@ -413,7 +415,7 @@ const state = {
   r433: { heard: [] as HeardDevice[], stats: null as R433Report | null, hop: true /* FORK: scans on open */, band: 0,
     protocols: [] as R433Protocol[], showProtocols: false, pgroup: 'all', pfind: '', pdrawn: '', span: 250_000, filter: 'all' as R433Filter, sel: '', hist: new Map<string, { t: number; d: HeardDevice; hz: number }[]>() }, muted: false, adsbView: 'map' as 'map' | 'list' | 'journal', adsbFollow: true, adsbSel: '' as string, home: lastKnownPos() as { lat: number; lon: number } | null,   // the last GPS fix, kept between visits
    
-  capturing: false, captureName: '', captureBytes: 0, captures: [] as { name: string; size: number }[],
+  capturing: false, captureName: '', captureBytes: 0, captureError: '' /* FORK */, captures: [] as { name: string; size: number }[],
   aircraft: [] as Aircraft[], frames: 0, aisTable: [] as Vessel[], aisSel: 0, aisView: 'map' as 'map' | 'list' | 'log',
   aprsStations: [] as AprsStation[], aprsSel: '', aprsView: 'map' as 'map' | 'list' | 'log', hamLayers: loadLayers(),
   connected: false, board: '', firmware: '', gainsScaled: false, agc: true, biast: false,
@@ -480,6 +482,7 @@ let connecting = false;
 // Transmit needs a radio that can send: a HackRF (receive pauses while it does) or a Pluto (receive carries on). A
 // dongle receives only, and handing the transmitter nothing then is what makes every send path refuse cleanly.
 const tx = new Tx(() => (radio && (radio.kind === 'hackrf' || radio.kind === 'pluto') ? radio as HackRf | PlutoSdr : null));
+if (deck) tx.blocked = 'several radios at once only listen: open the ordinary page to transmit';   // FORK
 // bench hooks (the test shell drives transmit through these): the radio running now and the transmit side
 (window as unknown as { mmBench: unknown }).mmBench = { radio: () => radio, tx: () => tx, open: (id: string | null) => open(id as AppId | null) };
 let worker: Worker | null = null;
@@ -496,7 +499,7 @@ function loadAppVol(): Record<'audio' | 'hd' | 'home', AppVol> {
   const def = { audio: { vol: 1, muted: false }, hd: { vol: 1, muted: false }, home: { vol: 1, muted: false } };
   try {
     const v = JSON.parse(localStorage.getItem('mm.appvol') ?? 'null');
-    if (v) for (const k of ['audio', 'hd', 'home'] as const) if (v[k]) { def[k].vol = Number(v[k].vol) || 1; def[k].muted = !!v[k].muted; }
+    if (v) for (const k of ['audio', 'hd', 'home'] as const) if (v[k]) { const vol = Number(v[k].vol ?? 1); def[k].vol = Number.isFinite(vol) ? Math.max(0, vol) : 1; /* FORK: turned down to nothing stays that way */ def[k].muted = !!v[k].muted; }
   } catch { /* storage blocked */ }
   return def;
 }
@@ -2478,6 +2481,8 @@ function audioAutoPick(): void {
 }
 /** Each app's long description, kept for Settings, HOW IT WORKS: it is not shown on the app's own screen. */
 const appAbout: Partial<Record<AppId, string>> = {};
+/** FORK: apps whose first-steps lines (EMPTY) had no place on their own screen. */
+const FIRST_STEPS = new Set<AppId>(['fpv', 'atsc3', 'amhd', 'drm', 'dab', 'atvx', 'fox']);
 function render(app: AppId | null): void {
   const view = $('view');
   const header = $('title');
@@ -2565,6 +2570,8 @@ function render(app: AppId | null): void {
     case 'troll': renderTroll(view); break;
     case 'settings': renderSettings(view); break;
   }
+  // FORK: these screens have no list to be empty, so their first steps stand under the controls
+  if (app && FIRST_STEPS.has(app)) { const c = view.querySelector('section.controls'), d = document.createElement('div'); d.className = 'panel list first-steps'; d.innerHTML = emptyState(app, 'How to start'); c?.append(d); }
   if (app) { const ab = view.querySelector('.note.about'); if (ab?.textContent) appAbout[app] = ab.textContent.trim(); }
   if (app && app !== 'settings') {
     const def = APPS.find(a => a.id === app)!;
@@ -2627,13 +2634,13 @@ function refreshLauncherLimits(): void {
     const why = radio ? blockedBecause(APP_NEEDS[id], radio.limits) : '';
     b.classList.toggle('limited', !!why);
     // a tile this radio can't run says so in one line (its HACKRF chip is CSS); the full reason is in the tooltip
-    const bl = b.querySelector<HTMLElement>('.tile-blurb'); if (bl) bl.textContent = why ? 'needs a HackRF' : (bl.dataset.blurb ?? bl.textContent);
+    const bl = b.querySelector<HTMLElement>('.tile-blurb'); if (bl) bl.textContent = why ? (radio?.kind === 'hackrf' ? 'out of this radio\'s reach' /* FORK */ : 'needs a HackRF') : (bl.dataset.blurb ?? bl.textContent);
     if (why) b.title = `${APPS.find(a => a.id === id)?.title ?? id} on a ${radio?.label}: ${why}`;
     else b.removeAttribute('title');
     b.style.display = hiddenApp(id as AppId) ? 'none' : '';
   });
   // a group whose every tile is hidden (TRANSMIT on an RTL-SDR) goes too, name and all
-  qa<HTMLElement>('.lgrp, .fl-g' /* FORK: + the grouped Home's groups */).forEach(g => { g.style.display = qa<HTMLElement>('[data-app]', g).every(b => b.style.display === 'none') ? 'none' : ''; });
+  qa<HTMLElement>('.lgrp, .fl-g' /* FORK: + the grouped Home's groups */).forEach(g => { const ids = g.dataset.apps?.split(' '); g.style.display = (ids ? ids.every(id => hiddenApp(id as AppId)) : qa<HTMLElement>('[data-app]', g).every(b => b.style.display === 'none')) ? 'none' : ''; });   // FORK: + data-apps: a folded group has no tiles, and stays to be opened
   applyRadioApps();
   // the open app's "cannot receive this" note is drawn with the app, so a radio change redraws the app when it turns
   // that note on or off (an RTL-SDR swapped for a HackRF must not keep saying it cannot receive)
@@ -3045,9 +3052,10 @@ const js8Host: Js8Host = {
     get needsPrompt() { return tx.needsPrompt; },
     get active() { return tx.active; },
     js8: (label, rfHz, track, rate, sps) => tx.js8(label, rfHz, track, rate, sps),
+    stop: () => tx.stop(),   // FORK
   },
   showTxSafetyPrompt: () => showTxSafetyPrompt(),
-  txReady: () => !tx.enabled ? 'transmit is switched off in Settings' : !radio || radio.kind !== 'hackrf' ? 'sending needs a HackRF' : !state.ham.station.call.trim() ? 'set your callsign in Settings, STATION' : '',
+  txReady: () => tx.blocked ? tx.blocked /* FORK */ : !tx.enabled ? 'transmit is switched off in Settings' : !radio || radio.kind !== 'hackrf' ? 'sending needs a HackRF' : !state.ham.station.call.trim() ? 'set your callsign in Settings, STATION' : '',
   setGeo: g => { geo = g; },
 };
 /** MONITOR: the LO sits on the band (or the current channel) and every raster channel in the span is watched. */
@@ -3784,6 +3792,7 @@ function logSave(): void {
   const h = state.ham; logDraftFromForm();
   const d = h.log.draft, call = parseCall(d.call).call;
   if (!call) { const el = q('#q-info'); if (el) el.innerHTML = '<span class="gold">a callsign, at least</span>'; return; }
+  keepStorage();   // FORK
   const existing = h.log.editing ? h.log.entries.find(x => x.id === h.log.editing) : undefined;
   const qso: Qso = existing ?? { id: `${Date.now()}-${call}`, call, ts: d.ts || Date.now(), freq: d.freq || h.freq /* FORK */, mode: d.mode || logModeNow(), rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '' };
   Object.assign(qso, { call, rstS: d.rstS || rstDefault(qso.mode), rstR: d.rstR || rstDefault(qso.mode), name: d.name, qth: d.qth, grid: d.grid, notes: d.notes, country: h.log.info?.country ?? qso.country });
@@ -5802,7 +5811,11 @@ function refreshDrm(): void {
 
 // FORK: ------------------------------------------------------------------------------------------- AM HD Radio (dsp/hd/am.ts)
 const amhdUi = { khz: 1_010, s: null as null | { locked: boolean; mode: string; blocks: number; pidsOk: number; pidsBad: number; cfoHz: number; aab: string; power: string; callsign: string; longName: string; slogan: string; message: string; country: string; facility: number; lat: number | null; lon: number | null } };
-function amhdTune(): void { const off = 100_000; amhdUi.s = null; configure('NONE', amhdUi.khz * 1000 - off, AMHD_RATE, 32, 32, true, 'amhd', { amhdOffset: off }); }
+function amhdTune(): void {
+  // the station sits 100 kHz up the span; where the radio cannot tune that low, it goes as low as it can and the station sits under the centre
+  const hz = amhdUi.khz * 1000, min = radio?.limits.minHz ?? 1_000_000, off = hz - 100_000 >= min ? 100_000 : hz - Math.max(min, hz + 100_000);
+  amhdUi.s = null; configure('NONE', hz - off, AMHD_RATE, 32, 32, true, 'amhd', { amhdOffset: off });
+}
 function renderAmhd(view: HTMLElement): void {
   view.innerHTML = `
     <section class="${visCls('amhd')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
@@ -13992,7 +14005,10 @@ function toggleBiasTee(): void {
 /** Put the bias tee where the UI says it is, on whichever radio is connected. */
 function applyBiasTee(on: boolean): void {
   state.biast = on;
-  if (radio?.kind === 'rtlsdr') void (radio as RtlSdr).setBiasTee(on);
+  // FORK: a write that failed says so and shows the power as it was
+  if (radio?.kind === 'rtlsdr') void (radio as RtlSdr).setBiasTee(on).catch((e: Error) => {
+    log(`bias tee: could not switch it ${on ? 'on' : 'off'}: ${e.message}`); state.biast = !on; refreshGainUi(); syncRadioPanel();
+  });
   else if (radio?.kind === 'hackrf') (radio as HackRf).biasT = on;
   refreshGainUi(); syncRadioPanel();
 }
@@ -14100,8 +14116,14 @@ function renderTx(view: HTMLElement): void {
       $('r-shift').onclick = () => { shift = shift === 170 ? 425 : shift === 425 ? 850 : 170; $('r-shift').textContent = `${shift} Hz`; };
       $('r-send').onclick = () => tx.rtty(($('r-text') as HTMLInputElement).value, 45, shift, state.freq);
     } else if (tab === 4) {
-      body.innerHTML = `<input id="a-call" class="txin" value="${aprsCall()}" maxlength="9"><input id="a-info" class="txin" value="!4903.50N/07201.75W-Mayhem Mobile" maxlength="120" style="margin-top:6px"><div class="caption">Bell 202 AX.25 UI frame — APRS app / any TNC. Ham license on 144.39.</div><button class="chip primary" id="a-send" style="margin-top:6px;width:100%">▶ BEACON</button>`;
-      $('a-send').onclick = () => tx.aprs(($('a-call') as HTMLInputElement).value, ($('a-info') as HTMLInputElement).value, state.freq);
+      body.innerHTML = `<input id="a-call" class="txin" value="${aprsCall()}" maxlength="9"><input id="a-info" class="txin" value=">Mayhem Mobile" maxlength="120" style="margin-top:6px">${'' /* FORK: a status, not the example position from the APRS spec, which put everyone in Quebec */}<button class="chip" id="a-pos" style="margin-top:6px">USE MY POSITION</button><div class="caption">Bell 202 AX.25 UI frame — APRS app / any TNC. Ham license on 144.39.</div><button class="chip primary" id="a-send" style="margin-top:6px;width:100%">▶ BEACON</button>`;
+      // FORK: a beacon says where you are only when you ask it to, and never goes out under the placeholder call sign
+      $('a-pos').onclick = () => {
+        const p = state.home ?? (myGrid() ? gridToLatLon(myGrid()) : null);
+        if (!p) { txStatus('no position yet: allow location for this site, or set your grid in Settings, STATION'); requestGeo(true); return; }
+        ($('a-info') as HTMLInputElement).value = `${aprsPosition(p.lat, p.lon)}Mayhem Mobile`;
+      };
+      $('a-send').onclick = () => /^(N0CALL|NOCALL)?(-\d+)?$/i.test(($('a-call') as HTMLInputElement).value.trim()) ? txStatus('put your own call sign in first') : tx.aprs(($('a-call') as HTMLInputElement).value, ($('a-info') as HTMLInputElement).value, state.freq);
     } else if (tab === 5) {
       body.innerHTML = `<input id="tx-msg" class="txin" value="CQ DE ${state.ham.station.call || 'MAYHEM'}" maxlength="80"><div class="row" style="margin-top:6px"><span id="tx-wpm" class="info">20 WPM</span><button class="chip" id="wpm-">−</button><button class="chip" id="wpm+">+</button><button class="chip on" id="tx-fm">FM tone</button></div><button class="chip primary" id="tx-send" style="margin-top:6px;width:100%">▶ SEND</button>`;
       let wpm = 20, fm = true;
@@ -14199,14 +14221,19 @@ function renderCapture(view: HTMLElement): void {
   $('rec').onclick = () => {
     if (state.capturing) worker?.postMessage({ type: 'capture', cmd: 'stop' });
     else {
-      // FORK: the centre is the radio's LO (spanCenter), not the channel slid to inside the span; and SigMF details
-      captureStarting({ centerHz: spanCenter(), rate: state.rate, datetime: new Date().toISOString(), app: 'Capture', recorder: `${FORK_NAME} ${versionText}`,
-        radio: radio ? (radio.kind === 'hackrf' ? `${state.board || 'HackRF'}${state.firmware ? ' · fw ' + state.firmware : ''}` : radio.label) : 'none',
-        gain: { lna: state.lna, vga: state.vga, amp: state.amp, agc: state.agc }, gps: state.home ?? undefined });
-      worker?.postMessage({ type: 'capture', cmd: 'start', freq: spanCenter(), rate: state.rate });
+      // FORK: the centre is the radio's LO (workerCentre), not the channel slid to inside the span; lit at once, so a
+      // second press while the file is being made is a STOP
+      state.capturing = true; state.captureName = ''; state.captureBytes = 0; state.captureError = ''; refreshCapture(); keepStorage();
+      worker?.postMessage({ type: 'capture', cmd: 'start', freq: workerCentre(), rate: state.rate });
     }
   };
   refreshCapture();
+}
+/** FORK: SigMF details of the recording that has just begun (again after each retune, which starts a new file). */
+function captureDetails(): void {
+  captureStarting({ centerHz: workerCentre(), rate: state.rate, datetime: new Date().toISOString(), app: 'Capture', recorder: `${FORK_NAME} ${versionText}`,
+    radio: radio ? (radio.kind === 'hackrf' ? `${state.board || 'HackRF'}${state.firmware ? ' · fw ' + state.firmware : ''}` : radio.label) : 'none',
+    gain: { lna: state.lna, vga: state.vga, amp: state.amp, agc: state.agc }, gps: state.home ?? undefined });
 }
 
 /** A Settings row: what it is (and a line saying why) on the left, its control on the right. */
@@ -14330,16 +14357,24 @@ function bindBarList(list: HTMLElement): void {
 }
 
 // ---- Settings, HOW IT WORKS: every app by group, each opening to what it does, then the field notes ----------------
+/** FORK: the radio an app takes, from what it needs (APP_NEEDS) and not a list of names, which had fallen behind. */
+function howRadio(id: AppId): string {
+  if (id === 'duplex' || id === 'doppler') return 'NEEDS A PLUTOSDR';
+  if (NEEDS_HACKRF.includes(id)) return 'NEEDS A HACKRF';
+  const n = APP_NEEDS[id];
+  if (!blockedBecause(n, RTL_LIMITS)) return 'RTL-SDR OR HACKRF';
+  return !blockedBecause(n, { ...RTL_LIMITS, minHz: 0 }) ? 'RTL-SDR BLOG V3 / V4 OR HACKRF' : 'NEEDS A HACKRF';
+}
 function howHtml(over: AppId | null): string {
   const open = keyOf(over);
   const groups = (['Receive', 'Analyze', 'Transmit', 'Tools'] as const).map(cat => {
-    const apps = BAR_DEFAULT.filter(id => APPS.find(a => a.id === id)?.cat === cat && HOW[id]);
+    const apps = BAR_DEFAULT.filter(id => APPS.find(a => a.id === id)?.cat === cat && (HOW[id] || EMPTY[id]));   // FORK: + the apps with no entry of their own there: their first-steps lines
     if (!apps.length) return '';
     return `<div class="sset-sub how-cat" style="color:${tint(cat)}">${cat.toUpperCase()}</div><div class="how-list">${apps.map(id => {
-      const a = APPS.find(x => x.id === id)!, [what, where, tip] = HOW[id], needs = NEEDS_HACKRF.includes(id);
+      const a = APPS.find(x => x.id === id)!, [what, where, tip] = HOW[id] ?? [EMPTY[id][2].join('. ') + '.', '', ''] /* FORK */, needs = !/^(RTL|ANY)/.test(howRadio(id));
       return `<details class="how-row" data-keys="${esc(`how it works help ${a.title} ${a.blurb} ${what} ${where} ${tip}`.toLowerCase())}" ${id === open ? 'open' : ''}>`
         + `<summary><b style="color:${tint(cat)}">${esc(a.title.toUpperCase())}</b><small>${esc(a.blurb)}</small></summary>`
-        + `<div class="how-body"><p>${esc(what)}</p><div class="how-badges">${where ? `<span class="rc-badge">${esc(where)}</span>` : ''}<span class="rc-badge${needs ? ' hot' : ''}">${needs ? 'NEEDS A HACKRF' : 'RTL-SDR OR HACKRF'}</span></div>`
+        + `<div class="how-body"><p>${esc(what)}</p><div class="how-badges">${where ? `<span class="rc-badge">${esc(where)}</span>` : ''}<span class="rc-badge${needs ? ' hot' : ''}">${howRadio(id)}</span></div>`
         + `${tip ? `<p class="how-tip">${esc(tip)}</p>` : ''}<button class="chip" data-howopen="${id}">OPEN ${esc(a.title.toUpperCase())}</button></div></details>`;
     }).join('')}</div>`;
   }).join('');
@@ -15367,7 +15402,7 @@ function refreshHits(): void {
 function refreshCapture(): void {
   const b = q('#rec'), info = q('#rec-info'), el = q('#captures');
   if (b) { b.textContent = state.capturing ? '■ STOP' : '● REC'; b.classList.toggle('rec', state.capturing); }
-  if (info) info.textContent = state.capturing ? `${(state.captureBytes / 1e6).toFixed(1)} MB · ${state.captureName}` : `${state.rate / 1e6} Msps · ${(state.rate * 2 / 1e6).toFixed(1)} MB/s`;
+  if (info) info.textContent = state.capturing ? `${(state.captureBytes / 1e6).toFixed(1)} MB · ${state.captureName || 'starting a new file'}` : state.captureError /* FORK */ || `${state.rate / 1e6} Msps · ${(state.rate * 2 / 1e6).toFixed(1)} MB/s`;
   if (el) el.innerHTML = state.captures.length ? state.captures.map((f, i) => `<div class="li row2 ${i % 2 ? 'alt' : ''}"><span class="tap" data-dl="${f.name}">${f.name}  ${(f.size / 1e6).toFixed(1)} MB</span>${'' /* FORK: SigMF download */}<button class="link" data-dlsigmf="${f.name}" title="Download as one .sigmf archive">SigMF</button><button class="link" data-del="${f.name}">✕</button></div>`).join('') : emptyState('capture');
   qa<HTMLElement>('[data-dl]').forEach(d => d.onclick = () => worker?.postMessage({ type: 'capture', cmd: 'get', name: d.dataset.dl }));
   qa<HTMLElement>('[data-del]').forEach(d => d.onclick = () => askDeleteCapture(d.dataset.del!));
@@ -15401,10 +15436,10 @@ function esc(s: string): string { return s.replace(/[&<>"]/g, c => ({ '&': '&amp
 function ensureWorker(): Worker {
   if (worker) return worker;
   worker = new Worker('./build/dsp-worker.js', { type: 'module' });
-  worker.addEventListener('message', (e: MessageEvent) => { if (e.data?.type === 'packet' && state.app === 'aprs') noteAprsHeard(e.data.line as string); });   // FORK: APRS digipeaters heard here (local/)
-  worker.addEventListener('message', (e: MessageEvent) => { if (e.data?.type === 'gmrs') noteGmrsSnap(e.data); });   // FORK: GMRS repeaters heard here (local/)
+  worker.addEventListener('message', (e: MessageEvent) => { if (e.data?.type === 'packet' && state.app === 'aprs' && radio?.kind !== 'file') noteAprsHeard(e.data.line as string); });   // FORK: APRS digipeaters heard here (local/)
+  worker.addEventListener('message', (e: MessageEvent) => { if (e.data?.type === 'gmrs' && radio?.kind !== 'file') noteGmrsSnap(e.data); });   // FORK: GMRS repeaters heard here (local/)
   deck?.tap(worker, () => ({ app: state.app ?? 'home', centerHz: spanCenter(), freqHz: state.freq }));   // FORK: several radios: the combined list
-  exportBus.attach(worker, () => ({ app: state.app ?? 'home', centerHz: spanCenter(), freqHz: state.freq }));   // FORK: decode export bus
+  exportBus.attach(worker, () => ({ app: state.app ?? 'home', centerHz: spanCenter(), freqHz: state.freq, recorded: radio?.kind === 'file' }));   // FORK: decode export bus
   (window as unknown as { mmFeed: (m: unknown) => void }).mmFeed = (m) => worker!.onmessage!({ data: m } as MessageEvent);   // support hook: inject a worker message
   (window as unknown as { mmWorker: (m: unknown) => void }).mmWorker = (m) => worker!.postMessage(m);                             // support hook: send the worker a message
   (window as unknown as { mmTune: (hz: number) => void }).mmTune = (hz) => tune(hz);                                               // support hook: tune the radio
@@ -15653,7 +15688,8 @@ function ensureWorker(): Worker {
         }
         refreshSweepCard(0, m.sweeps); refreshHits(); break;
       }
-      case 'capture': if (m.recording && m.name !== state.captureName) void captureNamed(m.name as string, log);   // FORK: SigMF beside the .c8
+      case 'capture': if (m.recording && m.name && m.name !== state.captureName) { captureDetails(); void captureNamed(m.name as string, log); }   // FORK: SigMF beside the .c8
+        if (m.error) { state.captureError = m.error as string; log(`capture: ${m.error as string}`); }   // FORK: never a silent end
         state.capturing = m.recording; state.captureName = m.name; state.captureBytes = m.bytes; refreshCapture(); break;
       case 'captures': state.captures = m.files; refreshCapture(); if (state.app === 'transmit') txReplayRedraw?.(); break;
       case 'captureFile': { const f = m.file as File; const url = URL.createObjectURL(f); const a = document.createElement('a'); a.href = url; a.download = m.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000); if (m.sidecar) { const b = new Blob([m.sidecar], { type: 'text/plain' }); const u2 = URL.createObjectURL(b); const a2 = document.createElement('a'); a2.href = u2; a2.download = (m.name as string).replace(/\.c8$/, '.txt'); setTimeout(() => { a2.click(); setTimeout(() => URL.revokeObjectURL(u2), 60_000); }, 500); } break; }
@@ -16849,7 +16885,7 @@ function initUsbNote(): void {
   const text = q<HTMLElement>('#usbnote-t'), close = q<HTMLButtonElement>('#usbnote-x');
   if (!text || !close) { $('unsupported').hidden = false; return; }
   text.innerHTML = apple
-    ? 'Browsers on iPhone and iPad cannot use USB radios. Chat and the other features still work here.'
+    ? 'Browsers on iPhone and iPad cannot use USB radios. A dongle on a Raspberry Pi works here, over Wi-Fi: <a href="' + FORK_REPO + '/blob/main/pi/README.md">how to set one up</a>.'   // FORK
     : android
       ? `This browser has no WebUSB, so it cannot connect a radio. Use Chrome, or get the Android app on ${play}.`
       : `This browser has no WebUSB, so it cannot connect a radio. Use Chrome or Edge, or the Android app on ${play}.`;
@@ -16876,7 +16912,7 @@ function init(): void {
   const supported = 'usb' in navigator || !!piHost();   // FORK: a page from a Pi has the Pi's radio
   $<HTMLButtonElement>('connect').disabled = !supported;
   if (!supported) { setStatus('WebUSB not available in this browser', false); initUsbNote(); }
-  $('connect').onclick = () => connect();
+  $('connect').onclick = () => { keepStorage(); /* FORK */ void connect(); };
   $('rm-openrec').onclick = () => void openRecording();   // FORK: play a recording
   $('rm-audioin').onclick = () => void openAudioIn();     // FORK: audio in
   initTxLock({ tx, call: () => state.ham.station.call, license: () => state.ham.station.license });   // FORK: transmit lock until licensed (learn/)

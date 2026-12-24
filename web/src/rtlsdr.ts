@@ -379,6 +379,7 @@ export class RtlSdr implements Radio {
       this.ev.onLog(`RTL-SDR error: ${(e as Error).message}`);
       this.ev.onStatus(`RTL-SDR stopped: ${(e as Error).message}`);
     } finally {
+      await this.biasOffNow();   // FORK
       try { await this.dev.releaseInterface(0); } catch { /* device may be gone */ }
       try { await this.dev.close(); } catch { /* ignore */ }
       this.running = false;
@@ -389,7 +390,23 @@ export class RtlSdr implements Radio {
   stop(): void { this.stopFlag = true; }
   /** On page unload: close the device, which aborts the in-flight reads and releases the interface, so a refresh
    *  re-claims the radio without a replug. Fire-and-forget: the page is unloading, so there is no time to await. */
-  releaseNow(): void { this.stopFlag = true; this.dev.close().catch(() => undefined); }
+  releaseNow(): void {
+    this.stopFlag = true;
+    // FORK: the pin keeps its level after the page is gone, so the antenna port would stay powered
+    if (this.antPower) { this.antPower = false; try { void this.writeReg(SYSB, GPO, this.gpo & ~1, 1).catch(() => undefined); } catch { /* gone */ } }
+    this.dev.close().catch(() => undefined);
+  }
+
+  /** FORK: what the bias tee was last set to; the pin holds it until the dongle loses power, so letting go turns it off. */
+  private antPower = false;
+  /** FORK: the GPIO levels last written. */
+  private gpo = 0;
+  /** FORK: antenna power off as the session ends. A dongle that no longer answers cannot hold the ending up. */
+  private async biasOffNow(): Promise<void> {
+    if (!this.antPower) return;
+    this.antPower = false;
+    try { await Promise.race([this.setGpio(0, false), new Promise(r => setTimeout(r, 500))]); } catch { /* gone */ }
+  }
 
   /** Configure the dongle from cold at the current targets. Also how a reopen picks up where the app is. */
   private async bringUp(): Promise<void> {
@@ -397,6 +414,8 @@ export class RtlSdr implements Radio {
     try { await this.dev.clearHalt('in', this.epIn); } catch { /* nothing was stalled */ }
     this.appliedPpm = this.ppm;   // everything below tunes against the corrected crystal
     await this.initBaseband();
+    // FORK: antenna power as the page has it: off after another session left it on, on through a reopen in this one
+    if (this.antPower || (await this.readReg(SYSB, GPO)) & 1) await this.setGpio(0, this.antPower);
     await this.initTuner();
     await this.setSampleRate(this.targetRateHz); this.appliedRate = this.targetRateHz;
     await this.setCenterFreq(this.targetFreqHz); this.appliedFreq = this.targetFreqHz;
@@ -597,12 +616,20 @@ export class RtlSdr implements Radio {
     await this.writeReg(SYSB, GPD, (await this.readReg(SYSB, GPD)) & ~bit, 1);
     await this.writeReg(SYSB, GPOE, (await this.readReg(SYSB, GPOE)) | bit, 1);
     const v = await this.readReg(SYSB, GPO);
-    await this.writeReg(SYSB, GPO, on ? v | bit : v & ~bit, 1);
+    this.gpo = on ? v | bit : v & ~bit;   // FORK: kept
+    await this.writeReg(SYSB, GPO, this.gpo, 1);
   }
 
   /** RTL-SDR Blog bias tee: GPIO0 drives the DC injector that puts ~4.5 V on the antenna port for an inline LNA
    *  (librtlsdr rtlsdr_set_bias_tee). It never touches the receive path; the caller gates it behind a warning. */
-  async setBiasTee(on: boolean): Promise<void> { await this.setGpio(0, on); }
+  async setBiasTee(on: boolean): Promise<void> {
+    const was = this.antPower, fails = this.ctlFails;
+    this.antPower = on;   // FORK: remembered, so it goes off with the session and survives a reopen
+    try {
+      await this.setGpio(0, on);
+      if (this.ctlFails !== fails && ((await this.readReg(SYSB, GPO)) & 1) !== (on ? 1 : 0)) throw new Error('the dongle refused it');
+    } catch (e) { this.antPower = was || on; throw e; }   // unknown: treated as on, so it is still turned off at the end
+  }
 
   /** The demodulator's digital AGC: register 0x19 of page 0, 0x25 on and 0x05 off (librtlsdr). */
   private async applyRtlAgc(): Promise<void> {

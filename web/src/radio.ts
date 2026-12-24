@@ -194,7 +194,7 @@ export const APP_NEEDS: Record<string, AppNeeds> = {
   halow: { freqHz: 931_000_000, rateHz: 2_000_000 },   // FORK: Wi-Fi HaLow (863–931 MHz at 2 MS/s: an RTL-SDR or a HackRF)
   goes: { freqHz: 1_694_100_000, rateHz: 2_400_000 },   // FORK: GOES HRIT (1694.1 MHz: an RTL-SDR reaches it; a dish and an LNA either way)
   nr: { freqHz: 2_506_950_000, rateHz: 7_680_000 },   // FORK: 5G NR (an SSB is 3.6 or 7.2 MHz wide: a HackRF)
-  amhd: { freqHz: 910_000, rateHz: 2_976_750 },   // FORK: AM HD (MW: an RTL-SDR with direct sampling, or a HackRF from 1 MHz)
+  amhd: { freqHz: 1_000_000, rateHz: 2_976_750 },   // FORK: AM HD (MW: an RTL-SDR with direct sampling, or a HackRF from 1 MHz)
   drm: { freqHz: 7_450_000, rateHz: 2_400_000 },   // FORK: DRM (HF / MW: a HackRF from 1 MHz; an RTL-SDR with direct sampling)
   dab: { freqHz: 225_648_000, rateHz: 2_048_000 },   // FORK: DAB (Band III at 2.048 MS/s: any radio)
   atvx: { freqHz: 175_250_000 },   // FORK: analog TV (VHF/UHF: any radio; a HackRF for the full picture)   // FORK: nRF24 (2400-2525 MHz: a HackRF)   // FORK: Fox Hunt (any frequency the radio tunes)   // FORK: Site Survey (its presets are 315-928 MHz: any radio here)

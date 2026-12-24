@@ -44,7 +44,7 @@ const NL_BP = [14.82817437, 18.18626357, 21.02939493, 23.54504487, 25.82924707, 
   70.45451075, 71.45986473, 72.45884545, 73.45177442, 74.43893416, 75.42056257, 76.39684391, 77.36789461, 78.33374083, 79.29428225, 80.24923213, 81.19801349, 82.13956981,
   83.07199445, 83.99173563, 84.89166191, 85.75541621, 86.53536998, 87.0];
 
-interface Cpr { evLat: number; evLon: number; odLat: number; odLon: number; evT: number; odT: number; haveEv: boolean; haveOd: boolean; }
+interface Cpr { evLat: number; evLon: number; odLat: number; odLon: number; evT: number; odT: number; haveEv: boolean; haveOd: boolean; last?: { lat: number; lon: number; t: number }; /* FORK: where it was last */ }
 
 export class AdsbDecoder implements IqProcessor {
   private readonly maglut = new Int32Array(129 * 129);
@@ -69,6 +69,11 @@ export class AdsbDecoder implements IqProcessor {
   constructor(private readonly emit: Emit) {
     for (let i = 0; i <= 128; i++) for (let q = 0; q <= 128; q++) this.maglut[i * 129 + q] = Math.round(Math.sqrt(i * i + q * q) * 360);
   }
+
+  /** FORK: aircraft whose altitude is GNSS height (type codes 20 to 22), which gives way to a pressure altitude. */
+  private readonly gnssAlt = new Set<string>();
+  /** FORK: how far the saved position is believed: 0 trusted, below it while aircraft placed without it say otherwise. */
+  private refTrust = 0; private refAt = '';
 
   reset(): void { this.carryLen = 0; this.cpr.clear(); this.icaoFrames.clear(); this.ras.clear(); this.mBase = 0; }   // FORK: + mBase (MLAT)
   /** FORK: MLAT: `lost` samples never arrived; the clock steps over them (the samples held back are dropped). */
@@ -172,7 +177,12 @@ export class AdsbDecoder implements IqProcessor {
         .map(c => AIS_CHARS[c]).join('').trim().replace(/\?+$/, '').replace(/\?/g, '');
       if (cs) a.flight = cs;
     } else if ((tc >= 9 && tc <= 18) || (tc >= 20 && tc <= 22)) {
-      if (msg[5] & 1) { const n = ((msg[5] >> 1) << 4) | ((msg[6] & 0xf0) >> 4); a.alt = n * 25 - 1000; }
+      if (msg[5] & 1) {
+        const n = ((msg[5] >> 1) << 4) | ((msg[6] & 0xf0) >> 4);
+        // FORK: type codes 20 to 22 carry GNSS height, hundreds of feet off the pressure altitude everything else means
+        if (tc <= 18) { a.alt = n * 25 - 1000; this.gnssAlt.delete(icao); }
+        else if (this.gnssAlt.has(icao) || (a.alt ?? this.planes.get(icao)?.alt) === undefined) { if (this.gnssAlt.size > 4096) this.gnssAlt.clear(); a.alt = n * 25 - 1000; this.gnssAlt.add(icao); }
+      }
       const odd = (msg[6] & 4) !== 0;
       const rawLat = ((msg[6] & 3) << 15) | (msg[7] << 7) | (msg[8] >> 1);
       const rawLon = ((msg[8] & 1) << 16) | (msg[9] << 8) | msg[10];
@@ -240,7 +250,7 @@ export class AdsbDecoder implements IqProcessor {
     if (f.df === 11) { const seen = (this.icaoFrames.get(f.icao) ?? 0) + 1; this.icaoFrames.set(f.icao, seen); if (seen < 2 && !this.planes.has(f.icao)) return; }
     let a = batch.get(f.icao);
     if (!a) { a = { icao: f.icao, seenMs: now, firstMs: now }; batch.set(f.icao, a); }
-    if (f.alt !== undefined) a.alt = f.alt;
+    if (f.alt !== undefined) { a.alt = f.alt; this.gnssAlt.delete(f.icao); }
     if (f.squawk !== undefined) a.squawk = f.squawk;
     if (f.ground !== undefined) a.ground = f.ground;
     if (f.alert !== undefined) a.alert = f.alert;
@@ -270,10 +280,19 @@ export class AdsbDecoder implements IqProcessor {
     const now = Date.now();
     if (odd) { st.odLat = rawLat; st.odLon = rawLon; st.odT = now; st.haveOd = true; }
     else { st.evLat = rawLat; st.evLon = rawLon; st.evT = now; st.haveEv = true; }
-    if (this.ref) { const p = this.cprLocal(this.ref.lat, this.ref.lon, odd, rawLat, rawLon); if (p) return p; }
-    if (!st.haveEv || !st.haveOd) return null;
-    if (Math.abs(st.evT - st.odT) > 10_000) return null;
-    return this.cprGlobal(st);
+    // FORK: an even and odd pair places an aircraft with no help, so it goes first; then where this aircraft last was; and
+    // the saved position only for a lone first frame, while pairs agree with it. A stale or wrong saved position used to
+    // put every aircraft a whole zone (hundreds of miles) off.
+    const ref = this.ref, key = ref ? `${ref.lat},${ref.lon}` : '';
+    if (key !== this.refAt) { this.refAt = key; this.refTrust = 0; }
+    const byRef = ref ? this.cprLocal(ref.lat, ref.lon, odd, rawLat, rawLon) : null;
+    const pair = st.haveEv && st.haveOd && Math.abs(st.evT - st.odT) <= 10_000 ? this.cprGlobal(st) : null;
+    const same = (p: [number, number] | null, q: [number, number]) => !!p && Math.abs(p[0] - q[0]) < 0.01 && Math.abs(AdsbDecoder.modD(p[1] - q[1] + 180, 360) - 180) < 0.01;
+    if (pair && ref) this.refTrust = same(byRef, pair) ? Math.min(0, this.refTrust + 1) : -20;
+    const near = !pair && st.last && now - st.last.t < 300_000 ? this.cprLocal(st.last.lat, st.last.lon, odd, rawLat, rawLon) : null;
+    const pos = pair ?? near ?? (this.refTrust === 0 ? byRef : null);
+    if (pos) st.last = { lat: pos[0], lon: pos[1], t: now };
+    return pos;
   }
   private static modD(a: number, b: number): number { const r = a % b; return r < 0 ? r + b : r; }
   private cprLocal(refLat: number, refLon: number, odd: boolean, rawLat: number, rawLon: number): [number, number] | null {

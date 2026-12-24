@@ -198,7 +198,8 @@ class TimeSlot {
       return false;
     }
     const changed = lc.dst !== this.tg || lc.src !== this.src;
-    if (lc.src !== this.src) this.gps = null;
+    // FORK: the alias and position belong to the radio that was talking, not the next one
+    if (lc.src !== this.src) { this.gps = null; if (this.src) { this.alias = ''; this.aliasParts = ['', '', '', '']; } }
     this.tg = lc.dst; this.src = lc.src; this.group = lc.flco === 0;
     return changed;
   }

@@ -134,7 +134,11 @@ export function ax25ToTnc2(f: ArrayLike<number>): string | null {
     if (last || addrs.length === 10) break;
   }
   if (addrs.length < 2 || f[o] !== 0x03 || f[o + 1] !== 0xf0) return null;
+  // one frame is one line: a line break inside a frame would otherwise forge the next line of the feed
+  const clean = (s: string) => s.replace(/[\r\n]+$/, '').replace(/[\r\n\0]/g, ' ');   // Mic-E uses the other control bytes
+  if (addrs.some(a => /[^A-Za-z0-9*-]/.test(a))) return null;
   let info = ''; for (let i = o + 2; i < f.length; i++) info += String.fromCharCode(f[i]);
+  info = clean(info);
   return `${addrs[1]}>${addrs[0]}${addrs.length > 2 ? ',' + addrs.slice(2).join(',') : ''}:${info}`;
 }
 

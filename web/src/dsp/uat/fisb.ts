@@ -169,15 +169,13 @@ export function parseMetar(text: string): Metar | null {
   if (!m) return null;
   const raw = `${m[1]} ${m[2]} ${m[3]}`.replace(/=.*$/, '').trim();
   const out: Metar = { station: m[2], raw, sky: [], wx: [] };
-  const body = m[3].split(' RMK')[0];
+  const body = m[3].split(' RMK')[0].replace(/(^| )(\d) (\d\/\d{1,2}SM)\b/, '$1$2+$3');   // FORK: "1 1/2SM" is one group
   for (const tok of body.split(' ')) {
     let x: RegExpExecArray | null;
     if ((x = /^(\d{2})(\d{2})(\d{2})Z$/.exec(tok))) { out.day = +x[1]; out.hh = +x[2]; out.mm = +x[3]; }
     else if ((x = /^(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT$/.exec(tok))) { out.windDir = x[1] === 'VRB' ? undefined : +x[1]; out.windKt = +x[2]; if (x[3]) out.gustKt = +x[3]; }
-    else if ((x = /^(M)?(\d+)?(?:\s?(\d)\/(\d))?SM$/.exec(tok)) && (x[2] || x[3])) {
-      out.visSm = (x[2] ? +x[2] : 0) + (x[3] ? +x[3] / +x[4] : 0);
-    }
-    else if ((x = /^(\d)\/(\d)SM$/.exec(tok))) out.visSm = +x[1] / +x[2];
+    // FORK: whole miles, a fraction down to sixteenths, or both; M is less than, P more than
+    else if ((x = /^[MP]?(?:(\d)\+)?(\d{1,3})(?:\/([1-9]\d?))?SM$/.exec(tok))) out.visSm = (x[1] ? +x[1] : 0) + +x[2] / (x[3] ? +x[3] : 1);
     else if ((x = /^(FEW|SCT|BKN|OVC|VV)(\d{3})/.exec(tok))) {
       const ft = +x[2] * 100;
       out.sky.push(`${x[1]} ${ft.toLocaleString('en-US')}`);

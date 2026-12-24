@@ -104,6 +104,8 @@ class Pipe {
   constructor(private dev: USBDevice, readonly id: number, private epIn: number, private epOut: number,
               private depth: number, private readSize: number) {}
 
+  /** FORK: sent without waiting, for a page that is closing. */
+  fire(parts: string[]): void { for (const s of parts) { try { void this.dev.transferOut(this.epOut, enc.encode(s)).catch(() => undefined); } catch { return; } } }
   /** Read whatever comes until halt(): the drain at bring-up and after a slip. */
   start(): void { this.draining = true; this.err = null; if (!this.inflight) this.issue(65536); }
   halt(): void { this.draining = false; }
@@ -639,7 +641,13 @@ export class PlutoSdr implements Radio, TxRadio {
   stop(): void { this.stopFlag = true; }
   /** On page unload: close the device, which aborts the reads in flight and releases the interface, so a refresh
    *  re-claims the radio without a replug. The next bring-up resets the pipes first, so nothing is left hanging. */
-  releaseNow(): void { this.stopFlag = true; this.dev.close().catch(() => undefined); }
+  releaseNow(): void {
+    this.stopFlag = true;
+    // FORK: closed mid-transmission the chip would go on sending: ask for full attenuation first, best effort (no time
+    // to wait for the reply). The next bring-up does it again and does wait.
+    if (this.txActive) { this.txCancel = true; this.ctl?.fire([`WRITE ${this.phyId} OUTPUT voltage0 hardwaregain 7\r\n`, '-89.75\0']); }
+    this.dev.close().catch(() => undefined);
+  }
 
   // ---- bring-up ---------------------------------------------------------------------------------------------------
 
@@ -678,6 +686,10 @@ export class PlutoSdr implements Radio, TxRadio {
     await this.readGainRange();
     this.label = `PlutoSDR · ${(this.model || 'AD936x').toUpperCase()}`;
     this.ev.onLog(`Pluto: tunes ${(this.limits.minHz / 1e6).toFixed(0)} MHz to ${(this.limits.maxHz / 1e9).toFixed(2)} GHz, samples ${(this.hwMin / 1e6).toFixed(3)}–${(this.hwMax / 1e6).toFixed(2)} Msps (lower rates decimated here), gain ${this.gainRange[0]}–${this.gainRange[1]} dB`);
+
+    // FORK: the transmitter quiet: a page closed or a cable pulled mid-transmission leaves the chip sending
+    await this.write('OUTPUT', 'voltage0', 'hardwaregain', '-89.75').catch(refusedOk);
+    await this.write('OUTPUT', 'altvoltage1', 'powerdown', '1').catch(refusedOk);
 
     // the receive LO on, and more kernel buffers for slack against a busy page
     await this.write('OUTPUT', 'altvoltage0', 'powerdown', '0').catch(refusedOk);
