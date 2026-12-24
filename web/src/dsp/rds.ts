@@ -22,6 +22,8 @@
  * subcarrier's upper sideband (59.4 kHz) below Nyquist works; in practice that means 120 kHz and up.
  */
 
+import { callSign, rbdsName, RdsMore, type RdsClock } from './rds-more.js';   // FORK
+
 export interface RdsState {
   pi: number | null;
   ps: string;
@@ -35,6 +37,7 @@ export interface RdsState {
   errors: number;
   synced: boolean;
   af: number[];
+  call: string; title: string; artist: string; clock: RdsClock | null;   // FORK
 }
 
 /** RDS (European) programme type names, index 0..31. */
@@ -152,6 +155,12 @@ export class RdsDecoder {
 
   private dirty = false; private sinceEmit = 0; private emitEvery = 0;
 
+  // FORK: call sign, RadioText Plus, clock (rds-more.ts); which characters of the RadioText have come since it last changed
+  private readonly more = new RdsMore(); private readonly rtSeen = new Uint8Array(64);
+  /** North America: program types and call signs its way, unless the station's own country code says otherwise. */
+  us = false;
+  private readonly rtPart = (from: number, n: number): string | null => { for (let i = from; i < from + n; i++) if (!this.rtSeen[i]) return null; return Array.from(this.rtChars.subarray(from, from + n), charOf).join(''); };
+
   constructor(private readonly emit: (s: RdsState) => void) { this.clearText(); }
 
   reset(): void {
@@ -159,16 +168,18 @@ export class RdsDecoder {
     this.dropSync();
     this.pi = null; this.piCandidate = -1; this.pty = null; this.tp = false; this.ta = false; this.ms = false;
     this.abFlag = -1; this.clearText(); this.af = []; this.pending = null;
-    this.groups = 0; this.errors = 0;
+    this.groups = 0; this.errors = 0; this.more.reset();   // FORK
     this.dirty = false; this.sinceEmit = 0;
   }
 
   get state(): RdsState {
+    const us = this.more.us ?? this.us;   // FORK
     return {
       pi: this.pi, ps: this.ps, rt: this.rt, pty: this.pty,
-      ptyName: this.pty === null ? '' : PTY_NAMES[this.pty],
+      ptyName: this.pty === null ? '' : us ? rbdsName(this.pty) : PTY_NAMES[this.pty],   // FORK: RBDS names
       tp: this.tp, ta: this.ta, ms: this.ms, groups: this.groups, errors: this.errors, synced: this.synced,
       af: this.af.slice(),
+      call: us && this.pi !== null ? callSign(this.pi) : '', title: this.more.title, artist: this.more.artist, clock: this.more.clock,   // FORK
     };
   }
 
@@ -347,6 +358,7 @@ export class RdsDecoder {
     }
     const text = this.textOf(b, c, d);
     if (text) this.applyText(text);
+    if (this.good[2] && this.good[3] && this.more.group(b, c, d, this.rtPart)) this.dirty = true;   // FORK
   }
 
   /** The text a group carries, if any. A segment counts only when every block carrying it was good: half a segment is not a sighting. */
@@ -377,7 +389,7 @@ export class RdsDecoder {
     if (pi === this.pi) { this.piCandidate = -1; return false; }
     if (pi !== this.piCandidate) { this.piCandidate = pi; return false; }
     this.pi = pi; this.piCandidate = -1;
-    this.clearText(); this.af = []; this.abFlag = -1;
+    this.clearText(); this.af = []; this.abFlag = -1; this.more.reset();   // FORK: + more
     this.dirty = true;
     return true;                              // adopted just now: the caller replays the proposing group's text
   }
@@ -436,11 +448,14 @@ export class RdsDecoder {
     if (width !== this.rtWidth) { this.clearRt(); this.rtWidth = width; }   // a station switching 2A <-> 2B is a new message
     const base = seg * width;
     if (base + width > 64) return;
+    // FORK: a character that is not what stood there means a new text: RadioText Plus must not point into a mix of the two
+    for (let i = 0; i < width; i++) { const ch = (key >>> (8 * (width - 1 - i))) & 0xff; if (this.rtSeen[base + i] && this.rtChars[base + i] !== ch) { this.rtSeen.fill(0); break; } }
+    this.rtSeen.fill(1, base, base + width);
     if (width === 4) { this.rtChars[base] = (key >>> 24) & 0xff; this.rtChars[base + 1] = (key >>> 16) & 0xff; this.rtChars[base + 2] = (key >>> 8) & 0xff; this.rtChars[base + 3] = key & 0xff; }
     else { this.rtChars[base] = (key >> 8) & 0xff; this.rtChars[base + 1] = key & 0xff; }
     this.refreshRt();
   }
-  private clearRt(): void { this.rtChars.fill(0x20); }
+  private clearRt(): void { this.rtChars.fill(0x20); this.rtSeen.fill(0); /* FORK */ }
   private clearText(): void {
     this.psChars.fill(0x20); this.psBuild.fill(0x20); this.psMask = 0; this.psAny = false; this.psLast.fill(0x20); this.psHaveLast = false;
     this.psStreak = 0; this.psChanges = 0; this.psScrolls = false;

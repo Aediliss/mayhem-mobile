@@ -91,6 +91,7 @@ import { SatcomProcessor, type SatcomMode } from './dsp/lband/satcom.js';
 import { G3ruhDecoder } from './dsp/g3ruh.js';
 import { RdsDecoder } from './dsp/rds.js';
 import { ScaDemod } from './dsp/sca.js';   // FORK: FM SCA
+import { FmStereo } from './dsp/fm-stereo.js';   // FORK: FM stereo
 import { HdDetector } from './dsp/hdradio.js';
 import { HdProcessor } from './dsp/hd/hd.js';
 import { SameDecoder } from './dsp/same.js';
@@ -281,10 +282,12 @@ const analyzer = new AnalyzerProcessor(emit);
 const liveEye = new LiveEyeProcessor(emit, () => offsetHz, () => centreHz);
 // RDS rides the WFM composite: it is not a `processor`, it taps the discriminator output in the audio path when a
 // broadcast station is tuned, so the audio app can show a station-name / RadioText ticker without a mode of its own.
-const rds = new RdsDecoder(st => post({ type: 'rds', ps: st.ps, rt: st.rt, pty: st.pty, ptyName: st.ptyName, pi: st.pi, tp: st.tp, ta: st.ta, af: st.af, synced: st.synced }));
+const rds = new RdsDecoder(st => post({ type: 'rds', ps: st.ps, rt: st.rt, pty: st.pty, ptyName: st.ptyName, pi: st.pi, tp: st.tp, ta: st.ta, af: st.af, synced: st.synced, call: st.call, title: st.title, artist: st.artist, clock: st.clock /* FORK */ }));
 let rdsOn = false; const rdsBuf = new Float32Array(8192); let rdsN = 0;
 // FORK: FM SCA: the subcarrier (Hz, 0 = off) replaces the main audio while it is on
 let scaHz = 0, scaRate = 0, scaLast = 0; const sca = new ScaDemod();
+// FORK: FM stereo: `audioBuf` then holds the left and `sideBuf` the right, or both the same sound while there is no stereo
+let stereoOn = false, stLast = 0, deemphD = 0, stereoHeard = false; const fmSt = new FmStereo(); let stRs: AudioRateConverter | null = null, stOut = new Float32Array(0);
 // HD Radio: the digital sidebands beside a broadcast-FM station, detected from the raw IQ (they are outside the
 // audio path's channel filter). Off unless the audio app asks; it costs a sideband's worth of filtering.
 const hd = new HdDetector(r => post({ type: 'hd', ...r }));
@@ -559,23 +562,37 @@ let chanDec: ChannelDecimator | null = null, chanKey = 0;
 let mixBuf = new Float32Array(0), boxBuf = new Float32Array(0);
 /** Channel offset from the span center for the plain receiver (the view can be slid while the dial stays put). */
 let offsetHz = 0, offCr = 1, offCi = 0;
-const audioBuf = new Float32Array(2048); let audioLen = 0, audioPeak = 0;
+const audioBuf = new Float32Array(2048), sideBuf = new Float32Array(2048) /* FORK: FM stereo */; let audioLen = 0, audioPeak = 0;
 /**
  * The demodulator's audio at a rate that is not 48 kHz (see audioPlan: 1.8 Msps gives 50 kHz for NFM) is converted
  * to exactly 48 kHz before it is clipped, gated and played; an exact rate goes out as it always did.
  */
 let audioRs: AudioRateConverter | null = null;
-const rsIn = new Float32Array(2048); let rsN = 0, rsOut = new Float32Array(0);
+const rsIn = new Float32Array(2048), rsInD = new Float32Array(2048) /* FORK: L-R */; let rsN = 0, rsOut = new Float32Array(0);
 function audioRsFlush(c: AudioRateConverter): void {
   if (rsOut.length < c.maxOut(rsN)) rsOut = new Float32Array(c.maxOut(rsN));
+  // FORK: FM stereo: the difference through a twin of the converter, so the two stay in step
+  const two = stereoOn && mode === 'WFM';
+  if (two && stRs?.inRate !== c.inRate) stRs = new AudioRateConverter(c.inRate);
+  if (two && stOut.length < rsOut.length) stOut = new Float32Array(rsOut.length);
+  if (two) stRs!.process(rsInD, rsN, stOut);
   const k = c.process(rsIn, rsN, rsOut); rsN = 0;
   for (let i = 0; i < k; i++) {
+    if (stereoHeard) { stereoOut(rsOut[i], stOut[i]); continue; }   // FORK
     const clipped = Math.max(-32000, Math.min(32000, rsOut[i]));
     const a = Math.abs(clipped); if (a > audioPeak) audioPeak = a;
     if (voiceOn) { vBuf[0] = clipped / 32768; voice.push(vBuf, 1); }   // judged before the squelch gates it
     audioBuf[audioLen++] = sqOpen ? clipped / 32768 : 0;
     if (audioLen >= audioBuf.length) flushAudio();
   }
+}
+/** FORK: FM stereo: one sample of L+R and L-R as left and right, squelched and clipped as the mono path does it. */
+function stereoOut(m: number, d: number): void {
+  const l = Math.max(-32000, Math.min(32000, m + d)), r = Math.max(-32000, Math.min(32000, m - d)), a = Math.max(Math.abs(l), Math.abs(r));
+  if (a > audioPeak) audioPeak = a;
+  if (voiceOn) { vBuf[0] = m / 32768; voice.push(vBuf, 1); }
+  sideBuf[audioLen] = sqOpen ? r / 32768 : 0; audioBuf[audioLen++] = sqOpen ? l / 32768 : 0;
+  if (audioLen >= audioBuf.length) flushAudio();
 }
 const fmBuf = new Float32Array(4096); let fmN = 0;
 /** Diagnostic: collect the discriminator audio for a while, then post it (`tapFm` message). */
@@ -711,7 +728,8 @@ self.onmessage = (e: MessageEvent) => {
     case 'sondeHelp': sonde.setHelp(String(m.serial ?? ''), m.help as SondeHelp); break;   // FORK: sonde-winds.ts
     // the channels local to the LoRa area in use (local.ts, on the main thread): the scanner places its channels again
     case 'loraPlan': setLocalChannels(m.channels as LocalChannel[]); lora.scanner.replan(); break;
-    case 'rds': rdsOn = !!m.on; if (!rdsOn) { rds.reset(); rdsN = 0; } break;
+    case 'rds': rdsOn = !!m.on; rds.us = !!m.us; /* FORK */ if (!rdsOn) { rds.reset(); rdsN = 0; } break;
+    case 'stereo': stereoOn = !!m.on; fmSt.reset(); deemphD = 0; stereoHeard = false; break;   // FORK: FM stereo
     case 'sca': scaHz = typeof m.hz === 'number' ? m.hz : 0; scaRate = 0; break;   // FORK: FM SCA
     case 'hd': hdOn = !!m.on; if (!hdOn) hd.reset(); break;
     case 'dabPlay': dab.play(typeof m.sid === 'number' ? m.sid : -1); break;   // FORK: DAB+ audio
@@ -891,7 +909,7 @@ function process(iq: Int8Array): void {
   const p = processor;
   if (p && (p !== lastProc || rate !== lastProcRate)) { try { p.reset(rate); } catch (e) { emit({ type: 'log', line: `processor reset: ${(e as Error).message}` }); } lastProc = p; lastProcRate = rate; }
   else if (!p) lastProc = null;
-  if (mode !== prevMode) { prevI = prevQ = deemph = amDc = wph = 0; dcFmI = dcFmQ = 0; lpI1 = lpI2 = lpQ1 = lpQ2 = 0; decAcc = 0; decCnt = 0; s1I = s1Q = 0; s1n = 0; chanDec = null; audioLen = 0; rsN = 0; audioRs = null; rdsN = 0; sameN = 0; if (mode !== 'WFM') { rds.reset(); hd.reset(); } prevMode = mode; }
+  if (mode !== prevMode) { prevI = prevQ = deemph = amDc = wph = 0; dcFmI = dcFmQ = 0; lpI1 = lpI2 = lpQ1 = lpQ2 = 0; decAcc = 0; decCnt = 0; s1I = s1Q = 0; s1n = 0; chanDec = null; audioLen = 0; rsN = 0; audioRs = null; rdsN = 0; sameN = 0; fmSt.reset(); deemphD = 0; stereoHeard = false; stRs = null; /* FORK */ if (mode !== 'WFM') { rds.reset(); hd.reset(); } prevMode = mode; }
 
   const now = performance.now();
   // accumulate every whole FFT frame in this buffer (a short buffer contributes one zero-padded frame)
@@ -967,8 +985,9 @@ function process(iq: Int8Array): void {
     const plan = audioPlan(rate, mode === 'WFM');
     const audioStep = plan.exact ? Math.max(1, interRate / AUDIO_RATE) : plan.stage2;
     if (plan.exact) audioRs = null;
-    else if (!audioRs || audioRs.inRate !== plan.audioRate) { audioRs = new AudioRateConverter(plan.audioRate); rsN = 0; }
+    else if (!audioRs || audioRs.inRate !== plan.audioRate) { audioRs = new AudioRateConverter(plan.audioRate); rsN = 0; stRs = null; /* FORK */ }
     const ars = audioRs;
+    const stereo = stereoOn && mode === 'WFM' && !p && !scaHz; if (stereo) stereoHeard = fmSt.blend > 0; else stereoHeard = false;   // FORK: FM stereo
     const wantFm = !!(p && p.wantsFm && p.onFm);
     const wInc = 2 * Math.PI * 1500 / interRate;
     // Channel width before the discriminator. AIS is 9.6 kbaud GMSK in a 25 kHz channel. ORBCOMM is 4.8 kbaud
@@ -1058,6 +1077,7 @@ function process(iq: Int8Array): void {
         if (wantFm) { fmBuf[fmN++] = s; if (fmN >= fmBuf.length) { p!.onFm!(fmBuf, fmN, interRate); fmN = 0; } }
         if (rdsOn && mode === 'WFM') { rdsBuf[rdsN++] = s; if (rdsN >= rdsBuf.length) { rds.push(rdsBuf, rdsN, interRate); rdsN = 0; } }
         if (scaHz && mode === 'WFM') { if (scaRate !== interRate || sca.hz !== scaHz) { sca.setup(interRate, scaHz); scaRate = interRate; } sca.push(s); }   // FORK: FM SCA
+        if (stereo) fmSt.push(s, interRate);   // FORK: FM stereo
         // weather alerts and radio IDs ride on the plain receiver only, never under an app of its own
         if (sameOn && !p && mode === 'NFM') { if (sameRate !== interRate) { same.reset(interRate); sameRate = interRate; } sameBuf[sameN++] = s; if (sameN >= sameBuf.length) { same.onFm(sameBuf, sameN, interRate); sameN = 0; } }
         if (idsOn && !p && mode === 'NFM') { idsBuf[idsN++] = s; if (idsN >= idsBuf.length) { idsAt(interRate).push(idsBuf, idsN); idsN = 0; } }
@@ -1077,11 +1097,13 @@ function process(iq: Int8Array): void {
         if (decPhase >= audioStep) {
           decPhase -= audioStep;
           let v = decAcc / decCnt; decAcc = 0; decCnt = 0;
+          let d = 0; if (stereo) { fmSt.read(); v = fmSt.mono; deemphD += 0.28 * (fmSt.diff - deemphD); d = deemphD * 9000; }   // FORK: FM stereo
           if (mode === 'WFM') { deemph += 0.28 * (v - deemph); v = scaHz ? sca.audio * 12000 /* FORK: FM SCA */ : deemph * 9000; }
           else if (mode === 'NFM') v *= 16000;
           else if (mode === 'AM') v *= 10000;
           else v *= 150;
-          if (ars) { rsIn[rsN++] = v; if (rsN >= rsIn.length) audioRsFlush(ars); continue; }
+          if (ars) { rsInD[rsN] = d; /* FORK */ rsIn[rsN++] = v; if (rsN >= rsIn.length) audioRsFlush(ars); continue; }
+          if (stereoHeard) { stereoOut(v, d); continue; }   // FORK
           const clipped = Math.max(-32000, Math.min(32000, v));
           const a = Math.abs(clipped); if (a > audioPeak) audioPeak = a;
           if (voiceOn) { vBuf[0] = clipped / 32768; voice.push(vBuf, 1); }   // judged before the squelch gates it
@@ -1094,6 +1116,7 @@ function process(iq: Int8Array): void {
     if (wantFm && fmN > 0) { p!.onFm!(fmBuf, fmN, interRate); fmN = 0; }
     if (audioLen > 0) flushAudio();
     if (scaHz && mode === 'WFM' && now - scaLast > 500) { scaLast = now; post({ type: 'sca', hz: scaHz, snrDb: Math.round(sca.snrDb * 10) / 10 }); }   // FORK: FM SCA
+    if (stereo && now - stLast > 500) { stLast = now; post({ type: 'stereo', blend: Math.round(fmSt.blend * 100) / 100, db: Math.round(fmSt.pilotDb) }); }   // FORK: FM stereo
     if (voiceOn && now - voiceLast > 250) { voiceLast = now; post({ type: 'voice', ...voice.read() }); }
     if (chN > 0) {
       const db = 10 * Math.log10(chPow / chN + 1e-9); chPow = 0; chN = 0;
@@ -1133,6 +1156,7 @@ function flushAudio(): void {
       if (o.length === 2) audioPort.postMessage({ l: o[0], r: o[1] }, [o[0].buffer, o[1].buffer]);
       else audioPort.postMessage({ ch: o }, o.map(x => x.buffer));
     }
+    else if (stereoHeard) { const r = sideBuf.slice(0, audioLen); audioPort.postMessage({ l: chunk, r }, [chunk.buffer, r.buffer]); }   // FORK: FM stereo
     else audioPort.postMessage(chunk, [chunk.buffer]);
   }
   audioLen = 0;

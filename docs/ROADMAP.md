@@ -1825,3 +1825,8 @@ for "or later" first.
   raw data the tracker chose. Each length is tried as soon as it is in. Written from horusdemodlib's schema (LGPL-2.1). Verified: payloads made with that schema and asn1tools; horusdemodlib's own v3 sample
   gives the payload its test expects; every length through noise at 6 to 8 dB in 2500 Hz, v1 and v2 between them; damage is refused. Ham Map shows the callsign. Not done: a chase page for these
   balloons, sending to SondeHub. Hardware, not yet run: a real balloon (70 cm, Ham Radio → DIGITAL → HORUS; frequencies on amateur.sondehub.org).
+- **FM radio, better** (`web/src/dsp/rds-more.ts`, `fm-stereo.ts`, `rds.ts`, `dsp.worker.ts`; `web/test/fm-more.test.ts`): in the US, Canada and Mexico (the station's own country code, else the browser's
+  region) RDS now names program types the RBDS way and shows the call sign inside the PI code; RadioText Plus gives SONG and ARTIST; the station's clock shows as it sends it (many are set wrong). Broadcast FM
+  plays in stereo, fading to mono as the pilot weakens (Settings: Stereo, on). Call signs and tags after redsea (MIT); the stereo decoder from ITU-R BS.450. Voice recordings mix both sides. Verified:
+  made-up stations through the whole page in Chrome at 2.4 and 2.0 Msps (names, song, clock, 33 dB between left and right); mono without a pilot, in noise and on a weak station. Not
+  done: stereo while an SCA subcarrier plays, call signs of translators and national networks. Hardware, not yet run: a strong local station, then a weak one; does the call sign match, does a weak one hiss less with Stereo on than it would without the fade.

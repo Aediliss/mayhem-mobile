@@ -202,7 +202,7 @@ import { mmsiInfo, shipTypeName, navStatusName, atonTypeName } from './ais-info.
 import { BANDS, NON_HAM, bandOf, segmentOf, repeaterInput, serviceTitle } from './bands.js';
 import { ftxContact } from './ftx-line.js';   // FORK
 import { HOP_DRAIN_MS, HOP_LOOK_MS, bandHops, bandPick, channelScore, dialStays, fmGridParity, hopMiddles, recordView, viewScores } from './band-look.js';
-import { BANDS as LORA_BANDS, stepDown as loraStepDown, MESHCORE as LORA_MESHCORE } from './dsp/lora/plan.js';
+import { BANDS as LORA_BANDS, localeRegion /* FORK: FM */, stepDown as loraStepDown, MESHCORE as LORA_MESHCORE } from './dsp/lora/plan.js';
 import { LoraLocal } from './dsp/lora/local.js';
 import * as LoraTx from './dsp/lora/tx.js';
 import { SONDE_BANDS, SONDE_WIDE, SONDE_NARROW, wideCenter as sondeWideCenter, narrowWindows as sondeWindows, type SondeChannelRow } from './dsp/sonde/front.js';
@@ -834,7 +834,7 @@ function setMode(m: Mode): void {
   qa('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
   if (state.app === 'audio') setFace(m, audioTitle());
   refreshChannel();
-  if (m !== 'WFM') { lastRds = null; lastHd = null; }
+  if (m !== 'WFM') { stereoBlend = 0; /* FORK */ lastRds = null; lastHd = null; }
   drawRds(); drawHd();
   sendSca();   // FORK: FM SCA follows WFM
 }
@@ -4134,7 +4134,7 @@ function renderAudio(view: HTMLElement): void {
   const hdEl = document.createElement('div'); hdEl.id = 'hd'; hdEl.className = 'hdbadge'; hdEl.hidden = true; $('scope').appendChild(hdEl);
   wireVolCard(view, 'audio');
   refreshBookmarks(); refreshSquelch();
-  sendRds(); drawRds(); sendHd(); drawHd();
+  sendRds(); drawRds(); sendStereo(); /* FORK */ sendHd(); drawHd();
 }
 
 // ---- HD Radio: a badge over the waterfall saying whether the station carries a digital signal beside it, from
@@ -4200,8 +4200,14 @@ function sendSca(): void {
   const el = q('#sca-state'); if (el) el.textContent = scaHz && state.mode !== 'WFM' ? 'WFM only' : '';
 }
 function drawSca(hz: number, snrDb: number): void { const el = q('#sca-state'); if (el && hz === scaHz) el.textContent = snrDb > 6 ? `subcarrier +${snrDb.toFixed(0)} dB` : 'no subcarrier here'; }
-let lastRds: { ps: string; rt: string; ptyName: string; pi: number | null; tp?: boolean; synced: boolean } | null = null;
-function sendRds(): void { worker?.postMessage({ type: 'rds', on: rdsWanted }); }
+let lastRds: { ps: string; rt: string; ptyName: string; pi: number | null; tp?: boolean; synced: boolean; call?: string; title?: string; artist?: string; clock?: { hh: number; mm: number } | null /* FORK */ } | null = null;
+function sendRds(): void { worker?.postMessage({ type: 'rds', on: rdsWanted, us: ['US', 'CA', 'MX'].includes(localeRegion()) /* FORK: RBDS names and call signs */ }); }
+// FORK: FM stereo: on unless switched off in Settings; `stereoBlend` is how much of it the worker lets through (0 = mono)
+let stereoWanted = true, stereoBlend = 0;
+function sendStereo(): void { stereoBlend = 0; worker?.postMessage({ type: 'stereo', on: stereoWanted }); }
+const stereoShown = (): boolean => stereoWanted && stereoBlend >= 0.3 && state.mode === 'WFM';
+/** FORK: the station's clock as this device writes the time. */
+const rdsClock = (c: { hh: number; mm: number }): string => new Date(2000, 0, 1, c.hh, c.mm).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 /** The running marquee (when the line is too long to sit still) and the last content shown, so an unchanged
  *  update leaves a scrolling line alone instead of yanking it back to the start every frame RDS repeats. */
 let rdsAnim: Animation | null = null;
@@ -4212,9 +4218,9 @@ let rdsAnimLw = 0;   // the line width the running marquee was aimed at, so a na
  * is known, "FM BROADCAST · RDS…" while RDS is still listening; otherwise what the band is.
  */
 function audioTitle(): string {
-  if (!rdsWanted || state.mode !== 'WFM') return bandTitle(tunedHz());
+  if (!rdsWanted || state.mode !== 'WFM') return bandTitle(tunedHz()) + (stereoShown() ? ' · STEREO' : '');   // FORK: stereo
   const ps = lastRds?.ps.trim() ?? '';
-  if (!ps) return 'FM BROADCAST · RDS…';
+  if (!ps) return stereoShown() ? 'FM STEREO · RDS…' : 'FM BROADCAST · RDS…';   // FORK: stereo
   const pty = lastRds?.ptyName && lastRds.ptyName !== 'None' ? lastRds.ptyName : '';
   return pty ? `${ps} · ${pty.toUpperCase()}` : ps;
 }
@@ -4235,8 +4241,12 @@ function drawRds(): void {
   const pills = [`<span class="rp${r.synced ? ' ok' : ''}">${r.synced ? 'LOCKED' : 'LISTENING'}</span>`];
   if (pty) pills.push(`<span class="rp">${esc(pty.toUpperCase())}</span>`);
   if (r.tp) pills.push('<span class="rp hot">TP</span>');
+  if (stereoShown()) pills.push('<span class="rp ok">STEREO</span>');   // FORK
+  if (r.call) pills.push(`<span class="rp">${esc(r.call)}</span>`);   // FORK
   if (pi) pills.push(`<span class="rp">PI ${pi}</span>`);
-  const text = rt ? `<b>${esc(rt)}</b>` : `<span class="rq">${r.synced ? 'no radiotext from this station' : 'reading the station\'s data…'}</span>`;
+  if (r.clock) pills.push(`<span class="rp" title="The station's own clock">CLOCK ${esc(rdsClock(r.clock))}</span>`);   // FORK
+  const song = r.title || r.artist ? [r.title ? `<i>SONG</i><b>${esc(r.title)}</b>` : '', r.artist ? `<i>ARTIST</i><b>${esc(r.artist)}</b>` : ''].filter(Boolean).join('<em>·</em>') : '';   // FORK: RadioText Plus
+  const text = song || rt ? song || `<b>${esc(rt)}</b>` : `<span class="rq">${r.synced ? 'no radiotext from this station' : 'reading the station\'s data…'}</span>`;
   const pillHtml = pills.join('');
   const key = ps + '|' + pillHtml + '|' + text;
   if (key === rdsShownKey) return;                 // nothing changed: let any running marquee carry on
@@ -14206,7 +14216,7 @@ const secHtml = (id: string, title: string, body: string) => body ? `<section cl
 function thisAppRows(app: AppId | null): string {
   const h = state.ham;
   switch (app) {
-    case 'audio': return srow('RDS', 'Station name and radiotext on broadcast FM', swHtml('set-rds', rdsWanted)) + srow('HD Radio', 'The digital sidebands, where a station has them', swHtml('set-hd', hdWanted));
+    case 'audio': return srow('RDS', 'Station name and radiotext on broadcast FM', swHtml('set-rds', rdsWanted)) + srow('Stereo', 'Broadcast FM in stereo; a weak station fades to mono, which hisses less', swHtml('set-stereo', stereoWanted)) /* FORK */ + srow('HD Radio', 'The digital sidebands, where a station has them', swHtml('set-hd', hdWanted));
     case 'ham': {
       const ssb = h.mode === 'USB' || h.mode === 'LSB';
       return (ssb ? srow('Filter edges', 'Low and high edge of the pass band, Hz', `<input class="txin num" id="set-lo" value="${h.lo}" inputmode="numeric"> – <input class="txin num" id="set-hi" value="${h.hi}" inputmode="numeric">`)
@@ -14433,6 +14443,7 @@ function bindSettings(view: HTMLElement): void {
   on('set-connect', () => { if (!radio?.running) closeSettings(); $('connect').click(); });   // FORK: any help shows on the page behind
   on('set-log', () => $('log-toggle').click());
   on('set-fw', () => void openFirmware());
+  on('set-stereo', () => { stereoWanted = !stereoWanted; sendStereo(); drawRds(); refreshSettings(); });   // FORK
   on('set-rds', () => { rdsWanted = !rdsWanted; if (!rdsWanted) lastRds = null; sendRds(); refreshSettings(); });
   on('set-hd', () => { hdWanted = !hdWanted; if (!hdWanted) lastHd = null; sendHd(); refreshSettings(); });
   const h = state.ham;
@@ -15446,6 +15457,7 @@ function ensureWorker(): Worker {
       case 'droneidStats': droneUi.bursts = m.bursts as number; droneUi.decoded = m.decoded as number; refreshDrone(); break;   // FORK
       case 'fpvLook': onFpvLook(m as unknown as FpvSeen & { ch: string }); break;   // FORK: analog FPV video
       case 'fpvField': onFpvField(m as unknown as { ch: string; width: number; lines: number; pixels: Uint8ClampedArray; standard: string }); break;   // FORK
+      case 'stereo': stereoBlend = m.blend as number; drawRds(); break;   // FORK: FM stereo
       case 'rds': lastRds = m as typeof lastRds; drawRds(); break;
       case 'sca': drawSca(m.hz as number, m.snrDb as number); break;   // FORK: FM SCA
       case 'hd': lastHd = m as typeof lastHd; console.log('[hd]', JSON.stringify(m)); drawHd(); break;
