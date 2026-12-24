@@ -1756,9 +1756,10 @@ for "or later" first.
   first bytes last so one cut short can't start, and leaves other files alone. Mayhem's `crc32` is not used: up to v2.4.0 each call loses memory.
   Commands and answers from Mayhem's sources (GPL-2.0-or-later); no code taken. Checked against a pretend PortaPack written from the same
   sources, and in Chrome at 390 and 1280 px with the real v2.4.0 package: unplugged halfway, then finished. On a real
-  PortaPack (HackRF Pro, v2.4.0) the first try froze Mayhem until a restart: the first 64 byte write was taken, the 1024 byte one after it was not, and a list that held typed lines over 64
-  bytes froze it as well (the likely cause, not tried alone), while 3,000 short commands in a row and reading 250 MB (0.3 MB/s) went fine. Each write is now one USB packet, 64 bytes, and waits for its answer. No app on the
-  card was touched. Hardware, not yet run: a whole copy with the small writes; note the time, open a few apps, then unplug one copy halfway and TRY AGAIN. On a Mac and on Android.
+  PortaPack (HackRF Pro, v2.4.0) the first try froze Mayhem until a restart: the first 64 byte write was taken, the 1024 byte one after it was not. Each write is
+  now one USB packet, 64 bytes, and waits for its answer. With that, 23 Dec 2026 on the same radio and card over its serial port from a Mac: all 83 apps written from
+  scratch and read back in 79 s, listed by Mayhem; a copy cut off in the middle of a write left Mayhem working, and the next go finished it with the apps already
+  written skipped. Hardware, not yet run: the same from Chrome's own USB on a Mac and on Android.
 - **Fox Hunt, bearings and their map** (`web/src/foxhunt.ts`, `foxmap.ts`, `foxmap-ui.ts`, `magnetic.ts`; `web/test/foxhunt-map.test.ts`): it named a
   bearing whatever it heard ("178° (±173°)" for the same level all around). Now there is one only when no more than 60° of the circle is missing, the
   best side stands 6 dB and five times the sector-to-sector flicker over the worst, and it is one side (or a loop's two opposite nulls, both given);
