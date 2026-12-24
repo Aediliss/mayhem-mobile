@@ -10,8 +10,11 @@
 import type { SerialLike } from './multi/espsdr.js';
 
 export const PP_VID = 0x1d50, PP_PID = 0x6018;
-/** The most one `fwb` carries. Kept small: after a card error the shell reads what is left of it as typed commands. */
-export const WRITE_CHUNK = 1024;
+/** The most sent at once, and so the most one `fwb` carries: one USB packet. More in one go froze Mayhem v2.4.0 on a real PortaPack
+ *  until it was restarted (a 1024 byte `fwb`; a typed line over 64 bytes likely does too). Each packet waits for the shell's answer to the last. */
+export const WRITE_CHUNK = 64;
+/** The most file data a shell may still wait for: what this page's first version asked for at once. */
+const WAITING = 1024;
 export const READ_CHUNK = 4096;
 const MAX_LINE = 63;
 
@@ -154,7 +157,7 @@ export class PpShell {
   async sync(): Promise<void> {
     const round = new Uint8Array(64).fill(8); round[63] = 13;
     let there = false;
-    for (let i = 0; i < WRITE_CHUNK / 64 + 4 && !there; i++) {
+    for (let i = 0; i < WAITING / 64 + 4 && !there; i++) {
       await this.link.write(round);
       there = await this.until(/ch> /, i ? 300 : 1000, 'no prompt').then(() => true, e => { if (e instanceof PpSilent) return false; throw e; });
     }

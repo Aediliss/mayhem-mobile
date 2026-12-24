@@ -1,7 +1,7 @@
 /**
  * A pretend PortaPack in Mayhem mode, byte for byte as the firmware's sources have it (os/various/shell.c,
  * usb_serial_shell_filesystem.cpp, v2.4.0): the echo, the 63 character line, fopen at the END of a file, `fwb` that waits
- * for all its data across a closed page, and data left over after a card error being read as typed commands.
+ * for all its data across a closed page, and data left over after a card error being read as typed commands. It freezes as a real one does.
  */
 import type { SerialLike } from '../../src/multi/espsdr.js';
 
@@ -15,7 +15,7 @@ export class FakePortaPack {
   /** Files on the card that applist leaves out all the same. */
   hidden: string[] = [];
   /** Faults. */
-  dropAfter = Infinity; roomLeft = Infinity; spoilWrites = 0; spoilReads = 0; dead = false;
+  dropAfter = Infinity; roomLeft = Infinity; spoilWrites = 0; spoilReads = 0; dead = false; frozen = false;
   /** Each write from the page takes this long. */
   delayMs = 0;
   /** Called with each byte count written to the card. */
@@ -34,6 +34,8 @@ export class FakePortaPack {
     if (!this.started) { this.started = true; this.say('\r\nChibiOS/RT Shell\r\nch> '); }
   }
   feed(b: Uint8Array): void {
+    if (b.length > 64) this.frozen = true;   // as a real one did: more than a USB packet at once and it never answers again
+    if (this.frozen) return;
     for (const c of b) {
       if (this.dead) return;
       if (--this.dropAfter < 0) { this.unplug(); return; }
