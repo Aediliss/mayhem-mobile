@@ -1846,3 +1846,10 @@ for "or later" first.
   link. Raspberry Pi: a phone coming back no longer takes the radio from the one in use, a refused setting no longer ends the stream, the hotspot waits longer before it takes over the Wi-Fi. Help: folded
   groups dim with the radio, every app has a HOW IT WORKS, first steps on seven more. Left as is: surface positions, pre-emphasis, chat deletion. Verified: tests as named, the pages in Chrome. Hardware, not
   yet run: bias tee off after closing the tab (RTL-SDR Blog, a meter on the port); a retune while recording; two phones on one Pi, one of them asleep; the hotspot away from home; AM HD on 1010 kHz with a HackRF.
+- **Real recordings** (`web/test/recordings.test.ts`): other people's recordings, collected in a list by another agent, played through the decoders. Several faults had hidden because the test encoder shared them.
+  Mended: **NXDN** never read a real radio (`dsp/fleet/nxdn.ts`: the scrambler ran the mirrored polynomial; 0 of 101 frames in two real recordings passed their check, now all 101, with IDs and voice at both rates); **GSM Towers**
+  never read a real cell (`dsp/gsm/coding.ts`: the code left out one tap; now a German cell with its network, area and cell); **406 MHz beacons** whose carrier jumps in phase (`dsp/beacon406/phy.ts`); **weather
+  alerts** naming ten counties or more, told once and voted from all three copies (`dsp/same.ts`); **FUNcube**, which could settle on a false line at 600 Hz and lost the first frame (`dsp/sat/funcube.ts`).
+  Read as they were: DMR, D-STAR, Fusion, dPMR, M17, P25 phase 1 (C4FM and simulcast), EDACS, TETRA, marine DSC, SAME, FT8, G3RUH and AFSK satellites. Not read: LTE cell identity and JT9 above 2.7 kHz (one file
+  each), a FUNcube file 0.17 % off in speed. Left for later: second-generation 406 MHz beacons, GSC pagers. Hardware, not yet run: GSM Towers near a 2G network (few are left in the US); a
+  business radio on NXDN in Repeaters or Fleet; FUNcube on a pass of AO-73; the monthly NOAA weather radio test.

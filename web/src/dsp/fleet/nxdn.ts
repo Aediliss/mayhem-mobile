@@ -5,8 +5,8 @@
  *    symbols a second, the frame 384 bits either way (4.4). One frame sync word for every channel: CDF59,
  *    -3 +1 -3 +3 -3 -3 +3 +3 -1 +3 (4.4.4, Table 4.4-2; 1-E 4.4.5).
  *  - Scrambling (4.6): every symbol after the FSW, up to the post field, has its sign inverted where the 9-bit generator
- *    X^9 + X^4 + 1 puts out a 1; register S8..S0 = 0 1 1 1 0 0 1 0 0 at the start of each frame, output S0, S0 fed back to
- *    S8 and added into S3 (Figure 4.6-1; Figure 4.6-2: S0 to S181, the LICH to the end of the frame).
+ *    X^9 + X^4 + 1 puts out a 1; register S8..S0 = 0 1 1 1 0 0 1 0 0 at the start of each frame, output S0, S0 + S4 fed
+ *    back to S8 (FORK: checked on real recordings; Figure 4.6-1; Figure 4.6-2: S0 to S181, the LICH to the end of the frame).
  *  - LICH (4.5.3, 5.2): 7 bits and an even parity bit over the 4 most significant, one bit a symbol (0 = +3, 1 = -3).
  *    RF channel type (bits 6-5): 00 RCCH, 01 RTCH, 10 RDCH (conventional), 11 RTCH_C, or RTCH2 on Type-D (1-E 5.2.1).
  *    Then the functional channel (bits 4-3), the option (bits 2-1) and the direction (bit 0, 1 outbound) (Table 5.2-1).
@@ -39,7 +39,7 @@ export function nxdnScrambler(n: number): Uint8Array {
   const out = new Uint8Array(n);
   for (let k = 0; k < n; k++) {
     const o = s[0]; out[k] = o;
-    const next = new Array(9); for (let i = 0; i < 8; i++) next[i] = s[i + 1]; next[8] = o; next[3] = s[4] ^ o;
+    const next = new Array(9); for (let i = 0; i < 8; i++) next[i] = s[i + 1]; next[8] = s[4] ^ o;   // FORK: S4 + S0 goes back into S8; adding S0 into S3 instead gives the mirrored polynomial, which no radio sends
     s = next;
   }
   return out;

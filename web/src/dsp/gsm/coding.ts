@@ -12,7 +12,7 @@ export const TSC = ['00100101110000100010010111', '00101101110111100010110111', 
   '00011010111001000001101011', '01001110101100000100111010', '10100111110110001010011111', '11101111000100101110111100'].map(s => Array.from(s, Number));
 
 // ---- the K=5 rate 1/2 code: G0 = 1 + D^3 + D^4, G1 = 1 + D + D^3 + D^4 -----------------------------------------------
-const par = (x: number) => { x ^= x >> 2; x ^= x >> 1; return x & 1; };
+const par = (x: number) => { x ^= x >> 4; x ^= x >> 2; x ^= x >> 1; return x & 1; };
 /** Register: newest bit at bit 0, D^k at bit k. */
 const G0 = 0b11001, G1 = 0b11011;
 export function convEncode(u: ArrayLike<number>): number[] {

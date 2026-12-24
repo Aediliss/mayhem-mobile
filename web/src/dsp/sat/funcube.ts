@@ -78,17 +78,23 @@ export class FuncubeDecoder implements DigitalDecoder {
   private readonly hist = Array.from({ length: SPS }, () => new Float32Array(AO40_SYMBOLS));
   private readonly head = new Int32Array(SPS); private readonly count = new Int32Array(SPS);
   private hold = 0;
+  private early: number[] = [];
   push(a: Float32Array, n: number): void { this.rs.process(a, n, v => this.sample(v)); }
   reset(): void {
     this.rs.reset(); this.sqN = 0; this.carrierHz = 0; this.ph = 0; this.n = 0; this.ar = 0; this.ai = 0; this.mr.fill(0); this.mi.fill(0);
-    this.head.fill(0); this.count.fill(0); this.hold = 0; this.confidence = 0;
+    this.head.fill(0); this.count.fill(0); this.hold = 0; this.confidence = 0; this.early = [];
   }
 
   private sample(x: number): void {
     // the carrier: twice it is a line in x²
     this.sq[this.sqN++] = x * x;
     if (this.sqN === NFFT) { this.findCarrier(); this.sq.copyWithin(0, NFFT / 2); this.sqN = NFFT / 2; }
-    if (!this.carrierHz) return;
+    // what came before the first carrier estimate waits for it, so a recording that starts on a frame gives that frame
+    if (!this.carrierHz) { this.early.push(x); if (this.early.length > NFFT) this.early.shift(); return; }
+    if (this.early.length) { const e = this.early; this.early = []; for (const v of e) this.symbol(v); }
+    this.symbol(x);
+  }
+  private symbol(x: number): void {
     const r = x * Math.cos(this.ph), q = -x * Math.sin(this.ph);
     this.ph += 2 * Math.PI * this.carrierHz / FS; if (this.ph > 2 * Math.PI) this.ph -= 2 * Math.PI;
     const k = this.n % SPS;
@@ -105,7 +111,9 @@ export class FuncubeDecoder implements DigitalDecoder {
     let mean = 0; for (const v of re) mean += v; mean /= NFFT; for (let i = 0; i < NFFT; i++) re[i] -= mean;
     fft(re, im);
     const lo = Math.round(600 / FS * NFFT), hi = Math.round(5400 / FS * NFFT); let best = lo, bp = 0; const p: number[] = [];
-    for (let i = lo; i <= hi; i++) { const v = re[i] * re[i] + im[i] * im[i]; p.push(v); if (v > bp) { bp = v; best = i; } }
+    // a second line in x² sits at the symbol rate whatever the carrier is: it is not one
+    const baudBin = Math.round(BAUD / FS * NFFT);
+    for (let i = lo; i <= hi; i++) { if (Math.abs(i - baudBin) <= 3) continue; const v = re[i] * re[i] + im[i] * im[i]; p.push(v); if (v > bp) { bp = v; best = i; } }
     p.sort((a, b) => a - b); const med = p[p.length >> 1] || 1e-30;
     if (bp < 30 * med) return;   // no line: keep the last carrier
     // a parabola through the peak's bins
