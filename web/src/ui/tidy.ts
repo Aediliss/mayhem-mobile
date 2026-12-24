@@ -44,7 +44,7 @@ export const PAGES: Record<string, Page> = {
   hfdl: { label: '@.hs@0', tuck: ['.hs@0'], beside: ['.ctlrow@0'], map: true }, vdl2: { map: true },
   ert: { label: '@.hs@0', tuck: ['.hs@0', '.ctlrow@1'], beside: ['#mt-sum'], map: true },
   sondes: { label: '@.ctlrow@2', tuck: ['.ctlrow@2', '#sd-about'], beside: ['#sd-sum'], map: true },
-  sat: { label: 'Details', tuck: ['#sat-what', '#sat-how', '#sat-note', '[data-satsq]', '#sat-status', '#sat-ptt', '#sat-rxonly', '#tx-status'], beside: ['=#sat-track', '=#sat-log', '=#sat-refresh'], left: '#sat-map' },
+  sat: { label: 'Details', tuck: ['#sat-what', '#sat-how', '#sat-note', '[data-satsq]', '#sat-ptt', '#sat-rxonly'], beside: ['=#sat-track', '=#sat-log', '=#sat-refresh'], left: '#sat-map' },
   'ham-rx': { label: '@div@1', tuck: ['div@1'], beside: ['div@2'] },
   'ham-digi': { label: 'Mode settings', tuck: ['[data-pskhz]', '[data-olivia]', '[data-ifk]', '[data-afsk]', '[data-rtty]'] },
   analyzer: { label: '@.hs@0', tuck: ['.hs@0', '.note@0'], beside: ['#an-stats'] },
@@ -68,6 +68,8 @@ export const PAGES: Record<string, Page> = {
 /** Pages with a layout of their own that this leaves alone. */
 const PLAIN = new Set(['launcher', 'settings', 'firmware', 'transmit', 'troll', 'spectrum']);
 
+/** The Wichita-area cards' classes (local/*-ui.ts). */
+const NEAR = ['lw-row', 'lc-card', 'mr-card', 'la-card', 'lb-tv', 'lb-card', 'lq-card', 'lg-card'];
 const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>';
 
 /** The button's words for a lit choice: a bare frequency gets its unit, 'n41 · 30 kHz' stays whole. */
@@ -89,11 +91,28 @@ function rowOf(c: HTMLElement, el: HTMLElement): HTMLElement {
 }
 
 let openFor = '', listening = false;
+/** Puts back what the last tidy moved, last first. */
+let undo: (() => void)[] = [];
+/** Moves [el] with [how], leaving a marker where it was. */
+function move(el: HTMLElement, how: () => void): void {
+  const mark = document.createComment('');
+  el.before(mark); how();
+  undo.push(() => mark.replaceWith(el));
+}
+/** The page as it drew itself: for a window made narrow. Nothing is redrawn, so nothing typed or running is lost. */
+export function untidy(view: HTMLElement): void {
+  const near = view.querySelector('.td-near'), c = view.querySelector(':scope > section.controls');
+  if (near && c) c.prepend(...near.children);
+  for (const u of undo.reverse()) u();
+  undo = []; close = null; openFor = '';
+  view.querySelectorAll('.td-box, .td-join').forEach(e => e.remove());
+  view.classList.remove('td', 'tdmap', 'tdleft');
+}
 let close: (() => void) | null = null;
 
 /** Tidies the page just drawn. [app] is its id; [wide] whether the screen has two columns. */
 export function tidy(view: HTMLElement, app: string, wide = matchMedia(TIDY_WIDE).matches): void {
-  close = null;
+  close = null; undo = [];
   if (openFor !== app) openFor = '';
   const p = PAGES[`${app}-${view.dataset.tab}`] ?? PAGES[app], c = view.querySelector<HTMLElement>(':scope > section.controls');
   const v = view.querySelector<HTMLElement>(':scope > section.visual');
@@ -101,11 +120,11 @@ export function tidy(view: HTMLElement, app: string, wide = matchMedia(TIDY_WIDE
   view.classList.add('td');
   view.classList.toggle('tdmap', !!p?.map);
   const div = (cls: string) => { const d = document.createElement('div'); d.className = cls; return d; };
-  const under = p?.left && c.querySelector(p.left);
-  if (under) { v.append(under); view.classList.add('tdleft'); }
+  const under = p?.left && c.querySelector<HTMLElement>(p.left);
+  if (under) { move(under, () => v.append(under)); view.classList.add('tdleft'); }
   if (p?.join) {
     const js = p.join.map(s => find(c, s)).filter((e): e is HTMLElement => !!e), one = div('td-join');
-    if (js.length > 1) { js[0].before(one); one.append(...js); }
+    if (js.length > 1) { js[0].before(one); js.forEach(e => move(e, () => one.append(e))); }
   }
   if (!p?.label) return;
 
@@ -118,11 +137,15 @@ export function tidy(view: HTMLElement, app: string, wide = matchMedia(TIDY_WIDE
   const box = div('td-box'), line = div('td-line'), panel = div('td-panel'), b = document.createElement('button');
   b.className = 'fl-setupb td-b'; b.type = 'button'; b.setAttribute('aria-controls', 'td-panel'); panel.id = 'td-panel';
   // a heading right over a row that moves goes with it; the row a lone button left goes if nothing is left in it
-  for (const r of rows) { const h = r.previousElementSibling as HTMLElement | null; if (h?.classList.contains('caption') && !h.id && !beside.includes(h)) panel.append(h); panel.append(r); }
-  if (p.near) panel.append(div('td-near'));
+  for (const r of rows) { const h = r.previousElementSibling as HTMLElement | null; if (h?.classList.contains('caption') && !h.id && !beside.includes(h)) move(h, () => panel.append(h)); move(r, () => panel.append(r)); }
+  if (p.near) {
+    const near = div('td-near'); panel.append(near);
+    near.append(...[...c.children].filter(e => NEAR.some(k => e.classList.contains(k))));   // there already when a narrow window grew
+  }
   const left = new Set(beside.map(e => e.parentElement).filter((e): e is HTMLElement => !!e && e !== c));
-  line.append(b, ...beside);
-  for (const e of left) if (!e.children.length && !e.textContent?.trim()) e.remove();
+  line.append(b);
+  for (const e of beside) move(e, () => line.append(e));
+  for (const e of left) if (!e.children.length && !e.textContent?.trim()) move(e, () => e.remove());
   box.append(line, panel);
   const tabs = c.querySelector(':scope > .sattabs, :scope > .hamtabs');
   if (tabs) tabs.after(box); else c.prepend(box);

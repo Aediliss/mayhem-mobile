@@ -1606,7 +1606,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .mt-fields p { grid-column: 1 / -1; font-size: 9px; color: var(--muted); margin: 4px 0 0; }
 .seg button.off { opacity: 0.45; }
 .view.ert.metersfull { position: fixed; inset: 0; z-index: 60; margin: 0; padding: 10px; background: var(--paper); display: block !important; overflow: hidden; }
-.view.ert.metersfull > .visual, .view.ert.metersfull > .controls > :not(.ctlrow):not(.mt-stage):not(.mt-sum):not(.mt-nets) { display: none !important; }
+.view.ert.metersfull > .visual, .view.ert.metersfull > .controls > :not(.ctlrow):not(.mt-stage):not(.mt-sum):not(.mt-nets):not(.td-box) { display: none !important; }
 .view.ert.metersfull > .controls > .ctlrow ~ .ctlrow { display: none !important; }
 .view.ert.metersfull > .controls { height: 100%; max-height: none; display: flex !important; flex-direction: column; overflow: hidden; padding: 0; }
 .view.ert.metersfull .mt-stage { flex: 1; min-height: 0; }
@@ -1848,7 +1848,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .view.lora.lorafull .mt-cards { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .view.lora.lorafull .mt-stage .map { height: 100%; }
 .view.sondes.sondefull { position: fixed; inset: 0; z-index: 60; margin: 0; padding: 10px; background: var(--paper); display: block !important; overflow: hidden; }
-.view.sondes.sondefull > .visual, .view.sondes.sondefull > .controls > :not(.ctlrow):not(.mt-stage):not(.mt-sum) { display: none !important; }
+.view.sondes.sondefull > .visual, .view.sondes.sondefull > .controls > :not(.ctlrow):not(.mt-stage):not(.mt-sum):not(.td-box) { display: none !important; }
 /* FORK: the hidden resume-a-chase row comes first, so it must not count, or the tabs and the way out go with it */
 .view.sondes.sondefull > .controls > .ctlrow:not(#sd-resume) ~ .ctlrow { display: none !important; }
 .view.sondes.sondefull > .controls { height: 100%; max-height: none; display: flex !important; flex-direction: column; overflow: hidden; padding: 0; }
@@ -5245,6 +5245,7 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
   .view.td.lora:not(.lorafull) > .controls { min-width: 0; }
   .view.td:is(.acars, .vdl2, .hfdl) .mt-nopos { bottom: auto; top: 14px; left: 56px; z-index: 600; }
   .view.td .hp-live { z-index: auto; }
+  .view.td:is(.sondefull, .metersfull) .td-b { display: none; }
   /* the cards or the map take the rest of the column */
   .view.td:is(.sondes, .ert, .acars, .vdl2, .hfdl):not(.sondefull):not(.metersfull) > .controls { display: flex; flex-direction: column; }
   .view.td:is(.sondes, .ert, .acars, .vdl2, .hfdl):not(.sondefull):not(.metersfull) > .controls > * { flex: none; }

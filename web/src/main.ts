@@ -80,7 +80,7 @@ import { captureNamed, captureStarting, downloadSigmf, removeCaptureMeta } from 
 import { FORK_NAME, FORK_WORDMARK, FORK_REPO, FORK_REPO_LABEL } from './fork.js';   // FORK: build identity
 import { initTxLock } from './learn/tx-lock.js';   // FORK: transmit lock until licensed (learn/)
 import { initWeatherRadio, localSameTag } from './local/weather-radio-ui.js';   // FORK: Wichita-area weather radio (local/)
-import { TIDY_WIDE, tidy } from './ui/tidy.js';   // FORK
+import { TIDY_WIDE, tidy, untidy } from './ui/tidy.js';   // FORK
 import { initLocalRepeaters } from './local/repeaters-ui.js';   // FORK: Wichita-area repeaters and nets (local/)
 import { initLocalAirports } from './local/airports-ui.js';   // FORK: Wichita-area airports (local/)
 import { initBroadcast } from './local/broadcast-ui.js';   // FORK: Wichita-area FM and TV (local/)
@@ -2593,9 +2593,13 @@ function render(app: AppId | null): void {
   renderedApp = app;
 }
 let renderedApp: AppId | null | undefined;
-/** FORK: a page tidied for a wide screen is drawn again when the window crosses that width (Dispatch and the pages with their own wide layout do it themselves). */
-matchMedia(TIDY_WIDE).addEventListener('change', () => { if (state.app && renderedApp === state.app && !OWN_WIDE.has(state.app)) render(state.app); });
-const OWN_WIDE = new Set<AppId>(['fleet', 'hamplus', 'cb', 'gmrs', 'hd', 'cell', 'atsc', 'uat', 'js8', 'settings', 'transmit', 'troll', 'firmware', 'spectrum']);
+/** FORK: a page tidied for a wide screen is put back when the window gets narrow, and tidied when it grows, without a redraw (Dispatch and the pages with a wide layout of their own redraw themselves). */
+matchMedia(TIDY_WIDE).addEventListener('change', e => {
+  if (!state.app || renderedApp !== state.app || OWN_WIDE.has(state.app)) return;
+  if (e.matches) tidy($('view'), state.app, true); else untidy($('view'));
+  if (state.app === 'sat') geo?.invalidate();
+});
+const OWN_WIDE = new Set<AppId>(['fleet', 'hamplus', 'cb', 'gmrs', 'hd', 'cell', 'atsc', 'uat', 'settings', 'transmit', 'troll', 'firmware', 'spectrum']);
 
 function renderLauncher(view: HTMLElement): void {
   view.innerHTML = `
