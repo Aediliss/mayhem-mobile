@@ -1687,7 +1687,9 @@ for "or later" first.
   hears is coming down, to about 1 km: once a balloon, again when that place moves far or after an hour, never about where you are and never for
   a recording. Without an answer the forecast works as before. Scored on SondeHub's tracks of the first four US balloons down on the evening of 23 Dec 2026, first
   heard falling at 20 km, how far off the landing was at 10 km up, without → with: 10 → 6, 31 → 2, 14 → 3, 15 → 1 km. Above the height where a
-  balloon still falls oddly (one hung on at 15-20 km) it stays tens of kilometers off either way.
+  balloon still falls oddly (one hung on at 15-20 km) it stays tens of kilometers off either way. The balloon this radio followed, compared with where SondeHub last had it
+  (830 m up): from 10 km up 42 → 7 km off, from 5 km 14 → 2, from 3 km 5 → 1. Heard down to about 4 km up. The chase screen was checked with its recording: signal lost, no internet, phone and
+  laptop size. Hardware, not yet run: a chase to the balloon itself.
 - **Ham apps: what a listener ran into** (`web/test/ham-suite.test.ts`): Repeaters hears again after a visit to another app (its receiver kept
   the other app's centre frequency). Satellites: packets and FUNcube frames reach the screen, a tap or a hand tune moves the receiver
   and keeps its place while Doppler is followed, a weather bird's wide filter does not stay on, the 9600 Bd list sets FM
