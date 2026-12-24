@@ -24,7 +24,7 @@
 <a class="go second" href="/mayhem-pi.crt">1. Download this Pi's certificate</a>
 <details id="ios"><summary>iPhone or iPad</summary><ol>
   <li>Open this page in Safari, tap step 1 and allow the download.</li>
-  <li>Settings, General, VPN &amp; Device Management: tap Mayhem Pi, then Install.</li>
+  <li>Settings, General, VPN &amp; Device Management: tap Mayhem Pi. Before Install, open More Details and compare the SHA-256 fingerprint (see below).</li>
   <li>Settings, General, About, Certificate Trust Settings: turn on Mayhem Pi.</li>
 </ol></details>
 <details id="android"><summary>Android</summary><ol>
@@ -36,7 +36,7 @@
   <li>Double-click Mayhem Pi in the list, open Trust and choose Always Trust.</li>
 </ol></details>
 <a class="go" href="https://{{NAME}}/">2. Open Mayhem Mobile</a>
-<p><small>The certificate can only vouch for {{HOST}}.local and private network addresses, not for any site on the internet. Its SHA-256 fingerprint, which the installer also printed: {{PRINT}}</small></p>
+<p><small>On a network you share with people you do not trust, check the certificate first: its SHA-256 fingerprint, as your device shows it, must match the one the installer printed on the Pi. Do not go by this page alone, which someone on the network could imitate. This Pi's certificate can only vouch for {{HOST}}.local and private network addresses. This page says its fingerprint is {{PRINT}}</small></p>
 </main>
 <script>
   const ua = navigator.userAgent;
