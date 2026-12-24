@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import mayhem_pi as mp
@@ -288,6 +289,34 @@ class UpdateTest(unittest.TestCase):
             self.assertEqual((dst / 'current/index.html').read_text(), 'two')
             self.assertEqual(sorted(p.name for p in dst.iterdir()), ['current', 'ddd4444'])
             srv.shutdown()
+
+    def test_a_busy_server_is_tried_again_and_a_missing_file_is_not(self):
+        asked = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.path)
+                n = asked.count(self.path)
+                if self.path == '/drops' and n == 1:
+                    return   # hangs up without a word
+                code = 404 if self.path == '/missing' else 503 if self.path == '/down' or n < 3 else 200
+                self.send_response(code)
+                self.end_headers()
+                self.wfile.write(b'ok')
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f'http://127.0.0.1:{srv.server_port}'
+        with unittest.mock.patch.object(update_site, 'WAITS', (0, 0, 0)):
+            self.assertEqual(update_site.get(base + '/busy'), b'ok')
+            self.assertEqual(update_site.get(base + '/drops'), b'ok')
+            for path, tries in (('/missing', 1), ('/down', 4)):
+                with self.assertRaises(OSError):
+                    update_site.get(base + path)
+                self.assertEqual(asked.count(path), tries)
+        srv.shutdown()
 
 
 if __name__ == '__main__':

@@ -59,7 +59,7 @@ install -d "$APP"
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]:-/nonexistent/x}")")
 for f in $FILES; do
   if [ -e "$here/$f" ]; then install -m 644 "$here/$f" "$APP/$f"
-  else curl -fsSL "$RAW/$f" -o "$APP/$f.new" && mv "$APP/$f.new" "$APP/$f"; fi
+  else curl -fsSL --retry 5 "$RAW/$f" -o "$APP/$f.new" && mv "$APP/$f.new" "$APP/$f"; fi
 done
 chmod 755 "$APP/hotspot.sh"
 id mayhem-pi >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin mayhem-pi
@@ -72,7 +72,7 @@ modprobe -r dvb_usb_rtl28xxu 2>/dev/null || true
 udevadm control --reload && udevadm trigger --subsystem-match=usb || true
 
 say "The app"
-runuser -u mayhem-pi -- python3 "$APP/update_site.py" "$DATA/site" || [ -e "$DATA/site/current" ] || die "the app could not be downloaded"
+runuser -u mayhem-pi -- python3 "$APP/update_site.py" "$DATA/site" || [ -e "$DATA/site/current" ] || die "the app could not be downloaded. Run the same command again in a few minutes."
 
 cat > /etc/systemd/system/mayhem-pi.service <<UNIT
 [Unit]
