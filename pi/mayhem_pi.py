@@ -305,6 +305,7 @@ class Station:
     def __init__(self, make_dongle, host):
         self.make, self.host = make_dongle, host
         self.ws = None
+        self.leave = asyncio.Event()    # set when that page's session must end
         self.page = ''                  # which page that is, by the id it made up
         self.free = asyncio.Lock()
         self.sent = self.left_out = 0
@@ -317,19 +318,24 @@ class Station:
             return
         if self.ws:
             self.ws.close(TAKEN, 'another device took the radio')
-            self.ws.w.close()           # its reader ends, and with it the session holding the lock
+            self.ws.w.close()
+            # a phone that is asleep reads nothing, so its socket can take half a minute to finish closing: the session
+            # is told to end now, and what is left of the connection is dropped shortly after
+            self.leave.set()
+            asyncio.get_running_loop().call_later(2, self.ws.w.transport.abort)
         self.ws, self.page = ws, page
+        self.leave = leave = asyncio.Event()
         async with self.free:
             if self.ws is not ws:       # a third page came while this one waited
                 return
             try:
-                await self.session(ws)
+                await self.session(ws, leave)
             finally:
                 self.settings = None
                 if self.ws is ws:
                     self.ws = None
 
-    async def session(self, ws):
+    async def session(self, ws, gone):
         loop = asyncio.get_running_loop()
         try:
             dongle = await asyncio.to_thread(self.make)
@@ -337,7 +343,6 @@ class Station:
             log('radio:', e)
             ws.close(FAILED, str(e))
             return
-        gone = asyncio.Event()
         missing = 0                     # samples left out since the last buffer sent
         after = []                      # [buffers still to pass, message]: samples in flight when a retune landed
 

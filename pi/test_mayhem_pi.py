@@ -188,11 +188,20 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await same.recv())['type'], 'hello')
         same.w.close()
 
+    async def test_a_page_that_reads_nothing_does_not_keep_the_radio(self):
+        asleep = await Page.dial(self)
+        asleep.send(SET)
+        await asleep.until('samples')
+        await asyncio.sleep(1.5)                                        # its socket fills up
+        b = await Page.dial(self)
+        self.assertEqual((await b.recv())['type'], 'hello')
+        b.w.close()
+
     async def test_a_refused_setting_does_not_stop_the_rest(self):
         p = await Page.dial(self)
         await p.recv()
         p.send(SET)
-        await p.until('samples')
+        await p.until('tuned')                                          # that one's word, so the next is the one asked for below
         Dongle.refuse = 'set_sample_rate'
         try:
             p.send({**SET, 'rate': 2_400_000, 'freq': 101_000_000})
@@ -206,6 +215,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         p.send({**SET, 'rate': 2_400_000, 'freq': 101_000_000})         # asked again, it is tried again
         self.assertEqual((await p.until('rate'))[-1]['hz'], 2_400_000)
         await p.until('samples')
+        await asyncio.sleep(0.05)                                       # the first samples can beat the note of it
         self.assertEqual(self.station.settings['rate'], 2_400_000)
         p.w.close()
 
