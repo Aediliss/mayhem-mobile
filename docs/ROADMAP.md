@@ -1788,3 +1788,9 @@ for "or later" first.
   supply's whistle that wanders by kilohertz was logged as talking for minutes. A transmitter's carrier holds most of its signal's power (0.8 to 0.97 measured on
   real ones), the whistle 0.07 to 0.27; under 0.3 it is no station. A 30 s recording replayed from ten starting points: the whistle passed once before, never now, and the real
   transmission in it was kept to the second. CB is unchanged.
+- **A radio on a Raspberry Pi** (`pi/`, `web/src/piradio.ts`; `pi/test_mayhem_pi.py`, `web/test/piradio.test.ts`): the Pi serves the app over https and the samples of its
+  RTL-SDR over a WebSocket, so a phone or laptop on its Wi-Fi opens the app with a radio already connected. An iPhone, which has no WebUSB, gets one this way. All
+  decoding stays in the browser. Made for the HackerGadgets RTL-SDR / LoRa / GPS / RTC hat; any RTL-SDR should do. Its LoRa radio and GPS are left alone. The last
+  device to connect has the radio; samples the network cannot carry are left out and counted. Checked in Chromium with WebUSB removed, against a simulated dongle: 2.4 Msps sustained on the
+  same machine, FM audio, a second device taking over. Hardware, not yet run: everything on a Pi. Try first: `install.sh` on Raspberry Pi OS; FM and Flights on an
+  iPhone and an Android phone, watching for "radio lost" in the log at 2.4 Msps over Wi-Fi; HF below 24 MHz; the hotspot away from home; the clock after a restart without a network.

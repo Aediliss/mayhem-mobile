@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mayhem Mobile on {{HOST}}</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #070a12; color: #d7deea; font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 36rem; margin: 0 auto; padding: 24px 18px 48px; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; }
+  a.go { display: block; text-align: center; margin: 14px 0; padding: 14px; border-radius: 10px; background: #1fd1a5; color: #04120e; font-weight: 700; text-decoration: none; }
+  a.go.second { background: none; color: #1fd1a5; border: 1px solid #1fd1a5; }
+  details { border-top: 1px solid #1d2638; padding: 12px 0; }
+  summary { font-weight: 600; cursor: pointer; min-height: 28px; }
+  li { margin: 6px 0; }
+  small { color: #93a0b5; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+<h1>Mayhem Mobile on {{HOST}}</h1>
+<p>Do step 1 once on each phone or computer. After that, just open the app.</p>
+<a class="go second" href="/mayhem-pi.crt">1. Download this Pi's certificate</a>
+<details id="ios"><summary>iPhone or iPad</summary><ol>
+  <li>Open this page in Safari, tap step 1 and allow the download.</li>
+  <li>Settings, General, VPN &amp; Device Management: tap Mayhem Pi, then Install.</li>
+  <li>Settings, General, About, Certificate Trust Settings: turn on Mayhem Pi.</li>
+</ol></details>
+<details id="android"><summary>Android</summary><ol>
+  <li>Tap step 1 to download the file.</li>
+  <li>In Settings, search for "CA certificate", choose Install anyway and pick the file.</li>
+</ol></details>
+<details id="mac"><summary>Mac</summary><ol>
+  <li>Click step 1, then open the downloaded file. Keychain Access opens.</li>
+  <li>Double-click Mayhem Pi in the list, open Trust and choose Always Trust.</li>
+</ol></details>
+<a class="go" href="https://{{NAME}}/">2. Open Mayhem Mobile</a>
+<p><small>The certificate can only vouch for {{HOST}}.local and private network addresses, not for any site on the internet. Its SHA-256 fingerprint, which the installer also printed: {{PRINT}}</small></p>
+</main>
+<script>
+  const ua = navigator.userAgent;
+  const id = /iPhone|iPad/.test(ua) ? 'ios' : /Android/.test(ua) ? 'android' : /Macintosh/.test(ua) ? (navigator.maxTouchPoints > 1 ? 'ios' : 'mac') : '';
+  if (id) document.getElementById(id).open = true;
+</script>
+</body>
+</html>
