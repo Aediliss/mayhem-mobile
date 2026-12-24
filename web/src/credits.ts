@@ -21,6 +21,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "BLE RX, proc_btlerx: Jared Boone, Furrtek, Shao, TJ Baginski"],
   [false, "TPMS, proc_tpms, tpms_packet: Jared Boone, Mark Thompson"],
   [false, "Sondes, frame formats after the RS radiosonde decoders by zilog80 (rs1729/RS) and radiosonde_auto_rx (Project Horus: Mark Jessop and contributors); Mayhem's sonde app (proc_sonde, sonde_packet): Furrtek and Mayhem contributors"],
+  [false, "Wind forecast for a weather balloon's landing: Open-Meteo.com (CC BY 4.0), from national weather services' models"],   // FORK
   [false, "Trains, end-of-train field layout and BCH check after PyEOT by Eric Reuter; the PTC waveform worked out from recordings"],
   [false, "Repeater signaling (HAM+) · MDC-1200 receive after the frame layout of the Mayhem ui_mdc_tx transmitter (Mayhem contributors, GPL-3.0); FleetSync receive after the frame layout of the fsync library by Matthew Kaufman (GPL-2.0); selcall after the published ZVEI, CCIR, EEA and EIA tone tables"],
   [false, "ACARS, proc_acars, acars_app: Jared Boone, Furrtek · bit decision after acarsdec by Thierry Leconte"],
