@@ -16489,7 +16489,7 @@ async function drawRadioList(): Promise<void> {
       + (on ? '<span class="rp-inuse">IN USE</span>' : held[i] ? `<span class="rp-inuse">PANEL ${held[i]}</span>` /* FORK */ : `<button class="chip primary" data-rpuse="${i}">USE</button>`)
       + `<button class="chip" data-rpforget="${i}" title="this site forgets the radio; the chooser asks again next time">FORGET</button></div>`;
   }).join('');
-  box.innerHTML = `<div class="rp-devs"><div class="rp-devh"><b>RADIOS</b><small>${ds.length ? 'plugged in and allowed on this site · USE switches with no chooser' : 'none allowed on this site yet'}</small><button class="chip" data-rpadd>ADD A RADIO</button>${deck || !('usb' in navigator) ? '' : '<button class="chip" data-rpmulti>SEVERAL AT ONCE</button>' /* FORK */}</div>${rows}</div>`;
+  box.innerHTML = `<div class="rp-devs"><div class="rp-devh"><b>RADIOS</b><small>${ds.length ? 'plugged in and allowed on this site · USE switches with no chooser' : 'none allowed on this site yet'}</small>${'usb' in navigator ? '<button class="chip" data-rpadd>ADD A RADIO</button>' : '' /* FORK */}${deck || !('usb' in navigator) ? '' : '<button class="chip" data-rpmulti>SEVERAL AT ONCE</button>' /* FORK */}</div>${rows}</div>`;
   box.onclick = async e => {
     const t = e.target as HTMLElement;
     const use = t.closest<HTMLElement>('[data-rpuse]'), fg = t.closest<HTMLElement>('[data-rpforget]');
