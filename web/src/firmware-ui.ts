@@ -3,6 +3,7 @@
  * DFU recovery for a HackRF that will not start. The progress view follows hackrf.app's firmware manager; the work
  * itself is in firmware.ts and firmware-flow.ts.
  */
+import { withDeaf } from './firmware-fpga.js';   // FORK
 import {
   DFU_PID, DFU_VID, HACKRF_PID, HACKRF_VID, KIND_BOARD, MAYHEM_SERIAL_PID, NETRF_CHUNK, RELEASES_URL, WONT_BOOT_URL, ZADIG_URL,
   HackRfFlasher, checkImage, checkRestore, dfuDownload, fetchPackage, fetchVersions, identify, isTar, lpcHeaderOk, makeZip,
@@ -371,7 +372,7 @@ export class FirmwareUi {
       this.apps = { version, pkg, kind: n.dev.board.kind /* FORK */ };
       const label = `Mayhem ${version} (${channel})${withNetrf ? ' with iPhone support' : ''}`;
       const warning = this.ident?.netrfRunning && !withNetrf ? 'iPhone support (NetRF) is on it now. This update puts back the stock HackRF mode, so an iPhone can no longer use it. Choose an update + IPHONE SUPPORT to keep it.' : undefined;
-      return runFlash(n.f, n.dev, { label, kind: 'mayhem', warning, build: () => ({ img }) }, this.hooks());
+      return runFlash(n.f, n.dev, { label, kind: 'mayhem', warning: await withDeaf(img, warning) /* FORK */, build: () => ({ img }) }, this.hooks());
     });
   }
 
@@ -401,7 +402,7 @@ export class FirmwareUi {
       else this.apps = null;
       const c = checkImage(img, n.dev.board);
       if (!c.ok) return { ok: false, written: 'nothing', title: 'Not written', detail: `${c.reason} Nothing was written.`, next: 'none' };
-      return runFlash(n.f, n.dev, { label: `your file ${file.name}`, kind: 'mayhem', build: () => ({ img }) }, this.hooks());
+      return runFlash(n.f, n.dev, { label: `your file ${file.name}`, kind: 'mayhem', warning: await withDeaf(img) /* FORK */, build: () => ({ img }) }, this.hooks());
     });
   }
 
