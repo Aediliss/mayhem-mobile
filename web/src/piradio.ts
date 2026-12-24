@@ -64,13 +64,17 @@ export class PiRadio extends RtlSdr {
   retryMs = 1_500;
 
   constructor(dev: USBDevice, private readonly out: RadioEvents,
-              private readonly dial: () => SocketLike = () => new WebSocket(new URL('./iq', location.href.replace(/^http/, 'ws')))) {
+              private readonly dial: (query: string) => SocketLike = q => new WebSocket(new URL(`./iq${q}`, location.href.replace(/^http/, 'ws')))) {
     super(dev, out);
   }
 
+  /** This page, so the Pi can tell it coming back from another device; and whether it has had the radio already. */
+  private readonly me = Math.random().toString(36).slice(2, 12);
+  private had = false;
+
   override async open(): Promise<void> {
     this.halt = false; this.end = null; this.told = '';
-    const s = this.sock = this.dial();
+    const s = this.sock = this.dial(`?id=${this.me}${this.had ? '&again=1' : ''}`);   // coming back by itself never takes it from someone else
     s.binaryType = 'arraybuffer';
     await new Promise<void>((ok, no) => {
       const t = setTimeout(() => { this.sock = null; s.close(); no(new Error('the Pi did not answer')); }, OPEN_MS);
@@ -85,7 +89,7 @@ export class PiRadio extends RtlSdr {
         if (this.sock !== s) return;
         if (typeof e.data !== 'string') { this.samples(e.data as ArrayBuffer); return; }
         const m = JSON.parse(e.data) as Down;
-        if (m.type === 'hello') { clearTimeout(t); this.hello(m); ok(); } else this.news(m);
+        if (m.type === 'hello') { clearTimeout(t); this.had = true; this.hello(m); ok(); } else this.news(m);
       };
     });
   }

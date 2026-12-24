@@ -43,6 +43,9 @@ export const SAME_EVENTS: Record<string, string> = {
   LEW: 'Law Enforcement Warning', LAE: 'Local Area Emergency', HMW: 'Hazardous Materials Warning',
   NUW: 'Nuclear Power Plant Warning', RHW: 'Radiological Hazard Warning', SPW: 'Shelter in Place Warning',
   TOE: '911 Telephone Outage Emergency', NMN: 'Network Message Notification',
+  // FORK: codes in use since 2017 or later, and the ones a station's own transmitters send
+  SQW: 'Snow Squall Warning', SSW: 'Storm Surge Warning', SSA: 'Storm Surge Watch', BLU: 'Blue Alert', MEP: 'Missing and Endangered Persons',
+  NIC: 'National Information Center', TXB: 'Transmitter Backup On', TXF: 'Transmitter Carrier Off', TXO: 'Transmitter Carrier On', TXP: 'Transmitter Primary On',
 };
 
 export interface SameLocation { code: string; portion: number; state: string; county: string }

@@ -25,6 +25,8 @@ export class Tx {
   gain = 20;
   amp = false;
   needsPrompt = true;
+  /** FORK: why nothing may be sent from this page at all; empty when it may. */
+  blocked = '';
   onStatus: (s: string) => void = () => {};
 
   constructor(private radioGetter: () => TxRadio | null) {
@@ -34,6 +36,7 @@ export class Tx {
   acknowledgeSafety(): void { this.needsPrompt = false; }
 
   private begin(label: string, freqHz: number, rateHz: number, offsetHz: number, fill: (buf: Int8Array) => number, txVgaDb = this.gain, amp = this.amp): boolean {
+    if (this.blocked) { this.onStatus(this.blocked); return false; }   // FORK
     if (!this.enabled) { this.onStatus('transmit is switched off in Settings'); return false; }
     if (this.needsPrompt) { this.onStatus('confirm the safety prompt first'); return false; }
     const radio = this.radioGetter();

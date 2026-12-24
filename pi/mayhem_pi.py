@@ -35,7 +35,7 @@ import threading
 import time
 from email.utils import formatdate
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 HERE = Path(__file__).resolve().parent
 TAKEN, FAILED = 4001, 4002          # close codes, as in piradio.ts
@@ -202,35 +202,44 @@ class Tuning:
         self.thread = None
 
     def apply(self, want):
-        """Make it so. Returns (rate changed, frequency changed)."""
-        d, now = self.d, self.now
+        """Make it so. Returns (frequency changed, what the dongle refused or None). A refused setting stays as it was
+        and the rest still land; whatever happens, the dongle is read again afterwards."""
+        d, now, refused = self.d, self.now, []
+
+        def put(names, *calls):
+            try:
+                for c in calls:
+                    d.call(*c)
+            except RadioError as e:
+                refused.append(e)
+                return False
+            now.update((k, want[k]) for k in names)
+            return True
         new = {k for k in want if now.get(k) != want[k]}
         if 'rate' in new:
             self.halt()                 # so nothing sampled at the old rate can follow the word that it changed
-            d.call('set_sample_rate', want['rate'])
-        if 'ppm' in new and (want['ppm'] or 'ppm' in now):
-            d.call('set_freq_correction', want['ppm'])      # librtlsdr refuses the value it already has (0 at open)
-        if 'direct' in new and (want['direct'] or 'direct' in now):
-            d.call('set_direct_sampling', 2 if want['direct'] else 0)   # 2: the Q branch, where these boards put HF
-            new |= {'freq', 'gain'}     # leaving it sets the tuner up afresh
-        if 'freq' in new:
-            d.call('set_center_freq', want['freq'])
+            put(['rate'], ('set_sample_rate', want['rate']))
+        if 'ppm' in new:                # librtlsdr refuses the value it already has (0 at open)
+            put(['ppm'], *([('set_freq_correction', want['ppm'])] if want['ppm'] or 'ppm' in now else []))
+        if 'direct' in new:             # 2: the Q branch, where these boards put HF
+            told = want['direct'] or 'direct' in now
+            if put(['direct'], *([('set_direct_sampling', 2 if want['direct'] else 0)] if told else [])) and told:
+                new |= {'freq', 'gain'}     # leaving it sets the tuner up afresh
+        moved = 'freq' in new and put(['freq'], ('set_center_freq', want['freq']))
         if 'gain' in new and not want['direct']:
-            d.call('set_tuner_gain_mode', 0 if want['gain'] < 0 else 1)
-            if want['gain'] >= 0:
-                d.call('set_tuner_gain', want['gain'])
+            put(['gain'], ('set_tuner_gain_mode', 0 if want['gain'] < 0 else 1),
+                *([('set_tuner_gain', want['gain'])] if want['gain'] >= 0 else []))
         if 'rtlAgc' in new:
-            d.call('set_agc_mode', int(want['rtlAgc']))
+            put(['rtlAgc'], ('set_agc_mode', int(want['rtlAgc'])))
         if 'bias' in new:
-            d.call('set_bias_tee', int(want['bias']))
-        self.now = want
+            put(['bias'], ('set_bias_tee', int(want['bias'])))
         if self.thread is None:
             self.stopping = False
             # about 30 buffers a second at any rate, in the 16 KiB steps USB likes
-            size = max(1, min(8, round(want['rate'] * 2 / 30 / 16384))) * 16384
+            size = max(1, min(8, round(now.get('rate', want['rate']) * 2 / 30 / 16384))) * 16384
             self.thread = threading.Thread(target=self.reader, args=(size,), daemon=True)
             self.thread.start()
-        return 'rate' in new, 'freq' in new
+        return moved, refused[0] if refused else None
 
     def close(self):
         self.halt()
@@ -296,26 +305,37 @@ class Station:
     def __init__(self, make_dongle, host):
         self.make, self.host = make_dongle, host
         self.ws = None
+        self.leave = asyncio.Event()    # set when that page's session must end
+        self.page = ''                  # which page that is, by the id it made up
         self.free = asyncio.Lock()
         self.sent = self.left_out = 0
         self.settings = None
 
-    async def serve(self, ws):
+    async def serve(self, ws, page='', again=False):
+        # a page coming back by itself (a phone waking up) does not take the radio from whoever has it since
+        if self.ws and again and page != self.page:
+            ws.close(TAKEN, 'another device has the radio')
+            return
         if self.ws:
             self.ws.close(TAKEN, 'another device took the radio')
-            self.ws.w.close()           # its reader ends, and with it the session holding the lock
-        self.ws = ws
+            self.ws.w.close()
+            # a phone that is asleep reads nothing, so its socket can take half a minute to finish closing: the session
+            # is told to end now, and what is left of the connection is dropped shortly after
+            self.leave.set()
+            asyncio.get_running_loop().call_later(2, self.ws.w.transport.abort)
+        self.ws, self.page = ws, page
+        self.leave = leave = asyncio.Event()
         async with self.free:
             if self.ws is not ws:       # a third page came while this one waited
                 return
             try:
-                await self.session(ws)
+                await self.session(ws, leave)
             finally:
                 self.settings = None
                 if self.ws is ws:
                     self.ws = None
 
-    async def session(self, ws):
+    async def session(self, ws, gone):
         loop = asyncio.get_running_loop()
         try:
             dongle = await asyncio.to_thread(self.make)
@@ -323,7 +343,6 @@ class Station:
             log('radio:', e)
             ws.close(FAILED, str(e))
             return
-        gone = asyncio.Event()
         missing = 0                     # samples left out since the last buffer sent
         after = []                      # [buffers still to pass, message]: samples in flight when a retune landed
 
@@ -374,13 +393,14 @@ class Station:
                         await asyncio.sleep(0)
                         rate = want['rate']
                         ws.json({'type': 'rate', 'hz': rate})
-                    try:
-                        _, moved = await asyncio.to_thread(tuning.apply, want)
-                    except RadioError as e:
-                        log('radio:', e)
-                        ws.json({'type': 'error', 'message': str(e)})
-                        continue
-                    self.settings = want
+                    moved, refused = await asyncio.to_thread(tuning.apply, want)
+                    if refused:
+                        log('radio:', refused)
+                        ws.json({'type': 'error', 'message': str(refused)})
+                    if tuning.now.get('rate', rate) != rate:    # refused: the samples are still at the old one
+                        rate = tuning.now['rate']
+                        ws.json({'type': 'rate', 'hz': rate})
+                    self.settings = dict(tuning.now)
                     if moved:
                         after[:] = [[1, {'type': 'tuned', 'hz': want['freq']}]]
 
@@ -417,6 +437,7 @@ class Certificates:
 
     def __init__(self, folder, host):
         self.dir, self.host = Path(folder), host
+        self.shown = ''
         self.ca, self.cert = self.dir / f'ca-{host}.crt', self.dir / f'server-{host}.pem'
 
     def openssl(self, *a, stdin=None):
@@ -456,7 +477,10 @@ class Certificates:
         return True
 
     def fingerprint(self):
-        return self.openssl('x509', '-in', self.ca, '-noout', '-fingerprint', '-sha256').strip().split('=', 1)[-1]
+        """Shown on every visit to the welcome page, so worked out once: openssl is slow on a Pi and holds up the radio."""
+        if not self.shown:
+            self.shown = self.openssl('x509', '-in', self.ca, '-noout', '-fingerprint', '-sha256').strip().split('=', 1)[-1]
+        return self.shown
 
 
 # ---- http ------------------------------------------------------------------------------------------------------
@@ -515,7 +539,8 @@ class Server:
             s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
             s.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 15_000)   # a phone that walked off lets go of the radio
-        await self.station.serve(WebSocket(r, w))
+        q = parse_qs(urlsplit(target).query)
+        await self.station.serve(WebSocket(r, w), q.get('id', [''])[0][:40], q.get('again') == ['1'])
 
     async def app(self, w, send, target, h):
         path = unquote(urlsplit(target).path)

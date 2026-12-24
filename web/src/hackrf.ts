@@ -168,6 +168,8 @@ export class HackRf implements Radio {
       this.ev.onLog(`HackRF error: ${(e as Error).message}`);
       this.ev.onStatus(`HackRF stopped: ${(e as Error).message}`);
     } finally {
+      // FORK: a transmission queued as the radio went down never starts, and whoever asked is told, or the screen says TX for good
+      const never = this.txJob; this.txJob = null; never?.onDone('the radio stopped before it could transmit');
       try { await this.setTransceiverMode(MODE_OFF); } catch { /* device may be gone */ }
       // Never leave DC on the antenna port after we let go of the radio.
       if (this.biasT || (this.applied as RxSettings | null)?.bias) { try { await this.setAntennaPower(false); } catch { /* gone */ } }

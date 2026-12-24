@@ -89,6 +89,8 @@ export function aisChannel(freqHz?: number): 'A' | 'B' {
 
 /** The bytes or text one event becomes in a format; empty when the format has nothing to say about it. */
 export function formatEvent(fmt: WsFormat, ev: DecodeEvent, sbs?: SbsEncoder): (string | Uint8Array)[] {
+  // a recording is not what is on the air now, and only the JSON has room to say so: feeders would pass it on as live
+  if (ev.recorded && fmt !== 'jsonl') return [];
   const when = new Date(ev.t);
   switch (fmt) {
     case 'jsonl': return [JSON.stringify(ev) + '\n'];

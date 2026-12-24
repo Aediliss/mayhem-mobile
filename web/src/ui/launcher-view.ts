@@ -40,7 +40,7 @@ export function mountLauncher(root: HTMLElement, d: LauncherDeps): void {
   };
   const group = (id: string, title: string, apps: (LaunchApp & { cat: string })[], foldable = true) => {
     const shut = foldable && d.prefs.folded.has(id);
-    return `<section class="fl-g${shut ? ' shut' : ''}" data-g="${id}"><button class="fl-h" data-fold="${id}"${foldable ? '' : ' disabled'} aria-expanded="${!shut}"><b>${esc(title)}</b><span>${apps.length}</span>${foldable ? '<i>▾</i>' : ''}</button>`
+    return `<section class="fl-g${shut ? ' shut' : ''}" data-g="${id}" data-apps="${apps.map(a => a.id).join(' ')}"><button class="fl-h" data-fold="${id}"${foldable ? '' : ' disabled'} aria-expanded="${!shut}"><b>${esc(title)}</b><span>${apps.length}</span>${foldable ? '<i>▾</i>' : ''}</button>`
       + (shut ? '' : `<div class="fl-tiles">${apps.map(tile).join('')}</div>`) + '</section>';
   };
   const draw = () => {

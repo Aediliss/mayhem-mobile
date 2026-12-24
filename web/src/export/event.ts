@@ -30,9 +30,11 @@ export interface DecodeEvent {
   hex?: string;
   bits?: number;
   data?: Record<string, unknown>;
+  /** Decoded from a recording being played, so `t` is not when it was on the air. Absent for a live radio. */
+  recorded?: true;
 }
 
-export interface EventContext { app: string; centerHz: number; freqHz?: number; now?: Date }
+export interface EventContext { app: string; centerHz: number; freqHz?: number; now?: Date; recorded?: boolean }
 
 type Row = Record<string, unknown>;
 const hexOf = (b: ArrayLike<number>) => Array.from(b, x => (x & 0xff).toString(16).padStart(2, '0')).join('');
@@ -48,6 +50,7 @@ export class EventAdapter {
       const b: Omit<DecodeEvent, 'kind'> = { t: (ctx.now ?? new Date()).toISOString(), app: ctx.app };
       if (ctx.centerHz) b.centerHz = ctx.centerHz;
       if (ctx.freqHz) b.freqHz = ctx.freqHz;
+      if (ctx.recorded) b.recorded = true;
       return b;
     };
     switch (m.type) {

@@ -26,6 +26,7 @@ class Dongle:
     log = []
     speed = 200           # buffers a second
     dies = False
+    refuse = None
 
     def __init__(self):
         self.stop = threading.Event()
@@ -36,6 +37,8 @@ class Dongle:
         self.log.append((name, value))
         if name == 'set_center_freq' and value == 13:
             raise mp.RadioError('set center freq 13 was refused (-1)')
+        if name == self.refuse:
+            raise mp.RadioError(f'{name} {value} was refused (-1)')
 
     def read(self, cb, size):
         self.log.append(('read', size))
@@ -57,10 +60,10 @@ class Dongle:
 class Page:
     """A browser's end of the socket."""
     @classmethod
-    async def dial(cls, t, origin=None):
+    async def dial(cls, t, origin=None, query=''):
         self = cls()
         self.r, self.w = await asyncio.open_connection('127.0.0.1', t.port, ssl=t.trust, server_hostname='testpi.local')
-        self.w.write(f'GET /iq HTTP/1.1\r\nHost: testpi.local\r\nOrigin: {origin or "https://testpi.local"}\r\nUpgrade: websocket\r\n'
+        self.w.write(f'GET /iq{query} HTTP/1.1\r\nHost: testpi.local\r\nOrigin: {origin or "https://testpi.local"}\r\nUpgrade: websocket\r\n'
                      f'Connection: Upgrade\r\nSec-WebSocket-Key: {base64.b64encode(b"x" * 16).decode()}\r\n\r\n'.encode())
         self.head = (await self.r.readuntil(b'\r\n\r\n')).decode()
         return self
@@ -172,6 +175,49 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.02)
         self.assertIsNone(self.station.ws)
         self.assertEqual(Dongle.log[-2:], [('set_bias_tee', 0), ('close', 0)])
+
+    async def test_a_page_coming_back_by_itself_takes_nothing(self):
+        a = await Page.dial(self, query='?id=a')
+        a.send(SET)
+        await a.until('samples')
+        late = await Page.dial(self, query='?id=b&again=1')
+        self.assertEqual(await late.recv(), ('close', mp.TAKEN))
+        a.send({**SET, 'freq': 99_000_000})
+        await a.until('tuned')                                          # a never noticed
+        same = await Page.dial(self, query='?id=a&again=1')             # its own old connection is no reason to refuse it
+        self.assertEqual((await same.recv())['type'], 'hello')
+        same.w.close()
+
+    async def test_a_page_that_reads_nothing_does_not_keep_the_radio(self):
+        asleep = await Page.dial(self)
+        asleep.send(SET)
+        await asleep.until('samples')
+        await asyncio.sleep(1.5)                                        # its socket fills up
+        b = await Page.dial(self)
+        self.assertEqual((await b.recv())['type'], 'hello')
+        b.w.close()
+
+    async def test_a_refused_setting_does_not_stop_the_rest(self):
+        p = await Page.dial(self)
+        await p.recv()
+        p.send(SET)
+        await p.until('tuned')                                          # that one's word, so the next is the one asked for below
+        Dongle.refuse = 'set_sample_rate'
+        try:
+            p.send({**SET, 'rate': 2_400_000, 'freq': 101_000_000})
+            got = await p.until('tuned')
+        finally:
+            Dongle.refuse = None
+        self.assertEqual([m['hz'] for m in got if isinstance(m, dict) and m['type'] == 'rate'], [2_400_000, 1_024_000])   # the real one last
+        self.assertTrue(any(isinstance(m, dict) and m['type'] == 'error' for m in got))
+        self.assertEqual(self.station.settings['rate'], 1_024_000)
+        await p.until('samples')                                        # and it is still being read
+        p.send({**SET, 'rate': 2_400_000, 'freq': 101_000_000})         # asked again, it is tried again
+        self.assertEqual((await p.until('rate'))[-1]['hz'], 2_400_000)
+        await p.until('samples')
+        await asyncio.sleep(0.05)                                       # the first samples can beat the note of it
+        self.assertEqual(self.station.settings['rate'], 2_400_000)
+        p.w.close()
 
     async def test_a_slow_network_leaves_samples_out_and_says_how_many(self):
         Dongle.speed = 3000
@@ -317,6 +363,72 @@ class UpdateTest(unittest.TestCase):
                     update_site.get(base + path)
                 self.assertEqual(asked.count(path), tries)
         srv.shutdown()
+
+
+class HotspotTest(unittest.TestCase):
+    """hotspot.sh against a stand-in for NetworkManager: `net` holds what the Wi-Fi is on, `known` whether home is in reach."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = d = Path(self.tmp.name)
+        (d / 'bin').mkdir()
+        (d / 'bin/nmcli').write_text('''#!/bin/bash
+cd "$STUB"; echo "$*" >> asked
+case "$*" in
+  *device*) n=$(cat net); [ -n "$n" ] && echo "wifi:connected:$n" || echo "wifi:disconnected:"; echo "ethernet:unavailable:" ;;
+  *"connection show") printf '802-3-ethernet:Wired\\n802-11-wireless:mayhem-hotspot\\n'; [ -e profile ] && echo 802-11-wireless:Home ;;
+  *"up mayhem-hotspot") echo mayhem-hotspot > net ;;
+  *"down mayhem-hotspot") [ -e known ] && echo Home > net || : > net ;;
+esac; exit 0
+''')
+        (d / 'bin/iw').write_text('''#!/bin/bash
+case "$*" in dev) printf 'phy#0\\n\\tInterface wlan0\\n' ;; *"station dump") cat "$STUB/stations" ;; esac
+''')
+        for f in ('nmcli', 'iw'):
+            (d / 'bin' / f).chmod(0o755)
+        for f in ('net', 'stations', 'profile'):
+            (d / f).write_text('')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def ticks(self, n):
+        for _ in range(n):
+            subprocess.run(['bash', Path(mp.__file__).with_name('hotspot.sh')], check=False, timeout=20,
+                           env={**os.environ, 'PATH': f'{self.d}/bin:{os.environ["PATH"]}', 'STUB': str(self.d), 'MAYHEM_RUN': str(self.d), 'MAYHEM_WAIT': '0'})
+        return (self.d / 'net').read_text().strip()
+
+    def test_started_away_from_home(self):
+        self.assertEqual(self.ticks(1), '')
+        self.assertEqual(self.ticks(1), 'mayhem-hotspot')
+
+    def test_a_router_restarting_does_not_trip_it(self):
+        (self.d / 'net').write_text('Home')
+        self.ticks(1)
+        (self.d / 'net').write_text('')
+        self.assertEqual(self.ticks(9), '')
+        (self.d / 'net').write_text('Home')
+        self.ticks(1)
+        (self.d / 'net').write_text('')
+        self.assertEqual(self.ticks(9), '')         # counted afresh
+        self.assertEqual(self.ticks(1), 'mayhem-hotspot')
+
+    def test_it_goes_home_once_nobody_is_on_it(self):
+        self.ticks(2)
+        (self.d / 'known').write_text('')
+        (self.d / 'stations').write_text('Station 02:00:00:00:00:01 (on wlan0)\n')
+        self.assertEqual(self.ticks(25), 'mayhem-hotspot')
+        (self.d / 'stations').write_text('')
+        self.assertEqual(self.ticks(19), 'mayhem-hotspot')
+        self.assertEqual(self.ticks(1), 'Home')
+
+    def test_with_nowhere_to_go_it_comes_back(self):
+        self.ticks(2)
+        self.assertEqual(self.ticks(20), 'mayhem-hotspot')
+        self.assertIn('down mayhem-hotspot', (self.d / 'asked').read_text())
+        (self.d / 'profile').unlink()
+        (self.d / 'asked').write_text('')
+        self.assertEqual(self.ticks(40), 'mayhem-hotspot')
+        self.assertNotIn('down', (self.d / 'asked').read_text())
 
 
 if __name__ == '__main__':

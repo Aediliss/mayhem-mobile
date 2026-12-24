@@ -579,7 +579,9 @@ export class ChatClient {
     } catch { throw new ChatError('net', "Couldn't reach Chat, check your connection"); }
     const j = await r.json().catch(() => ({})) as Record<string, unknown>;
     const code = String((j.error as { message?: unknown } | undefined)?.message ?? '');
-    if (!r.ok) throw new ChatError(r.status >= 400 && r.status < 500 ? 'auth' : 'net', r.status >= 500 ? "Chat isn't reachable right now" : "Couldn't sign in, try again", code);
+    // FORK: "too many requests" is the server being busy, not this sign-in being refused, so it must not sign anyone out
+    const busy = r.status === 408 || r.status === 429 || /TOO_MANY_ATTEMPTS|QUOTA_EXCEEDED|RESOURCE_EXHAUSTED/.test(code);
+    if (!r.ok) throw new ChatError(r.status >= 400 && r.status < 500 && !busy ? 'auth' : 'net', busy ? 'Chat is busy, try again in a minute' : r.status >= 500 ? "Chat isn't reachable right now" : "Couldn't sign in, try again", code);
     return j;
   }
 

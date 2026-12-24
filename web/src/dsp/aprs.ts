@@ -321,10 +321,16 @@ export class AprsDecoder implements IqProcessor {
     s.speed = sp; s.course = crs === 0 && sp === 0 ? undefined : crs % 360;
     s.symbol = body[6]; s.table = body[7];
     s.mice = MICE_MSG[bits];
-    let rest = body.slice(8);
-    if (rest[0] === '`' || rest[0] === "'") rest = rest.slice(rest[0] === '`' ? 5 : 3);   // Kenwood telemetry bytes
+    // FORK: the first byte says which kind of radio sent it and the last one or two which model; neither is the message.
+    // Only a whole field of hex digits is the old telemetry (two channels after `, five after ').
+    let rest = body.slice(8).replace(/[\r\n]+$/, '');
+    if (/^(`[\dA-F]{4}|'[\dA-F]{10})$/.test(rest)) return;
+    const kind = rest[0];
+    if (kind === '`' || kind === "'") rest = rest.slice(1).replace(/(_[ "#$%()0-9]|\|[34]|\([58]|:[48]| X|[\^*~]v)$/, '');
+    else if (kind === '>' || kind === ']') rest = rest.slice(1).replace(kind === '>' ? /[=^&]$/ : /=$/, '');
+    else if (kind === ' ') rest = rest.slice(1);
     const alt = rest.match(/^(.{3})\}/); if (alt) { let v = 0; for (const ch of alt[1]) v = v * 91 + (ch.charCodeAt(0) - 33); s.alt = v - 10000; rest = rest.slice(4); }
-    rest = rest.replace(/[\x00-\x1f\x7f]/g, '').replace(/[\]>_\^]$/, '').trim();
+    rest = rest.replace(/[\x00-\x1f\x7f]/g, '').trim();   // FORK: the model suffix went above
     if (rest) s.comment = rest;
   }
 }
@@ -334,8 +340,8 @@ function parseWx(t: string): AprsWx {
   const w: AprsWx = {};
   const cs = t.match(/^(\d{3})\/(\d{3})/); if (cs) { w.windDir = Number(cs[1]); w.windMph = Number(cs[2]); t = t.slice(7); }
   const num = (key: string, len: number): number | undefined => { const m = t.match(new RegExp(key + '(-?[\\d .]{' + len + '})')); if (!m || /\.{2}/.test(m[1])) return undefined; const v = Number(m[1].trim()); return Number.isFinite(v) ? v : undefined; };
-  const c = num('c', 3); if (c !== undefined) w.windDir = c;
-  const s = num('s', 3); if (s !== undefined) w.windMph = s;
+  // FORK: s is the wind speed only right after c; on its own it is snowfall
+  const wind = t.match(/c([\d. ]{3})s([\d. ]{3})/); if (wind) { if (/^\d{3}$/.test(wind[1])) w.windDir = Number(wind[1]); if (/^\d{3}$/.test(wind[2])) w.windMph = Number(wind[2]); }
   w.gustMph = num('g', 3); w.tempF = num('t', 3); w.rain1h = num('r', 3); w.rain24h = num('p', 3); w.rainMidnight = num('P', 3);
   const h = num('h', 2); if (h !== undefined) w.humidity = h === 0 ? 100 : h;
   const b = num('b', 5); if (b !== undefined) w.pressureMb = b / 10;

@@ -14,7 +14,7 @@ networks, and much more. One shared codebase ships three ways: a **web app** (We
   <a href="https://apps.apple.com/us/app/mayhem-mobile-sdr/id6831759452"><img src="docs/screenshots/buttons/ios.png" alt="iPhone, iPad and Mac on the App Store" height="56"></a>
 </p>
 
-<p align="center"><sub>GPL-3.0&nbsp; &middot; &nbsp;34 apps&nbsp; &middot; &nbsp;379 rtl_433 device protocols&nbsp; &middot; &nbsp;HackRF + RTL-SDR&nbsp; &middot; &nbsp;no account, nothing leaves the device</sub></p>
+<p align="center"><sub>GPL-3.0&nbsp; &middot; &nbsp;63 apps&nbsp; &middot; &nbsp;379 rtl_433 device protocols&nbsp; &middot; &nbsp;HackRF + RTL-SDR&nbsp; &middot; &nbsp;no account, nothing leaves the device</sub></p>
 
 Most of these apps were built here from the ground up, by reverse engineering the signals off the air nearby
 or from recorded samples collected around the world, writing each decoder from the waveform up. Some receivers

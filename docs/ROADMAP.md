@@ -1839,3 +1839,10 @@ for "or later" first.
   29 frame gives its published values; made-up advisories by all three ways through the decoder and the page in Chrome; empty, damaged and single ones give nothing. Not done: the older type 29 layout
   (DO-260A). On the air: 10 of 12 aircraft gave a selected heading and 9 an altitude (shown in whole hundreds of feet, as dialed);
   the level ones flew at the altitude selected. None sent autopilot modes: the 7 in a recording read with readsb say so themselves. No advisory, real or false, in about 5,000 frames; a real one is still to be heard.
+- **Bug hunt, December 2026** (`web/test/decoder-fixes.test.ts`, `session-fixes.test.ts`, `pi/test_mayhem_pi.py`): a list of findings by another agent, each checked against the code before it was mended.
+  Decoders: a wrong saved position no longer moves aircraft, and GNSS height no longer replaces the pressure altitude; METAR visibility in fractions; a DMR name stays with its radio; Mic-E type bytes and
+  `s` (snow) in APRS; ten newer SAME codes. Recording: STOP always stops, a retune starts a new file, a full disk says so, gaps are counted. Radios: antenna power goes off when the page or the session ends
+  (RTL-SDR), a PlutoSDR's transmitter is muted from the start, a queued send is told when the radio goes. Exports: recordings are marked and kept out of live feeds, one line per packet, MQTT notices a dead
+  link. Raspberry Pi: a phone coming back no longer takes the radio from the one in use, a refused setting no longer ends the stream, the hotspot waits longer before it takes over the Wi-Fi. Help: folded
+  groups dim with the radio, every app has a HOW IT WORKS, first steps on seven more. Left as is: surface positions, pre-emphasis, chat deletion. Verified: tests as named, the pages in Chrome. Hardware, not
+  yet run: bias tee off after closing the tab (RTL-SDR Blog, a meter on the port); a retune while recording; two phones on one Pi, one of them asleep; the hotspot away from home; AM HD on 1010 kHz with a HackRF.
