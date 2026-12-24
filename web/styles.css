@@ -5196,6 +5196,7 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
   .view.td .face .freq { font-size: 40px !important; padding: 0.2em 0 0.05em; }
   .view.td .face .leds { height: 8px; margin-top: 4px; }
   main#view.view.td.tdmap { grid-template-columns: minmax(0, 1fr) minmax(520px, 1.5fr); }
+  main#view.view.td.tdmap:has(> .visual.nowf) { grid-template-columns: minmax(0, 380px) minmax(520px, 1fr); grid-template-rows: minmax(0, 1fr); }   /* the waterfall put away: the map takes its room, at full height */
   .view.td .td-box { position: relative; flex: none; z-index: 12; margin: 0 0 8px; }
   .view.td .td-line { display: flex; align-items: center; gap: 10px; min-height: 36px; min-width: 0; }
   .view.td .td-line > * { margin: 0; }

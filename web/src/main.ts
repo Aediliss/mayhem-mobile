@@ -13158,7 +13158,7 @@ function sondeDetail(s: SondeRow, onMap: boolean): string {
   const fix = s.lat !== undefined && s.lon !== undefined;
   const t = s.timeS !== undefined ? `${String(Math.floor(s.timeS / 3600) % 24).padStart(2, '0')}:${String(Math.floor(s.timeS / 60) % 60).padStart(2, '0')}:${String(Math.floor(s.timeS % 60)).padStart(2, '0')} UTC` : undefined;
   const all = [
-    ...f('TYPE', s.model ?? s.type), ...f('FREQUENCY', `${(s.hz / 1e6).toFixed(4)} MHz`), ...f('SIGNAL', `+${s.level} dB`),
+    ...f('TYPE', s.model ?? s.type), ...f('FREQUENCY', `${(s.hz / 1e6).toFixed(4)} MHz`), ...f('SIGNAL', `+${Math.round(s.level) /* FORK */} dB`),
     ...f('FIRST HEARD', loraClock(s.firstMs)), ...f('LAST HEARD', loraClock(s.lastMs)), ...f('FRAMES', `${s.frames}`), ...f('FRAME NUMBER', s.frame !== undefined && `${s.frame}`),
     ...f('GPS TIME', t && (s.date ? `${s.date} ${t}` : t)), ...f('FLIGHT', sondePhase(s) /* FORK */),
     ...f('POSITION', fix && `${s.lat!.toFixed(5)}, ${s.lon!.toFixed(5)}`), ...f('FROM YOU', fix && sondeFromHere(s.lat!, s.lon!)),
@@ -13200,7 +13200,7 @@ function renderSondes(view: HTMLElement): void {
       <div id="sd-about">${SONDE_ABOUT}</div>
       </section>`;
   scope = attach(tunableScope('scope', 80, 70));
-  qa<HTMLButtonElement>('[data-sdview]', view).forEach(b => b.onclick = () => { sondeUi.view = b.dataset.sdview as typeof sondeUi.view; if (sondeUi.view !== 'map' && sondeUi.sel.includes(':')) sondeUi.sel = ''; /* FORK */ refreshSondes(true); });
+  qa<HTMLButtonElement>('[data-sdview]', view).forEach(b => b.onclick = () => { sondeUi.view = b.dataset.sdview as typeof sondeUi.view; sondeFitFor = ''; /* FORK */ if (sondeUi.view !== 'map' && sondeUi.sel.includes(':')) sondeUi.sel = ''; /* FORK */ refreshSondes(true); });
   qa<HTMLButtonElement>('[data-sdband]', view).forEach(b => b.onclick = () => sondeBand(b.dataset.sdband!));
   $('sd-info').onclick = () => { sondeUi.about = !sondeUi.about; refreshSondes(true); };
   $('sd-newpill').onclick = () => q('#sd-cards')?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -13222,14 +13222,13 @@ function renderSondes(view: HTMLElement): void {
     else if (what === 'map' && (past || hub)) { sondeUi.view = 'map'; refreshSondes(true); const at = past?.last ?? hub; if (past && past.pts.length > 1) { geo?.setFollow(false); geo?.fitTo([...past.pts.map(p => [p[0], p[1]] as [number, number]), ...(past.land ? [[past.land.lat, past.land.lon] as [number, number]] : [])], q('#sd-detail')?.offsetHeight ?? 0); } else if (at) geo?.center(at.lat, at.lon, 10); return; }   // FORK
     else if (what === 'chase') { const s = sondeUi.snap?.sondes.find(x => x.serial === sondeUi.sel); if (s) sondeChase(s); return; }   // FORK
     else if (what === 'map') {
-      sondeUi.view = 'map'; refreshSondes(true);
-      const s = sondeUi.snap?.sondes.find(x => x.serial === sondeUi.sel);
-      if (s && s.lat !== undefined && s.lon !== undefined) geo?.center(s.lat, s.lon, 11);
+      sondeFitFor = ''; sondeUi.view = 'map'; refreshSondes(true);   // FORK: sondeFit puts it above the details
       return;
     } else if (what === 'cards') sondeUi.view = 'sondes';
     refreshSondes(true);
   };
   view.classList.toggle('sondefull', sondeUi.full);
+  sondeFitFor = '';   // FORK
   geo = new GeoMap($('sd-map'), { home: state.home, start: mapStart(state.home), onPick: id => { if (id.startsWith('site:') || id.startsWith('end:')) return; /* FORK */ sondeUi.sel = id.replace(/^(land|burst):/, ''); refreshSondes(true); }, log });
   flightLog.load();   // FORK
   // FORK: a chase the page was closed under (a phone does that behind the map app) can be taken up again; one under way stays up
@@ -13265,6 +13264,30 @@ function sondePill(): void {
   const fresh = Array.from(el.querySelectorAll<HTMLElement>('[data-fk]')).filter(c => Number(c.dataset.fms) > loraFollow.sondes).length;
   pill.textContent = fresh > 0 ? `↑ ${fresh} NEW` : '↑ NEWEST';
   pill.hidden = false;
+}
+/**
+ * FORK: the map goes to the balloons our radio hears (the picked one, else all heard in the last 15 min), their landing
+ * places and you: when the tab opens, when another balloon is heard and when one is picked. In between it stays where it was put.
+ */
+let sondeFitFor = '';
+function sondeFit(withPos: SondeRow[], picked: SondeRow | undefined, now: number): void {
+  if (!geo || !withPos.length || sondeUi.sel.includes(':')) return;
+  const recent = withPos.filter(s => now - s.lastMs < 900_000);
+  const show = picked && withPos.includes(picked) ? [picked] : recent.length ? recent : withPos;
+  const want = picked ? `pick ${picked.serial}` : show.map(s => s.serial).sort().join(' ');
+  if (want === sondeFitFor) return;
+  const closed = !picked && sondeFitFor.startsWith('pick '), gone = !picked && !!sondeFitFor && show.every(s => sondeFitFor.split(' ').includes(s.serial));
+  sondeFitFor = want;
+  if (closed || gone) return;
+  const me = state.home ?? lastKnownPos(), pts: [number, number][] = [];
+  for (const s of show) {
+    pts.push([s.lat! - 0.04, s.lon! - 0.05], [s.lat! + 0.04, s.lon! + 0.05]);   // never closer than a few miles
+    if (s.predict) pts.push([s.predict.lat, s.predict.lon]);
+    if (me && distBearing(me, { lat: s.lat!, lon: s.lon! })[0] < 400) pts.push([me.lat, me.lon]);
+  }
+  const map = q('#sd-map'), det = q('#sd-detail');
+  geo.setFollow(false);
+  geo.fitTo(pts, det && !det.hidden ? Math.min(det.offsetHeight, (map?.clientHeight ?? 0) * 0.55) : 0);
 }
 function refreshSondes(force = false): void {
   if (state.app !== 'sondes' || chase.on) return;   // FORK: + the chase covers it
@@ -13319,9 +13342,10 @@ function refreshSondes(force = false): void {
       if (past.burst) items.push({ id: 'end:burst', ...past.burst, label: 'BURST', kind: 'burst' });
     }
     const me = state.home ?? lastKnownPos();
-    if (me) for (const x of sondeNet.sites) if (distBearing(me, x)[0] < 600) items.push({ id: `site:${x.id}`, lat: x.lat, lon: x.lon, label: x.name, kind: 'station' });
+    if (me) for (const x of sondeNet.sites) if (distBearing(me, x)[0] < 600) items.push({ id: `site:${x.id}`, lat: x.lat, lon: x.lon, label: withPos.length ? '' /* FORK: not over a balloon */ : x.name, kind: 'station' });
     geo?.setPaths(paths);
     geo?.update(items, sondeUi.sel);
+    sondeFit(withPos, picked, now);   // FORK
   }
   // the about panel is for an empty screen; once a balloon shows up it folds behind the info button
   const found = sondes.length > 0;
@@ -13329,7 +13353,7 @@ function refreshSondes(force = false): void {
   if (ab) ab.hidden = found && !sondeUi.about;
   if (ib) { ib.hidden = !found; ib.classList.toggle('on', sondeUi.about); }
   const ch = q('#sd-chans');
-  if (ch) ch.innerHTML = (snap?.channels ?? []).map(c => `<span class="${c.decoding ? 'on hot' : ''}" title="+${c.level} dB">${(c.hz / 1e6).toFixed(3)}${c.decoding ? ` · ${esc(c.decoding)}` : ''}${c.frames ? ` · ${c.frames}` : ''}</span>`).join('');
+  if (ch) ch.innerHTML = (snap?.channels ?? []).map(c => `<span class="${c.decoding ? 'on hot' : ''}" title="+${Math.round(c.level) /* FORK */} dB">${(c.hz / 1e6).toFixed(3)}${c.decoding ? ` · ${esc(c.decoding)}` : ''}${c.frames ? ` · ${c.frames}` : ''}</span>`).join('');
   if (sondes.length > 0) setLamp(`${sondes.length} SONDE${sondes.length === 1 ? '' : 'S'}`, 'ok');
 }
 
