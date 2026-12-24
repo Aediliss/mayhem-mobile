@@ -15,7 +15,7 @@ export const LAUNCH_GROUPS: LaunchGroup[] = [
   { id: 'sea', title: 'Ships & Rescue', apps: ['ais', 'dsc', 'navtex', 'beacons'] },
   { id: 'space', title: 'Satellites & Weather', apps: ['sat', 'satcom', 'iridium', 'goes', 'meteor', 'sondes'] },
   { id: 'wireless', title: 'Phones & Wireless', apps: ['cell', 'gsm', 'nr', 'dect', 'btle', 'btbr', 'wlan', 'halow', 'nrf', 'lora', 'droneid', 'fpv'] },
-  { id: 'around', title: 'Around You', apps: ['devices', 'ert', 'trains'] },
+  { id: 'around', title: 'Around You', apps: ['devices', 'protopirate', 'ert', 'trains'] },
   { id: 'analyze', title: 'Find & Analyze', apps: ['spectrum', 'search', 'lookingglass', 'analyzer', 'liveeye', 'capture', 'fox', 'jam', 'gps', 'survey', 'duplex', 'doppler', 'firmware'] },
   { id: 'transmit', title: 'Transmit', apps: ['transmit', 'troll'] },
 ];
@@ -39,7 +39,7 @@ const ALSO: Record<string, string> = {
 /** Everyday words with one best answer, whatever else also matches. Written without a plural s (see searchApps). */
 const FIRST: Record<string, string> = {
   plane: 'adsb', airplane: 'adsb', aircraft: 'adsb', drone: 'droneid', boat: 'ais', ship: 'ais', police: 'fleet', fire: 'fleet', scanner: 'fleet',
-  'walkie talkie': 'gmrs', 'weather radio': 'audio', 'weather balloon': 'sondes', radio: 'audio', key: 'devices', phone: 'cell',
+  'walkie talkie': 'gmrs', 'weather radio': 'audio', 'weather balloon': 'sondes', radio: 'audio', key: 'devices', 'key fob': 'devices', phone: 'cell',
 };
 
 export interface LaunchApp { id: string; title: string; blurb: string }

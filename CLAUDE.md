@@ -9,7 +9,7 @@ Backlog and license findings: `docs/ROADMAP.md`.
 
 | | |
 |---|---|
-| `npm ci` | install (devDeps only: typescript, esbuild, @types/w3c-web-usb) |
+| `npm ci` | install (devDeps only: typescript, esbuild, jsdom, @types/w3c-web-usb) |
 | `npm run check` | `tsc --noEmit` over `src/` |
 | `npm run build` | `tsc` → `dist/` (used by `test-capture/`), then esbuild → `build/app.js`, `build/dsp-worker.js` |
 | `npm test` | esbuild bundles `test/**/*.test.ts` → `.test-build/`, then `node --test` |
@@ -109,7 +109,7 @@ Copy how `btle`, `ais` or `pager` are wired:
 9. Hardware limits in UI text: HackRF 1 MHz–6 GHz, ≤20 Msps, 8-bit. RTL-SDR ~24–1766 MHz (HF via V3 direct
    sampling / V4 upconverter), ~2.4 Msps. PortaPack H4M must be in HackRF mode (the app switches it over serial).
 
-Fork touch points outside `// FORK:` comments: `web/version.json` (release URL), `web/package.json` (the bundle script also builds `multi`), deleted workflows (`android-*.yml`, `play-*.yml`, `release.yml`),
+Fork touch points outside `// FORK:` comments: `web/version.json` (release URL), `web/package.json` (the bundle script also builds `multi`; the test script runs both kinds of test), deleted workflows (`android-*.yml`, `play-*.yml`, `release.yml`),
 the fork-only `cardputer/` and `pi/` folders and `.github/workflows/cardputer.yml`.
 Name: the fork keeps upstream's name, **Mayhem Mobile** (wordmark, title, manifest as upstream has them), so its changes can go
 upstream as they are. `web/src/fork.ts` holds only where this build's source lives (the footer's and About's source link,
@@ -148,4 +148,8 @@ git merge upstream/main
   (dropping it unread once cost the fork its offline copy).
 - A modify/delete conflict on an Android/Play/release workflow: `git rm <file>` (the fork keeps them deleted). A
   brand-new upstream workflow that builds Android: delete it in the merge commit.
+- Left out on purpose since the 2026-12-24 merge (rules 5 and 8); keep them out: ProtoPirate's EMULATE, its encoders (`dsp/ism/pirate/pp-encode.ts`,
+  the encrypt halves in `aut64` / `kia-v5` / `kia-v6`) and `.sub` export; the Evil Crow flasher (`esp-flash.ts`, `crowlink.ts`, the firmware `.bin`, the
+  `esptool-js` dependency). `tools/pp_keys_gen.py` is never run for the web: `web/src/dsp/pp-keys.gen.ts` is a committed empty key list.
+- Upstream's own tests are `web/test/*.test.mjs` (they need `jsdom`, dev only); `npm test` runs them after the fork's.
 - After merging: `npm ci && npm run check && npm run build && npm test` in `web/`, then push.

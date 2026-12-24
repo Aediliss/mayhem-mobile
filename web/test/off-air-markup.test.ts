@@ -9,7 +9,8 @@ const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).f
 test('digital text and the DMR talker are escaped where the page is drawn', () => {
   const s = readFileSync('src/main.ts', 'utf8');
   assert.match(s, /id="digi-text"[^>]*>\$\{esc\(g\.text\)/);
-  assert.match(s, /<span>\$\{esc\(who\)[^}]*\}<\/span><span class="dim">\$\{esc\(sl\.last/);
+  assert.match(s, /el\.innerHTML = dmrSlotHtml\(/);
+  assert.match(readFileSync('src/ham-rows.ts', 'utf8'), /<span>\$\{esc\(who\)[^}]*\}<\/span><span class="dim">\$\{esc\(sl\.last/);
   assert.doesNotMatch(s, /\$\{g\.text\}/);
 });
 
