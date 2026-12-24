@@ -8,16 +8,30 @@ import json
 import os
 import shutil
 import sys
+import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPException
 from pathlib import Path
 
 SITE = 'https://aediliss.github.io/mayhem-mobile/'
 
 
+WAITS = (1, 2, 4, 8, 16)   # seconds between tries
+
+
 def get(url):
-    with urllib.request.urlopen(url, timeout=60) as r:
-        return r.read()
+    """One file. A busy server or a dropped connection is tried again; a file that isn't there is not."""
+    for wait in (*WAITS, None):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                return r.read()
+        except (OSError, HTTPException) as e:   # HTTPError, URLError and timeouts are all OSErrors
+            passing = e.code in (408, 429) or e.code >= 500 if isinstance(e, urllib.error.HTTPError) else True
+            if wait is None or not passing:
+                raise
+            time.sleep(wait)
 
 
 def update(base, folder):
@@ -65,4 +79,7 @@ def update(base, folder):
 
 
 if __name__ == '__main__':
-    update(sys.argv[2] if len(sys.argv) > 2 else SITE, sys.argv[1] if len(sys.argv) > 1 else '/var/lib/mayhem-pi/site')
+    try:
+        update(sys.argv[2] if len(sys.argv) > 2 else SITE, sys.argv[1] if len(sys.argv) > 1 else '/var/lib/mayhem-pi/site')
+    except (OSError, HTTPException) as e:
+        raise SystemExit(f'could not fetch the app: {e}')
