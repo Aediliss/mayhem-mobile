@@ -88,3 +88,26 @@ test('stereo: mono without a pilot, mono in noise, and a weak station fades to m
   assert.equal(stereo(new Float32Array(2 * FS), 30).st.blend, 0);
   assert.ok(stereo(composite(filler, { sound: twoTones }), Math.sqrt(10 ** -0.4 / 2)).st.blend < 0.1);
 });
+
+test('tuning away, through the real worker: nothing of the last station stays, and a nudge of the dial keeps it', async () => {
+  type Msg = Record<string, unknown> & { type: string };
+  let got: Msg[] = []; const MC = globalThis.MessageChannel, every = globalThis.setInterval, ports: MessagePort[] = [];
+  globalThis.MessageChannel = class extends MC { constructor() { super(); ports.push(this.port1, this.port2); } } as typeof MC;
+  globalThis.setInterval = ((f: () => void, ms: number) => every(f, ms).unref()) as unknown as typeof setInterval;
+  const self_ = { postMessage: (m: Msg) => { got.push(m); }, onmessage: null as ((e: { data: unknown }) => void) | null, location: { href: 'http://localhost/' }, addEventListener() {} };
+  (globalThis as unknown as { self: unknown }).self = self_;
+  await import('../src/dsp.worker.js');
+  globalThis.MessageChannel = MC; globalThis.setInterval = every; for (const p of ports) (p as unknown as { unref(): void }).unref();
+  const send = (data: Record<string, unknown>) => self_.onmessage!({ data }), last = () => got.filter(m => m.type === 'rds').at(-1);
+  const RATE = 2_400_000, OFF = -400_000, text = rtGroups('Now playing: Mr. Blue Sky by ELO'), x = composite([...text, ...text, ...text]);
+  send({ type: 'config', rate: RATE, mode: 'WFM', squelch: 0, offsetHz: OFF, centreHz: 98_000_000 }); send({ type: 'rds', on: true, us: true }); send({ type: 'stereo', on: true });
+  let p = 0; for (let o = 0; o + 32_768 <= x.length * 10; o += 32_768) {
+    const iq = new Int8Array(65_536);
+    for (let k = 0; k < 32_768; k++) { const at = (o + k) / 10, i = Math.floor(at), v = x[i] + (x[Math.min(i + 1, x.length - 1)] - x[i]) * (at - i); p = (p + v / 10 + 2 * Math.PI * OFF / RATE) % (2 * Math.PI); iq[2 * k] = Math.round(90 * Math.cos(p)); iq[2 * k + 1] = Math.round(90 * Math.sin(p)); }
+    send({ type: 'iq', buf: iq.buffer });
+  }
+  assert.equal(last()?.call, 'KHRJ'); assert.match(String(last()?.rt), /Mr\. Blue Sky/);
+  got = []; send({ type: 'config', offsetHz: OFF + 10_000 }); assert.equal(last(), undefined, 'a nudge says nothing new');
+  send({ type: 'config', offsetHz: OFF + 200_000 });
+  assert.equal(last()?.call, ''); assert.equal(last()?.pi, null); assert.equal(String(last()?.rt).trim(), ''); assert.equal(got.filter(m => m.type === 'stereo').at(-1)?.blend, 0);
+});

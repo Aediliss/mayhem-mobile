@@ -7,6 +7,8 @@
 const bits = (r: ArrayLike<number>, from: number, n: number): number => { let v = 0; for (let k = from - 1; k < from - 1 + n; k++) v = v * 2 + ((r[k >> 3] >> (7 - (k & 7))) & 1); return v; };
 
 export interface Target { selAlt?: number; /** The altitude comes from the flight management system, not the crew's dial. */ fms?: boolean; qnh?: number; selHdg?: number; /** Engaged modes; undefined when the aircraft does not say. */ modes?: string[]; tcas: boolean }
+/** A selected altitude as the crew dials it: whole hundreds of feet, which arrive in steps of 32 (or 16 over Comm-B). One that is not near a hundred (metres) stays as it came. */
+export const dialFt = (ft: number): number => { const h = Math.round(ft / 100) * 100; return Math.abs(h - ft) <= 16 ? h : ft; };
 /** The 7 bytes of an ADS-B type 29 message, or null when it is not subtype 1. */
 export function target(me: ArrayLike<number>): Target | null {
   if (bits(me, 1, 5) !== 29 || bits(me, 6, 2) !== 1) return null;

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AdsbDecoder, type Aircraft } from '../src/dsp/adsb.js';
-import { Advisories, advisory, advisoryText, target } from '../src/dsp/adsb-intent.js';
+import { Advisories, advisory, advisoryText, target, dialFt } from '../src/dsp/adsb-intent.js';
 import { classifyNotable } from '../src/dsp/adsb-notable.js';
 import { syndrome } from '../src/dsp/modes.js';
 
@@ -74,4 +74,9 @@ test('advisories end to end: by ADS-B, by Comm-B, by the coordination reply; onc
   assert.equal(hear([TSS, TSS, df20, df20])[0].ra!.text, 'CLIMB'); assert.equal(hear([TSS, TSS, df16, df16])[0].ra!.text, 'CLIMB');
   const none = es(id, reg([[1, 5, 28], [6, 3, 2]])); assert.equal(hear([TSS, TSS, none, none])[0].ra, undefined);
   assert.equal(classifyNotable('a05629', 'DAL1', '1200', undefined, undefined), null);
+});
+
+test('selected altitude: shown as the crew dials it', () => {
+  for (let ft = 0; ft <= 60_000; ft += 100) assert.equal(dialFt(Math.round(ft / 32) * 32), ft);
+  assert.equal(dialFt(39_008), 39_000); assert.equal(dialFt(34_448), 34_448);   // 10 500 m
 });

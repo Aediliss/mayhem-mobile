@@ -89,7 +89,7 @@ import { VoiceDetector } from './dsp/voice.js';
 import { OrbcommDecoder } from './dsp/orbcomm.js';
 import { SatcomProcessor, type SatcomMode } from './dsp/lband/satcom.js';
 import { G3ruhDecoder } from './dsp/g3ruh.js';
-import { RdsDecoder } from './dsp/rds.js';
+import { RdsDecoder, type RdsState } from './dsp/rds.js';
 import { ScaDemod } from './dsp/sca.js';   // FORK: FM SCA
 import { FmStereo } from './dsp/fm-stereo.js';   // FORK: FM stereo
 import { HdDetector } from './dsp/hdradio.js';
@@ -282,7 +282,15 @@ const analyzer = new AnalyzerProcessor(emit);
 const liveEye = new LiveEyeProcessor(emit, () => offsetHz, () => centreHz);
 // RDS rides the WFM composite: it is not a `processor`, it taps the discriminator output in the audio path when a
 // broadcast station is tuned, so the audio app can show a station-name / RadioText ticker without a mode of its own.
-const rds = new RdsDecoder(st => post({ type: 'rds', ps: st.ps, rt: st.rt, pty: st.pty, ptyName: st.ptyName, pi: st.pi, tp: st.tp, ta: st.ta, af: st.af, synced: st.synced, call: st.call, title: st.title, artist: st.artist, clock: st.clock /* FORK */ }));
+const postRds = (st: RdsState): void => post({ type: 'rds', ps: st.ps, rt: st.rt, pty: st.pty, ptyName: st.ptyName, pi: st.pi, tp: st.tp, ta: st.ta, af: st.af, synced: st.synced, call: st.call, title: st.title, artist: st.artist, clock: st.clock /* FORK */ });
+const rds = new RdsDecoder(postRds);
+// FORK: another station: nothing of the last one stays (a nudge of the dial keeps it)
+let fmHz = 0; function fmMoved(hz: number): void {
+  if (Math.abs(hz - fmHz) < 50_000) return;
+  fmHz = hz; if (mode !== 'WFM') return;
+  rds.reset(); rdsN = 0; if (rdsOn) postRds(rds.state);
+  fmSt.reset(); stereoHeard = false; if (stereoOn) post({ type: 'stereo', blend: 0, db: 0 });
+}
 let rdsOn = false; const rdsBuf = new Float32Array(8192); let rdsN = 0;
 // FORK: FM SCA: the subcarrier (Hz, 0 = off) replaces the main audio while it is on
 let scaHz = 0, scaRate = 0, scaLast = 0; const sca = new ScaDemod();
@@ -666,7 +674,7 @@ self.onmessage = (e: MessageEvent) => {
       if (typeof m.offsetHz === 'number') offsetHz = m.offsetHz;
       // a retune starts the ID reader fresh, so an ID is never put on the channel after it
       if (ids && centreHz + offsetHz !== idsHz) { ids.reset(); idsN = 0; }
-      idsHz = centreHz + offsetHz;
+      idsHz = centreHz + offsetHz; fmMoved(idsHz);   // FORK: fmMoved
       if (m.mode) mode = m.mode as Mode;
       if (typeof m.squelch === 'number') { squelchDb = m.squelch; if (squelchDb === 0) sqOpen = true; }
       if (typeof m.scanning === 'boolean') scanning = m.scanning;   // FORK
