@@ -132,7 +132,7 @@ import { FPV_CHANNELS, type FpvLook, type OfdmLook } from './dsp/fpv.js';   // F
 import type { AcTrack } from './dsp/modeac.js';   // FORK: Mode A/C
 /** FORK: Mode A/C codes heard as tracks (the worker's latest list). */
 let modeAc: AcTrack[] = [];
-import { advisoryText } from './dsp/adsb-intent.js';   // FORK
+import { advisoryText, dialFt } from './dsp/adsb-intent.js';   // FORK
 import { classifyNotable, NOTABLE_CAT, type NotableHit, type NotableCat } from './dsp/adsb-notable.js';
 import type { Vessel } from './dsp/ais.js';
 import type { AprsStation } from './dsp/aprs.js';
@@ -15335,7 +15335,7 @@ function renderAcCard(a: Aircraft | undefined): void {
   // FORK: the other downlink formats (dsp/modes.ts): squawk (the emergency codes named), Comm-B selected altitude, air data
   { const sq = a.squawk, em: Record<string, string> = { '7500': 'HIJACK', '7600': 'RADIO FAILURE', '7700': 'EMERGENCY' };
     set('SQUAWK', sq ? `${sq}${em[sq] ? ` · ${em[sq]}` : ''}${a.alert ? ' · changed' : ''}${a.spi ? ' · IDENT' : ''}${a.ground ? ' · on the ground' : ''}` : a.ground ? 'on the ground' : '—');
-    set('SELECTED ALT', a.selAlt !== undefined ? `${a.selAlt.toLocaleString()} ft${a.fms ? ' (flight computer)' : ''}${a.qnh !== undefined ? ` · QNH ${a.qnh} hPa` : ''}` : a.qnh !== undefined ? `QNH ${a.qnh} hPa` : '—');
+    set('SELECTED ALT', a.selAlt !== undefined ? `${dialFt(a.selAlt).toLocaleString()} ft${a.fms ? ' (flight computer)' : ''}${a.qnh !== undefined ? ` · QNH ${a.qnh} hPa` : ''}` : a.qnh !== undefined ? `QNH ${a.qnh} hPa` : '—');
     set('SELECTED HDG', a.selHdg !== undefined ? `${Math.round(a.selHdg) % 360}°` : '—');
     set('AUTOPILOT', a.apModes ? a.apModes.join(' · ') || 'off' : '—');
     set('TCAS', a.ra ? `${advisoryText(a.ra).slice(5)} · ${ageText(Date.now() - a.ra.ms)}` : 'no advisory heard');
