@@ -99,8 +99,9 @@ Copy how `btle`, `ais` or `pager` are wired:
 4. **Licenses:** check the reference project's LICENSE and file headers yourself before porting; GPL-2.0-only is
    NOT compatible. Record it in `docs/ROADMAP.md`. Unclear → implement from the spec. Every port gets a line in
    `src/credits.ts` (project, authors, license).
-5. **Receive only.** No new/changed TX. Never decode voice marked encrypted. DECT / cellular: identity and
-   metadata only.
+5. **Transmit is allowed** (Jamie lifted the receive-only rule on 2026-12-24: the app may carry upstream's TX, e.g.
+   ProtoPirate EMULATE, the Evil Crow flasher). Still never decode voice marked encrypted; DECT / cellular stay
+   identity and metadata only. (Testing on Jamie's own radio is still receive-only: don't actually transmit.)
 6. Every decoder: a test in `web/test/` (synthetic round trip and/or a redistributable recording).
 7. One roadmap item per commit / small branch. Tick it in `docs/ROADMAP.md` with a verification note and the
    real-hardware test to run.
@@ -148,8 +149,8 @@ git merge upstream/main
   (dropping it unread once cost the fork its offline copy).
 - A modify/delete conflict on an Android/Play/release workflow: `git rm <file>` (the fork keeps them deleted). A
   brand-new upstream workflow that builds Android: delete it in the merge commit.
-- Left out on purpose since the 2026-12-24 merge (rules 5 and 8); keep them out: ProtoPirate's EMULATE, its encoders (`dsp/ism/pirate/pp-encode.ts`,
-  the encrypt halves in `aut64` / `kia-v5` / `kia-v6`) and `.sub` export; the Evil Crow flasher (`esp-flash.ts`, `crowlink.ts`, the firmware `.bin`, the
-  `esptool-js` dependency). `tools/pp_keys_gen.py` is never run for the web: `web/src/dsp/pp-keys.gen.ts` is a committed empty key list.
+- Upstream's transmit features are IN as of 2026-12-24 (receive-only rule lifted): ProtoPirate EMULATE + `.sub` export + encoders, the Evil Crow flasher (`esptool-js` dep).
+  `tools/pp_keys_gen.py` is still NOT run for the web build: upstream's manufacturer keys are private and not in this repo, so `web/src/dsp/pp-keys.gen.ts` stays a
+  committed empty blob and keyed decoders/EMULATE show "Unknown". Don't adopt upstream's `prebuild`/`precheck` key generator (the fork's `web.yml` CI has no Python).
 - Upstream's own tests are `web/test/*.test.mjs` (they need `jsdom`, dev only); `npm test` runs them after the fork's.
 - After merging: `npm ci && npm run check && npm run build && npm test` in `web/`, then push.
