@@ -4220,7 +4220,7 @@ let rdsAnimLw = 0;   // the line width the running marquee was aimed at, so a na
  */
 function audioTitle(): string {
   if (!rdsWanted || state.mode !== 'WFM') return bandTitle(tunedHz()) + (stereoShown() ? ' · STEREO' : '');   // FORK: stereo
-  const ps = lastRds?.ps.trim() ?? '';
+  const ps = lastRds?.ps.trim() || lastRds?.call || '';   // FORK: a station that scrolls its name has none to show: its call sign
   if (!ps) return stereoShown() ? 'FM STEREO · RDS…' : 'FM BROADCAST · RDS…';   // FORK: stereo
   const pty = lastRds?.ptyName && lastRds.ptyName !== 'None' ? lastRds.ptyName : '';
   return pty ? `${ps} · ${pty.toUpperCase()}` : ps;
@@ -4231,19 +4231,19 @@ function drawRds(): void {
   const el = q('#rds'); if (!el) return;
   // RDS only rides the broadcast-FM subcarrier; on any other mode there is nothing to read. The strip appears only
   // once there is a name or RadioText to show (the card's title says RDS is listening until then).
-  if (!rdsWanted || state.mode !== 'WFM' || !lastRds || !(lastRds.ps.trim() || lastRds.rt.trim())) { el.hidden = true; el.classList.remove('ticker'); rdsAnim?.cancel(); rdsAnim = null; rdsShownKey = ''; return; }
+  if (!rdsWanted || state.mode !== 'WFM' || !lastRds || !(lastRds.ps.trim() || lastRds.call /* FORK */ || lastRds.rt.trim())) { el.hidden = true; el.classList.remove('ticker'); rdsAnim?.cancel(); rdsAnim = null; rdsShownKey = ''; return; }
   el.hidden = false;
   el.classList.toggle('dim', !lastRds.synced);   // dim until a station's data actually locks
   const r = lastRds;
   const pty = r.ptyName && r.ptyName !== 'None' ? r.ptyName : '';
   const pi = r.pi != null ? r.pi.toString(16).toUpperCase().padStart(4, '0') : '';
   // The station's name, its pills (lock, program type, traffic, PI), then RadioText (the long one) last.
-  const ps = r.ps.trim(), rt = r.rt.trim();
+  const ps = r.ps.trim() || r.call || '', rt = r.rt.trim();   // FORK: call sign
   const pills = [`<span class="rp${r.synced ? ' ok' : ''}">${r.synced ? 'LOCKED' : 'LISTENING'}</span>`];
   if (pty) pills.push(`<span class="rp">${esc(pty.toUpperCase())}</span>`);
   if (r.tp) pills.push('<span class="rp hot">TP</span>');
   if (stereoShown()) pills.push('<span class="rp ok">STEREO</span>');   // FORK
-  if (r.call) pills.push(`<span class="rp">${esc(r.call)}</span>`);   // FORK
+  if (r.call && r.call !== ps) pills.push(`<span class="rp">${esc(r.call)}</span>`);   // FORK
   if (pi) pills.push(`<span class="rp">PI ${pi}</span>`);
   if (r.clock) pills.push(`<span class="rp" title="The station's own clock">CLOCK ${esc(rdsClock(r.clock))}</span>`);   // FORK
   const song = r.title || r.artist ? [r.title ? `<i>SONG</i><b>${esc(r.title)}</b>` : '', r.artist ? `<i>ARTIST</i><b>${esc(r.artist)}</b>` : ''].filter(Boolean).join('<em>·</em>') : '';   // FORK: RadioText Plus
