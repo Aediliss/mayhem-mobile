@@ -20,9 +20,11 @@ import type { Gap } from './delivery.js';
 import { noiseBeside, scanHops } from './dsp/squelch.js';   // FORK
 import type { DmrStatus } from './dsp/ham/dmr.js';
 import type { P25Status } from './dsp/ham/p25.js';
-import { lookupCall, offlineInfo, latLonToGrid, gridToLatLon, distanceBearing, toAdif, fromAdif, bandOfHz, parseCall, type Qso, type CallInfo } from './callsign.js';
+import { lookupCall, offlineInfo, latLonToGrid, gridToLatLon, distanceBearing, toAdif, fromAdif, logCsv, bandOfHz, parseCall, type Qso, type CallInfo } from './callsign.js';
 import { SKINS, applySkin, currentSkin, loadSkin } from './theme.js';
 import { initGlassMotion } from './glass.js';
+import { escapeHtml as esc, escapeAttr } from './util/html.js';
+import { dmrSlotHtml, ft8RowHtml, packetRowHtml } from './ham-rows.js';   // FORK: the logbook's rows are the fork's own
 import { glyph } from './glyphs.js';
 import { loadLaunch, saveLaunch, noteRecent, barKeys, BAR_STARTER } from './ui/launcher.js';   // FORK: the grouped Home
 import { HOME_AREA, homeOr } from './home-area.js';   // FORK: Wichita: Home's order, US defaults, satellite passes
@@ -94,6 +96,7 @@ import { r433Measure, r433Value } from './devices-fmt.js';
 import * as U from './units.js';
 import { AnalyzerUi } from './analyzer-ui.js';
 import { LiveEyeUi } from './liveeye-ui.js';
+import { ProtoPirateUi, PP_BANDS, type PPMapHandle, type PPMapItem } from './protopirate-ui.js';
 import { DuplexUi, type Host as DuplexHost } from './duplex-ui.js';
 import { SWEEP_RATE, TONE_OFFSET } from './duplex.js';
 import { EYE_RATE } from './dsp/liveeye/engine.js';
@@ -252,7 +255,7 @@ let myAntennas: MyAntenna[] = (() => { try {
   if (raw === null) return list;
   const l = addComet(list); localStorage.setItem(ANT_KEY, JSON.stringify(l)); return l;
 } catch { return loadAntennas(null); } })();
-type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'airband' | 'military' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'spectrum' | 'analyzer' | 'liveeye' | 'duplex' | 'doppler' | 'lookingglass' | 'search' | 'capture' | 'firmware' | 'settings' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' | 'drm' | 'amhd' | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' | 'halow';   // FORK: + droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, jam, gps, survey, fox, nrf, atvx, dab, drm, amhd, atsc3, btbr, dect, gsm, nr, goes, meteor, halow
+type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'airband' | 'military' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'protopirate' | 'spectrum' | 'analyzer' | 'liveeye' | 'duplex' | 'doppler' | 'lookingglass' | 'search' | 'capture' | 'firmware' | 'settings' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' | 'drm' | 'amhd' | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' | 'halow';   // FORK: + droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, jam, gps, survey, fox, nrf, atvx, dab, drm, amhd, atsc3, btbr, dect, gsm, nr, goes, meteor, halow
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -274,6 +277,7 @@ const APPS: AppDef[] = [
   { id: 'ais', title: 'Ships', blurb: 'AIS · 162 MHz', cat: 'Receive' },
   { id: 'cell', title: 'Cell', blurb: 'LTE alerts · cell info', cat: 'Receive' },
   { id: 'devices', title: 'Devices', blurb: 'keys · remotes · TPMS', cat: 'Receive' },
+  { id: 'protopirate', title: 'ProtoPirate', blurb: 'car key fobs · rolling codes', cat: 'Receive' },
   { id: 'js8', title: 'JS8', blurb: 'HF chat · groups', cat: 'Receive' },
   { id: 'ham', title: 'Ham Radio', blurb: 'SSB · CW · repeaters', cat: 'Receive' },
   { id: 'aprs', title: 'Ham Map', blurb: 'APRS · FT8 · JS8', cat: 'Receive' },
@@ -337,7 +341,7 @@ const FAMILY: Record<AppId, Family> = {
   adsb: 'air', airband: 'air', uat: 'air', acars: 'air', vdl2: 'air', hfdl: 'air', ais: 'air',
   fleet: 'safety', pager: 'safety', trains: 'safety', military: 'safety',
   ham: 'ham', hamplus: 'ham', aprs: 'ham', js8: 'ham', cb: 'ham', gmrs: 'ham',
-  devices: 'iot', ert: 'iot', btle: 'iot', wlan: 'iot', cell: 'iot', lora: 'iot',
+  devices: 'iot', protopirate: 'iot', ert: 'iot', btle: 'iot', wlan: 'iot', cell: 'iot', lora: 'iot',
   sat: 'space', satcom: 'space', sondes: 'space',
   spectrum: 'tool', analyzer: 'tool', liveeye: 'tool', lookingglass: 'tool', search: 'tool',
   duplex: 'duplex', doppler: 'duplex',
@@ -1487,6 +1491,11 @@ function open(app: AppId | null): void {
       // whether or not a radio is plugged in.
       ensureWorker().postMessage({ type: 'r433', cmd: 'list' });
       worker?.postMessage({ type: 'r433', cmd: 'span', hz: state.r433.span }); break;
+    // the Devices decoders, car keys only: the same front end, rate and gains, opening on 433.92
+    case 'protopirate':
+      configure('NONE', takeHandoff() ?? PP_BANDS[1][1], 2e6, 32, 40, true, 'r433');
+      ensureWorker().postMessage({ type: 'r433', cmd: 'list' });
+      worker?.postMessage({ type: 'r433', cmd: 'span', hz: state.r433.span }); break;
     // the Devices front end with every burst kept: the same bands, gains and rate as Devices
     case 'analyzer': configure('NONE', takeHandoff() ?? R433_BANDS[0][1], 2e6, 32, 40, true, 'analyzer'); break;
     // the same bands and gains as the Analyzer, the channel heard off the radio's spike as Audio hears a dial
@@ -2559,6 +2568,7 @@ function render(app: AppId | null): void {
     case 'hfdl': renderAcars(view, 'hfdl'); break;
     case 'acars': renderAcars(view, 'acars'); break;
     case 'devices': renderR433(view); break;
+    case 'protopirate': renderProtoPirate(view); break;
     case 'analyzer': renderAnalyzer(view); break;
     case 'liveeye': renderLiveEye(view); break;
     case 'duplex': renderDuplex(view); break;
@@ -3048,7 +3058,6 @@ const js8Host: Js8Host = {
   refreshReadout: () => refreshReadout(),
   segHtml: (b, c) => segHtml(b, c),
   hsHtml: (i, c) => hsHtml(i, c),
-  esc: s => esc(s).replace(/"/g, '&quot;'),
   log: s => log(s),
   station: () => ({ call: state.ham.station.call.trim().toUpperCase(), grid: myGrid() }),
   home: () => state.home ?? (myGrid() ? gridToLatLon(myGrid()) : null),
@@ -3118,8 +3127,7 @@ function refreshDmr(): void {
     const el = q(`#dmr-s${i + 1}`), sl = s.slots[i]; if (!el) continue;
     el.classList.toggle('voice', sl.voice);
     el.classList.toggle('on', s.locked && s.audioSlot === i + 1);
-    const who = sl.tg || sl.src ? `${sl.group ? 'TG' : 'ID'} ${sl.tg} ← ${sl.src}${sl.alias ? ` “${sl.alias}”` : ''}` : 'no call seen';
-    el.innerHTML = `<b>SLOT ${i + 1}${sl.voice ? ' · ▶ VOICE' : ''}${s.locked && s.audioSlot === i + 1 ? ' · 🔊' : ''}</b><span>${esc(who) /* FORK: a talker alias is text off the air */}</span><span class="dim">${esc(sl.last || (s.locked ? 'idle' : '—'))}${sl.cc >= 0 ? ` · CC ${sl.cc}` : ''}${sl.errs > 0.02 ? ` · ${(sl.errs * 100).toFixed(0)}% frame errors` : ''}</span>${sl.gps ? `<span class="dim">GPS ${sl.gps.lat.toFixed(5)}, ${sl.gps.lon.toFixed(5)}</span>` : ''}`;
+    el.innerHTML = dmrSlotHtml(i + 1, sl, s.locked, s.audioSlot);
   }
 }
 /** P25 Phase 1: which system, which kind of frame, and who is talking. */
@@ -3137,7 +3145,7 @@ function refreshP25(): void {
 }
 function refreshFt8(): void {
   const g = state.ham.digi, el = q('#ft8-list'); if (!el) return;
-  el.innerHTML = g.ft8.length ? g.ft8.slice(0, 60).map((r, i) => `<div class="li tap ${i % 2 ? 'alt' : ''} ${/^CQ /.test(r.text) ? 'gold' : ''}" data-ft8i="${i}"><span class="row2"><span>${r.utc}  ${String(r.snr).padStart(3)}  ${r.dt.toFixed(1)}  ${r.hz}</span><span>${esc(r.text) /* FORK: a call in <brackets> was taken for markup and not shown */}</span></span></div>`).join('') : g.mode === 'msk144' ? '<div class="empty">MSK144 decodes each meteor ping (a fraction of a second of signal) as it comes — tune a calling frequency below in USB (1500 Hz audio) · 6 m and 2 m suit a HackRF or an RTL-SDR with a vertical or a small Yagi; pings are best around dawn and during showers · tap a decode to log the station</div>' /* FORK: MSK144 */ : g.mode === 'q65' ? '<div class="empty">Q65 decodes after each T/R period, signals 200-3000 Hz (echoes up to 5.5 s late for EME) · set the period and submode the band uses · tap a decode to log the station</div>' /* FORK: Q65 */ : g.mode === 'jt9' ? '<div class="empty">JT9 decodes 53 s into each minute, signals 200-2700 Hz (on WSJT-X\'s shared JT65 / JT9 dials JT9 usually sits above JT65) · tap a decode to log the station</div>' /* FORK: JT9 */ : g.mode === 'jt65' ? '<div class="empty">JT65 decodes 52 s into each minute, signals 200-2700 Hz · tune a JT65 dial below in USB (most HF activity is JT65A) · tap a decode to log the station</div>' /* FORK: JT65 */ : g.mode === 'fst4' ? '<div class="empty">FST4 decodes at the end of each period (choose it above: 15 s to 30 min) within 100 Hz of the Rx frequency · mostly on 2200 m and 630 m, where the long periods dig signals out far below the noise · tap a decode to log the station</div>' /* FORK: FST4 */ : g.mode === 'fst4w' ? '<div class="empty">FST4W beacons decode at the end of each period (120 s to 30 min, chosen above), a few dB below WSPR\'s floor — tune a WSPR dial below (USB; 1400-1600 Hz up) · each line is call, grid, transmit power in dBm (a hashed call has none) · HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter</div>' /* FORK: FST4W */ : g.mode === 'wspr' ? '<div class="empty">WSPR beacons decode 115 s into each even UTC minute — tune a WSPR dial below (USB; the beacons are 1400-1600 Hz up) · each line is call, grid, transmit power in dBm · HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter</div>' /* FORK: WSPR */ : g.mode === 'ft4' ? '<div class="empty">FT4 decodes appear every 7.5 s — tune a band\'s FT4 frequency in USB (the buttons below) · tap a decode to log the station</div>' /* FORK: FT4 */ : '<div class="empty">FT8 decodes appear every 15 s — tune a band\'s FT8 frequency in USB (the FT8 chip does that) · tap a decode to log the station</div>';
+  el.innerHTML = g.ft8.length ? g.ft8.slice(0, 60).map(ft8RowHtml).join('') : g.mode === 'msk144' ? '<div class="empty">MSK144 decodes each meteor ping (a fraction of a second of signal) as it comes — tune a calling frequency below in USB (1500 Hz audio) · 6 m and 2 m suit a HackRF or an RTL-SDR with a vertical or a small Yagi; pings are best around dawn and during showers · tap a decode to log the station</div>' /* FORK: MSK144 */ : g.mode === 'q65' ? '<div class="empty">Q65 decodes after each T/R period, signals 200-3000 Hz (echoes up to 5.5 s late for EME) · set the period and submode the band uses · tap a decode to log the station</div>' /* FORK: Q65 */ : g.mode === 'jt9' ? '<div class="empty">JT9 decodes 53 s into each minute, signals 200-2700 Hz (on WSJT-X\'s shared JT65 / JT9 dials JT9 usually sits above JT65) · tap a decode to log the station</div>' /* FORK: JT9 */ : g.mode === 'jt65' ? '<div class="empty">JT65 decodes 52 s into each minute, signals 200-2700 Hz · tune a JT65 dial below in USB (most HF activity is JT65A) · tap a decode to log the station</div>' /* FORK: JT65 */ : g.mode === 'fst4' ? '<div class="empty">FST4 decodes at the end of each period (choose it above: 15 s to 30 min) within 100 Hz of the Rx frequency · mostly on 2200 m and 630 m, where the long periods dig signals out far below the noise · tap a decode to log the station</div>' /* FORK: FST4 */ : g.mode === 'fst4w' ? '<div class="empty">FST4W beacons decode at the end of each period (120 s to 30 min, chosen above), a few dB below WSPR\'s floor — tune a WSPR dial below (USB; 1400-1600 Hz up) · each line is call, grid, transmit power in dBm (a hashed call has none) · HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter</div>' /* FORK: FST4W */ : g.mode === 'wspr' ? '<div class="empty">WSPR beacons decode 115 s into each even UTC minute — tune a WSPR dial below (USB; the beacons are 1400-1600 Hz up) · each line is call, grid, transmit power in dBm · HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter</div>' /* FORK: WSPR */ : g.mode === 'ft4' ? '<div class="empty">FT4 decodes appear every 7.5 s — tune a band\'s FT4 frequency in USB (the buttons below) · tap a decode to log the station</div>' /* FORK: FT4 */ : '<div class="empty">FT8 decodes appear every 15 s — tune a band\'s FT8 frequency in USB (the FT8 chip does that) · tap a decode to log the station</div>';
   qa<HTMLElement>('[data-ft8i]', el).forEach(row => row.onclick = () => { const r = g.ft8[Number(row.dataset.ft8i)]; if (!r) return; const beacon = g.mode === 'wspr' || g.mode === 'fst4w'; logPrefill({ ...ftxContact(r.text, r.snr, beacon, state.ham.station.call.trim()) /* FORK: the call after CQ TEST, RR73 is no grid, your report is how strong you heard them */, mode: g.mode === 'auto' ? 'FT8' : g.mode.toUpperCase(), notes: r.text }); });
 }
 let ft8Timer = 0;
@@ -3494,7 +3502,7 @@ function satSel(): { def: typeof SATS[number]; svc: SatService; sgp: Sgp4 | null
 /** The FM squelch the ham receiver runs: Satellites' own while that app is open, else Ham Radio's. */
 function hamSql(): number { return state.app === 'sat' ? state.ham.sat.squelch : state.ham.squelch; }
 /** FORK: the packets heard, drawn in one place. The text comes off the air: always escaped. */
-function satPacketRows(): string { return state.ham.sat.packets.map((p, i) => `<div class="li tap ${i % 2 ? 'alt' : ''}">${esc(p)}</div>`).join(''); }
+function satPacketRows(): string { return state.ham.sat.packets.map((p, i) => packetRowHtml(p, i, true)).join(''); }
 function satPacket(line: string): void {
   const s = state.ham.sat; s.packets.unshift(`${new Date().toTimeString().slice(0, 8)} ${line}`); if (s.packets.length > 100) s.packets.length = 100;
   const pk = q('#sat-packet-list'); if (pk) pk.innerHTML = satPacketRows();
@@ -3649,7 +3657,7 @@ function renderSat(view: HTMLElement, tabs: string): void {
       <div id="sat-note" class="note"></div>
       <div class="ctlrow"><button id="sat-track" class="act grow">LISTEN · TRACK DOPPLER</button><button id="sat-log" class="tog" title="to the logbook, with the frequency, mode and time">LOG</button>${'' /* FORK */}<button id="sat-refresh" class="tog">TLE ↻</button></div>
       <div class="ctlrow" title="FM squelch: OFF hears everything, even a signal too weak to open it"><span class="rl">SQL</span>${segHtml([0, 3, 6, 10, 15].map(d => `<button data-satsq="${d}">${d ? d : 'OFF'}</button>`))}</div>
-      <div id="sat-status" class="note">${s.status}</div>
+      <div id="sat-status" class="note">${esc(s.status)}</div>
       <button id="sat-ptt" class="chip ptt" hidden>PUSH TO TALK · UPLINK</button>
       <div id="sat-rxonly" class="rxonly" hidden><b>RTL-SDR RECEIVES ONLY</b><span>Transmitting needs a HackRF. Everything that listens works on this radio.</span></div>
       <div id="tx-status" class="health"></div>
@@ -3746,16 +3754,15 @@ function callInfoHtml(info: CallInfo | null, call: string): string {
   const worked = state.ham.log.entries.filter(q => parseCall(q.call).base === p.base).sort((a, b) => b.ts - a.ts);
   const parts: string[] = [];
   if (info) {
-    for (const k of ['name', 'class', 'country', 'continent', 'qth', 'grid', 'source'] as const) if (info[k]) info = { ...info, [k]: esc(info[k]!) };   // FORK: words from hamdb, callook and HamQTH
-    parts.push(`<b>${info.base}</b>${info.prefix && info.prefix !== info.base.slice(0, info.prefix.length) ? ` (operating from ${info.prefix})` : ''}`);
-    if (info.name) parts.push(info.name + (info.class ? ` · ${info.class}` : ''));
-    if (info.country) parts.push(`${info.country}${info.continent ? ` · ${info.continent}` : ''}${info.cq ? ` · CQ ${info.cq}` : ''}${info.itu ? ` · ITU ${info.itu}` : ''}${info.utc !== undefined ? ` · UTC${-info.utc >= 0 ? '+' : '−'}${Math.abs(info.utc)}` : ''}`);
-    if (info.qth) parts.push(info.qth);
+    parts.push(`<b>${esc(info.base)}</b>${info.prefix && info.prefix !== info.base.slice(0, info.prefix.length) ? ` (operating from ${esc(info.prefix)})` : ''}`);
+    if (info.name) parts.push(esc(info.name + (info.class ? ` · ${info.class}` : '')));
+    if (info.country) parts.push(`${esc(info.country)}${info.continent ? ` · ${esc(info.continent)}` : ''}${info.cq ? ` · CQ ${info.cq}` : ''}${info.itu ? ` · ITU ${info.itu}` : ''}${info.utc !== undefined ? ` · UTC${-info.utc >= 0 ? '+' : '−'}${Math.abs(info.utc)}` : ''}`);
+    if (info.qth) parts.push(esc(info.qth));
     const here = myLatLon();
     const there = info.grid ? gridToLatLon(info.grid) : info.lat !== undefined && info.lon !== undefined ? { lat: info.lat, lon: info.lon } : null;
-    if (here && there) { const d = distanceBearing(here.lat, here.lon, there.lat, there.lon); parts.push(`${info.grid ? `grid ${info.grid} · ` : ''}${U.fmtDist(d.km)} · bearing ${d.deg.toFixed(0)}°${d.km > 500 ? ` (long path ${((d.deg + 180) % 360).toFixed(0)}°)` : ''}`); }
-    else if (info.grid) parts.push(`grid ${info.grid}`);
-    parts.push(`<span class="dim">${info.source}</span>`);
+    if (here && there) { const d = distanceBearing(here.lat, here.lon, there.lat, there.lon); parts.push(`${info.grid ? `grid ${esc(info.grid)} · ` : ''}${U.fmtDist(d.km)} · bearing ${d.deg.toFixed(0)}°${d.km > 500 ? ` (long path ${((d.deg + 180) % 360).toFixed(0)}°)` : ''}`); }
+    else if (info.grid) parts.push(`grid ${esc(info.grid)}`);
+    parts.push(`<span class="dim">${esc(info.source)}</span>`);
   }
   if (worked.length) { const w = worked[0]; parts.push(`<span class="gold">worked ${worked.length}× · last ${new Date(w.ts).toISOString().slice(0, 10)} ${esc(qsoBand(w)) /* FORK */} ${esc(w.mode)}${w.name ? ` · ${esc(w.name)}` : ''}</span>`); }
   else parts.push('<span class="dim">new one — not in the log yet</span>');
@@ -3861,7 +3868,7 @@ function renderLog(view: HTMLElement, tabs: string): void {
       <div class="hamline"><span id="ham-seg" class="seg"></span><span id="ham-tone" class="sq">—</span></div>
       <div id="scope" class="panel"></div></section>
     <section class="controls">${tabs}
-      <div class="caption">STATION · ${s.call ? `${s.call}${s.name ? ` · ${s.name}` : ''} · grid ${myGrid() || '?'}` : 'set your callsign and grid in Settings'}${s.license ? ` · ${s.license}` : ''}</div>
+      <div class="caption">STATION · ${s.call ? `${esc(s.call)}${s.name ? ` · ${esc(s.name)}` : ''} · grid ${esc(myGrid() || '?')}` : 'set your callsign and grid in Settings'}${s.license ? ` · ${esc(s.license)}` : ''}</div>
       <div class="caption">CONTACT · <span id="log-when"></span></div>
       <div class="row"><input id="q-call" class="txin" style="flex:2" placeholder="CALLSIGN" autocapitalize="characters" spellcheck="false" autocomplete="off"><button id="q-lookup" class="tog">LOOKUP</button><button id="q-qrz" class="tog">QRZ ↗</button></div>
       <div id="q-info" class="panel about small"></div>
@@ -3888,7 +3895,7 @@ function renderLog(view: HTMLElement, tabs: string): void {
   $('q-save').onclick = logSave;
   $('q-clear').onclick = () => { h.log.editing = ''; Object.assign(h.log.draft, { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '', freq: 0, ts: 0 /* FORK */ }); h.log.info = null; renderLogForm(); logRefreshList(); };
   $('log-export').onclick = () => download(`mayhem-log-${new Date().toISOString().slice(0, 10)}.adi`, toAdif(h.log.entries, s.call, myGrid()));
-  $('log-csv').onclick = () => download(`mayhem-log-${new Date().toISOString().slice(0, 10)}.csv`, 'call,utc,freq_mhz,band,mode,rst_sent,rst_rcvd,name,qth,grid,country,notes\n' + h.log.entries.map(x => [x.call, new Date(x.ts).toISOString(), x.freq ? (x.freq / 1e6).toFixed(6) : '', qsoBand(x) /* FORK */, x.mode, x.rstS, x.rstR, x.name, x.qth, x.grid, x.country ?? '', x.notes].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n') + '\n', 'text/csv');
+  $('log-csv').onclick = () => download(`mayhem-log-${new Date().toISOString().slice(0, 10)}.csv`, logCsv(h.log.entries), 'text/csv');
   $('log-import').onclick = () => ($('log-file') as HTMLInputElement).click();
   ($('log-file') as HTMLInputElement).onchange = async (e) => { const el = e.target as HTMLInputElement, f = el.files?.[0]; if (f) await logImport(f); el.value = ''; };   // FORK: the same file can be picked again
   $('log-wipe').onclick = () => { if (confirm(`Delete all ${h.log.entries.length} contacts? Export an ADIF first if you want to keep them.`)) { h.log.entries.forEach(x => logGone.add(x.id)); h.log.entries = []; logUnsaved.clear() /* FORK */; saveLog(); logRefreshList(); } };
@@ -4492,6 +4499,39 @@ function renderLiveEye(view: HTMLElement): void {
   liveEyeUi.mount(view);
 }
 
+/** ProtoPirate: its screen lives in protopirate-ui.ts; this is the radio around it, the waterfall over it as every receiver has. */
+const ppUi = new ProtoPirateUi({
+  showing: () => state.app === 'protopirate',
+  connected: () => state.connected,
+  tune: (hz) => tune(hz),
+  paused: () => paused.has('protopirate'),
+  freq: () => state.freq,
+  here: () => state.home,
+  makeMap: (el, onPick): PPMapHandle => {
+    const gm = new GeoMap(el, { onPick, home: state.home, start: mapStart(state.home), fitPins: true, twoFinger: true, log });
+    let last: PPMapItem[] = [], sel = '';
+    const render = () => gm.update(last.map(it => ({ id: it.id, lat: it.lat, lon: it.lon, label: it.label, kind: it.kind === 'car' ? 'object' : it.kind === 'garage' ? 'station' : 'aton', color: it.saved ? currentSkin().accent2 : undefined, cls: it.id === sel ? 'sel' : '', logo: it.logo })), sel);
+    return {
+      update: (items, s) => { last = items; sel = s; render(); },
+      select: (id) => { sel = id; render(); },
+      invalidate: () => gm.invalidate(),
+      destroy: () => undefined,
+    };
+  },
+  log,
+});
+function renderProtoPirate(view: HTMLElement): void {
+  view.innerHTML = `
+    <section class="${visCls('protopirate')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
+    <section class="controls pp-controls">
+      <div class="ctlrow pp-bands">${presetHtml('BAND', PP_BANDS)}<button id="pp-hop" class="tog">HOP</button></div>
+      ${ppUi.html(pauseClearHtml('protopirate'))}
+    </section>`;
+  scope = attach(tunableScope('scope', 80, 70));
+  q('.face')?.insertAdjacentHTML('beforeend', ppUi.faceHtml());
+  ppUi.mount(view);
+}
+
 function renderR433(view: HTMLElement): void {
   view.innerHTML = `
     <section class="${visCls('devices')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
@@ -4523,6 +4563,25 @@ let r433Tick = 0;
 
 type R433Filter = 'all' | 'key' | 'remote' | 'sensor';
 type R433Kind = 'CAR KEY' | 'REMOTE' | 'TIRE SENSOR' | 'WEATHER' | 'SECURITY' | 'METER' | 'SENSOR' | 'Z-WAVE' | 'METER MESH' | 'RADIO';
+/**
+ * A real Security+ capture read by the rtl_433 path carries the fixed and rolling codes (and the button) that the
+ * ism decoders do not expose. Route a copy into ProtoPirate as a garage remote, with
+ * those fields, keyed by the stable remote id so successive presses group as one fob. Devices keeps the original.
+ */
+function ppSecplusReading(d: HeardDevice & { hz?: number }): HeardDevice & { hz?: number } {
+  const sd = d.data as Record<string, unknown>;
+  const v2 = /v2/i.test(d.model);
+  const rolling = Number(sd.rolling);
+  const id = String(sd.remote_id ?? sd.pad_id ?? sd.id ?? '');
+  const data: Record<string, unknown> = {
+    model: v2 ? 'Security+ 2.0' : 'Security+ 1.0',
+    id,
+    button: String(sd.button_id ?? sd.pin ?? ''),
+    counter: Number.isFinite(rolling) ? rolling : undefined,
+    fixed: sd.fixed, rolling: sd.rolling, bits: v2 ? 40 : 40,
+  };
+  return { ...d, family: 'remote', model: data.model as string, key: `secplus${v2 ? 2 : 1}/${id}`, data: data as HeardDevice['data'] };
+}
 /** What a card calls the thing, from who decoded it and what its protocol says it is. */
 function r433Kind(d: HeardDevice): R433Kind {
   if (d.family === 'key') return 'CAR KEY';
@@ -7310,7 +7369,7 @@ const WF_SVG = WF_ICON;
 /** FORK: the fork's apps that have a waterfall: styles.css gives `.view.wfapp` upstream's pinned-waterfall layout, so a
  *  growing list scrolls in its own column instead of squeezing the waterfall. A new fork app with a waterfall goes here. */
 const FORK_WF_APPS = new Set<AppId>(['halow', 'nrf', 'atvx', 'dab', 'drm', 'amhd', 'atsc3', 'btbr', 'dect', 'gsm', 'meteor', 'goes', 'nr', 'adsl', 'dsc', 'beacons', 'navtex', 'jam', 'gps', 'survey', 'fox']);
-const WF_HIDE = new Set<AppId>(['adsb', 'devices', 'uat', 'btle', 'wlan', 'acars', 'vdl2', 'hfdl', 'ert', 'lora', 'sondes', 'trains', 'fleet', 'hd', 'cell', 'atsc']);
+const WF_HIDE = new Set<AppId>(['adsb', 'devices', 'protopirate', 'uat', 'btle', 'wlan', 'acars', 'vdl2', 'hfdl', 'ert', 'lora', 'sondes', 'trains', 'fleet', 'hd', 'cell', 'atsc']);
 function wfShown(app: AppId): boolean {
   let v: string | null = null;
   try { v = localStorage.getItem('mm.wf.' + app); } catch { /* storage blocked */ }
@@ -8744,8 +8803,6 @@ function saveTgNames(): void { try { localStorage.setItem(NAMES_KEY, JSON.string
 const flTgName = (sys: string, tg: number) => tgNameOf(fleetUi.names, sys, tg);
 /** A talkgroup as everything shows it: 'NAME · TG 1234' when it has a name, else 'TG 1234'. */
 const flTgLabel = (sys: string, tg: number) => tgLabel(flTgName(sys, tg), tgText(sys, tg));
-/** An attribute value: quotes too. */
-const escAttr = (v: string) => esc(v).replace(/"/g, '&quot;');
 /** REC on or off: remembered on the device, and the worker hands every call that ends to [dispatchRecCall]. */
 function dispatchRec(on: boolean): void {
   fleetUi.rec = on;
@@ -8804,9 +8861,9 @@ const dispatchRecWho = (r: RecRow) => !r.tg ? 'UNKNOWN TALKGROUP' : r.group ? tg
 /** One recorded call in the RECORDED list: time, talkgroup, unit, system and site, length, ▶ when it has audio. */
 function dispatchRecRow(r: RecRow): string {
   const sel = fleetUi.sel?.kind === 'rec' && fleetUi.sel.key === r.id, why = recNoAudio(r);
-  return `<div class="fl-call fl-recrow ${r.emergency ? 'emerg' : ''} ${sel ? 'sel' : ''}" data-flsel="rec:${escAttr(r.id)}" style="--sys:${r.sys ? fleetColor(r.sys) : 'var(--muted)'}"><i></i><span class="fl-gt">${dispatchRecWhen(r.startMs)}</span><span class="fl-proto">${protoLabel(r.proto as FleetCall['proto'], r.tdma)}</span><b class="fl-tg">${esc(dispatchRecWho(r))}</b>`
+  return `<div class="fl-call fl-recrow ${r.emergency ? 'emerg' : ''} ${sel ? 'sel' : ''}" data-flsel="rec:${escapeAttr(r.id)}" style="--sys:${r.sys ? fleetColor(r.sys) : 'var(--muted)'}"><i></i><span class="fl-gt">${dispatchRecWhen(r.startMs)}</span><span class="fl-proto">${protoLabel(r.proto as FleetCall['proto'], r.tdma)}</span><b class="fl-tg">${esc(dispatchRecWho(r))}</b>`
     + `${r.agency ? `<span class="fl-cag">${esc(r.agency)}</span>` : ''}<span class="fl-src">${r.unit || r.unitAlias ? `← ${r.unitAlias ? `<b>${esc(r.unitAlias)}</b>${r.unit ? ` ${r.unit}` : ''}` : r.unit}` : ''}</span><span class="fl-rsys">${esc([r.system, r.site ? `SITE ${r.site}` : ''].filter(Boolean).join(' · '))}</span><span class="fl-cd">${flDur(r.ms)}</span>`
-    + `<span class="fl-gf">${r.emergency ? flPill('EMERG', 'red') : ''}${why ? flPill(why, r.encrypted ? 'acc' : '') : ''}${r.audioMs ? `<button class="chip" data-flrecplay="${escAttr(r.id)}" title="play">▶</button>` : ''}</span></div>`;
+    + `<span class="fl-gf">${r.emergency ? flPill('EMERG', 'red') : ''}${why ? flPill(why, r.encrypted ? 'acc' : '') : ''}${r.audioMs ? `<button class="chip" data-flrecplay="${escapeAttr(r.id)}" title="play">▶</button>` : ''}</span></div>`;
 }
 /** The RECORDED section: the header line with EXPORT and CLEAR, then every recorded call, newest first. */
 function dispatchRecHtml(): string {
@@ -8819,7 +8876,7 @@ function dispatchRecHtml(): string {
 /** The detail card of a recorded call: every field kept, and ▶ PLAY. */
 function dispatchRecDetail(r: RecRow, kv: (f: [string, string | number | null | undefined | false][]) => string, head: (id: string, kind: string, label: string, color: string, chips: string, extra?: string) => string): string {
   const why = recNoAudio(r), chips = (r.emergency ? `<span class="flc-chip red">EMERGENCY</span>` : '') + `<span class="flc-chip ${r.encrypted ? 'acc' : why ? '' : 'ok'}">${esc(why || 'AUDIO KEPT')}</span>`;
-  const play = r.audioMs ? `<button class="chip" data-flrecplay="${escAttr(r.id)}">▶ PLAY</button>` : '';
+  const play = r.audioMs ? `<button class="chip" data-flrecplay="${escapeAttr(r.id)}">▶ PLAY</button>` : '';
   const d = new Date(r.startMs);
   const rhex = (v: number | undefined, n: number) => v !== undefined && v >= 0 ? `0x${v.toString(16).toUpperCase().padStart(n, '0')}` : '';
   const rCodecLabel = (id?: string) => !id ? '' : ({ imbe: 'IMBE (P25 Phase 1)', ambe2: 'AMBE+2 (half rate)', tetra: 'TETRA ACELP', fm: 'analog FM', provoice: 'ProVoice' })[id] ?? id;
@@ -8994,8 +9051,8 @@ function agencySectionHtml(x: FleetSystem): string {
   const named = agencyPrefs.name[x.key] ?? '';
   if (!atlasNow && !named) return '';
   const pin = agencyPrefs.pin[x.key]?.key ?? '', ms = agencyMatches(x);
-  const list = ms.map(m => `<button class="fl-agc ${pin === m.key ? 'on' : ''}" data-flagpin="${escAttr(x.key)}|${escAttr(m.key)}" title="${pin === m.key ? 'pinned to this system, tap to unpin' : 'pin this agency to the system'}"><b>${esc(m.name)}</b><span>${esc(agencyFacts(m))}</span><em>${pin === m.key ? 'PINNED' : 'PIN'}</em></button>`).join('');
-  return `${list ? `<div class="fl-agl">${list}</div>` : ''}<div class="ctlrow fl-name"><span class="rl">NAME</span><input class="txin" data-flagname="${escAttr(x.key)}" value="${escAttr(named)}" placeholder="name this agency" maxlength="80" enterkeyhint="done" aria-label="agency name"></div>`;
+  const list = ms.map(m => `<button class="fl-agc ${pin === m.key ? 'on' : ''}" data-flagpin="${escapeAttr(x.key)}|${escapeAttr(m.key)}" title="${pin === m.key ? 'pinned to this system, tap to unpin' : 'pin this agency to the system'}"><b>${esc(m.name)}</b><span>${esc(agencyFacts(m))}</span><em>${pin === m.key ? 'PINNED' : 'PIN'}</em></button>`).join('');
+  return `${list ? `<div class="fl-agl">${list}</div>` : ''}<div class="ctlrow fl-name"><span class="rl">NAME</span><input class="txin" data-flagname="${escapeAttr(x.key)}" value="${escapeAttr(named)}" placeholder="name this agency" maxlength="80" enterkeyhint="done" aria-label="agency name"></div>`;
 }
 /** A lone carrier's AGENCY section: its candidates, read only (nothing without a position or an atlas). */
 function agencyCarrierHtml(hz: number): string {
@@ -9024,7 +9081,7 @@ function fleetSystemsHtml(s: FleetSnap, now: number): string {
     const busy = air.sort((p, q2) => count(q2) - count(p) || q2.startMs - p.startMs)[0];
     const last = Math.max(...g.map(y => y.lastMs));
     const live = busy ? `<span class="fl-agair" data-flsel="tg:${esc(busy.sys)}/${busy.tg}"><i></i>${esc(flTgLabel(busy.sys, busy.tg))}</span>` : `<span class="mt-live ${now - last < 15_000 ? 'on' : ''}"><i></i>${now - last < 15_000 ? 'LIVE' : fleetAgo(now - last)}</span>`;
-    out.push(`<div class="fl-agh ${folded ? 'folded' : ''}" data-flag="${escAttr(a.key)}" role="button" aria-expanded="${!folded}"><i class="fl-chev">${folded ? '›' : '⌄'}</i><b>${esc(name)}</b><span>${g.length} systems · ${calls.length} ${calls.length === 1 ? 'call' : 'calls'}</span>${folded ? live : ''}</div>`);
+    out.push(`<div class="fl-agh ${folded ? 'folded' : ''}" data-flag="${escapeAttr(a.key)}" role="button" aria-expanded="${!folded}"><i class="fl-chev">${folded ? '›' : '⌄'}</i><b>${esc(name)}</b><span>${g.length} systems · ${calls.length} ${calls.length === 1 ? 'call' : 'calls'}</span>${folded ? live : ''}</div>`);
     if (!folded) out.push(`<div class="fl-agg">${g.map(y => fleetSystemCard(y, now, labels.get(y.key) ?? null)).join('')}</div>`);
   }
   return out.join('');
@@ -9715,8 +9772,8 @@ function dispatchKeysDialog(): void {
   el.innerHTML = `<div class="modal-card"><h3>DECRYPTION KEYS</h3><p>Enter keys to decrypt live calls. TEA1 is 80 bits (20 hex) or 32 bits (8 hex, the collapsed key register). NXDN scrambler is 0–32767. P25 ADP is 40 bits (10 hex). P25 DES is 64 bits (16 hex); set its key ID (4 hex, from the call's ENCRYPTION SYNC) so it decrypts only matching calls and leaves the rest encrypted — or leave the key ID empty to try it on any DES call. Leave a field empty to clear it.</p>
     <div class="ctlrow"><span class="rl">TEA1</span><input id="fl-key-tea1" class="txin" placeholder="80-bit hex or 32-bit register" value="${fleetUi.tea1Key !== undefined ? fleetUi.tea1Key.toString(16).toUpperCase().padStart(8, '0') : ''}"></div>
     <div class="ctlrow"><span class="rl">NXDN</span><input id="fl-key-nxdn" class="txin" inputmode="numeric" placeholder="0–32767" value="${fleetUi.nxdnKey !== undefined ? fleetUi.nxdnKey : ''}"></div>
-    <div class="ctlrow"><span class="rl">ADP</span><input id="fl-key-adp" class="txin" placeholder="40-bit hex (10 chars)" value="${fleetUi.adpKey ?? ''}"></div>
-    <div class="ctlrow"><span class="rl">DES</span><input id="fl-key-des" class="txin" placeholder="64-bit hex (16 chars)" value="${fleetUi.desKey ?? ''}"><input id="fl-key-deskid" class="txin" style="max-width:88px" placeholder="key ID" value="${fleetUi.desKid !== undefined ? fleetUi.desKid.toString(16).toUpperCase().padStart(4, '0') : ''}"></div>
+    <div class="ctlrow"><span class="rl">ADP</span><input id="fl-key-adp" class="txin" placeholder="40-bit hex (10 chars)" value="${escapeAttr(fleetUi.adpKey ?? '')}"></div>
+    <div class="ctlrow"><span class="rl">DES</span><input id="fl-key-des" class="txin" placeholder="64-bit hex (16 chars)" value="${escapeAttr(fleetUi.desKey ?? '')}"><input id="fl-key-deskid" class="txin" style="max-width:88px" placeholder="key ID" value="${fleetUi.desKid !== undefined ? fleetUi.desKid.toString(16).toUpperCase().padStart(4, '0') : ''}"></div>
     <div id="fl-keys-err" class="note" hidden></div>
     <div class="modal-actions"><button id="fl-keys-apply" class="chip on">APPLY</button><button id="fl-keys-clear" class="chip">CLEAR ALL</button><button id="fl-keys-close" class="chip">CLOSE</button></div>
     <hr style="border:none;border-top:1px solid var(--line,#333);margin:12px 0"><h4 style="margin:0 0 6px">TEA1 KEY SIEVE</h4><div id="fl-tea1" class="tea1sec"></div></div>`;
@@ -10126,7 +10183,7 @@ function fleetDetail(snap: FleetSnap | null, now: number): string {
     const sys = sysOf(c.sys), r = fleetUi.recRows.find(x => x.id === c.key), d = new Date(c.startMs), ag = callAgency(c, s);
     const hex = (v: number, n: number) => v >= 0 ? `0x${v.toString(16).toUpperCase().padStart(n, '0')}` : '';
     const chips = (c.onAir ? chip(s.playing === c.key ? 'PLAYING' : 'ON THE AIR', 'ok live') : '') + (c.emergency ? chip('EMERGENCY', 'red') : '') + (secText(c) ? chip(secText(c), c.encrypted ? 'acc' : 'ok') : '');
-    const play = r && r.audioMs ? `<button class="chip" data-flrecplay="${escAttr(r.id)}">▶ PLAY RECORDING</button>` : c.audioMs ? `<button class="chip" data-flplay="${esc(c.key)}">▶ REPLAY</button>` : '';
+    const play = r && r.audioMs ? `<button class="chip" data-flrecplay="${escapeAttr(r.id)}">▶ PLAY RECORDING</button>` : c.audioMs ? `<button class="chip" data-flplay="${esc(c.key)}">▶ REPLAY</button>` : '';
     const open = [c.tg ? `<span data-flsel="${c.group ? `tg:${esc(dispatchKey(c))}` : `unit:${esc(c.sys)}/${c.tg}`}"><b>${esc(c.group ? 'TALKGROUP' : 'UNIT CALLED')}</b><i>${esc(dispatchWho(c))}</i></span>` : '',
       ...c.srcs.slice(0, 12).map(u => `<span data-flsel="unit:${esc(c.sys)}/${u}"><b>UNIT</b><i>${u}</i></span>`),
       c.sys ? `<span data-flsel="sys:${esc(c.sys)}"><b>SYSTEM</b><i>${esc(sys ? fleetSysTitle(sys) : c.sys)}</i></span>` : ''].join('');
@@ -10237,7 +10294,7 @@ function fleetDetail(snap: FleetSnap | null, now: number): string {
     const stats = `<div class="flc-stats">${big(`${t.grants}`, 'GRANTS')}${big(`${t.recent.length}`, 'IN 10 MIN')}${big(`${calls.length}`, 'CALLS KEPT')}${big(`${units.length}`, 'UNITS')}</div>`;
     const times = [...t.history.map(g => g.ms), ...t.recent, ...calls.map(c => c.startMs)];
     return `<div class="flc">${head(flTgLabel(t.sys, t.tg), 'TALKGROUP', sys ? fleetSysTitle(sys) : t.sys, col, chips)}<div class="pc-m fl-prefs">${dispatchPrefButtons(t.key)}</div>`
-      + `<div class="ctlrow fl-name"><span class="rl">NAME</span><input class="txin" data-flname="${escAttr(t.sys)}|${t.tg}" value="${escAttr(flTgName(t.sys, t.tg))}" placeholder="name this talkgroup" maxlength="80" enterkeyhint="done" aria-label="talkgroup name"></div><div class="flc-grid">`
+      + `<div class="ctlrow fl-name"><span class="rl">NAME</span><input class="txin" data-flname="${escapeAttr(t.sys)}|${t.tg}" value="${escapeAttr(flTgName(t.sys, t.tg))}" placeholder="name this talkgroup" maxlength="80" enterkeyhint="done" aria-label="talkgroup name"></div><div class="flc-grid">`
       + sec('NOW', stats + kv([['TALKGROUP', `${t.tg} · 0x${t.tg.toString(16).toUpperCase()}`], ['SYSTEM', sys ? `${fleetSysTitle(sys)} · ${fleetSysType(sys, s)}` : ''], ['FIRST HEARD', fleetClock(t.firstMs)], ['LAST HEARD', `${fleetClock(t.lastMs)} · ${agoShort(now - t.lastMs)} ago`]]), true)
       + sec('RECENT CALLS', callList(calls, 14)) + sec(`UNITS · ${units.length}`, map + unitTags) + sec('ACTIVITY', spark(times))
       + sec('GRANTS', t.history.length ? `<div class="fl-hist">${t.history.map(g => fleetGrantRow(g, now)).join('')}</div>` : '', true) + `</div></div>`;
@@ -10276,7 +10333,7 @@ function fleetDetail(snap: FleetSnap | null, now: number): string {
     const lp = x.lpcns.length ? `<div class="fl-lcn">${x.lpcns.map(l => `<span><b>${x.proto === 'NXDN' ? (x.trunk === 'TYPE-D' ? 'REPEATER' : 'CH') : 'LPCN'} ${l.lpcn}</b><i>${fleetMhz(l.hz)} · ${l.votes} heard</i></span>`).join('')}</div>` : '';
     const times = [...s.grants.filter(g => g.sys === x.key).map(g => g.ms), ...calls.map(c => c.startMs)];
     const named = Object.keys(fleetUi.names[x.key] ?? {}).length;
-    const imp = `<div class="ctlrow fl-import"><button class="chip" data-flimport="${escAttr(x.key)}" title="import talkgroup names from a CSV (RadioReference, Uniden, Trunk-Recorder, SDRTrunk, or number,name)">IMPORT NAMES</button><span>${named ? `${named} ${named === 1 ? 'talkgroup' : 'talkgroups'} named` : 'name the talkgroups from a CSV file'}</span></div>`;
+    const imp = `<div class="ctlrow fl-import"><button class="chip" data-flimport="${escapeAttr(x.key)}" title="import talkgroup names from a CSV (RadioReference, Uniden, Trunk-Recorder, SDRTrunk, or number,name)">IMPORT NAMES</button><span>${named ? `${named} ${named === 1 ? 'talkgroup' : 'talkgroups'} named` : 'name the talkgroups from a CSV file'}</span></div>`;
     return `<div class="flc">${head(fleetSysTitle(x), 'SYSTEM', x.label, col, chips)}<div class="flc-grid">`
       + sec('OVERVIEW', stats + facts + imp, true) + sec('AGENCY', agencySectionHtml(x), true) + sec('SITES AND CHANNELS', sites + lp) + sec('BUSIEST TALKGROUPS', tgTags) + sec('COVERAGE', area)
       + sec(`UNITS · ${units.length}`, units.length ? `<div class="flc-tags">${[...units].sort((a, b) => b.lastMs - a.lastMs).slice(0, 40).map(u => `<span data-flsel="unit:${esc(u.key)}"><b>${u.id}</b><i>${agoShort(now - u.lastMs)}</i></span>`).join('')}${units.length > 40 ? `<span class="more"><i>${units.length - 40} more</i></span>` : ''}</div>` : '') + sec('ACTIVITY', spark(times))
@@ -10428,7 +10485,7 @@ function dispatchRecentHtml(s: FleetSnap, now: number, quiet: number): string {
     if (c.kind === 'id') return dispatchCallRow(c, now, s);   // FORK
     const r = recs.get(c.key), sel = `call:${esc(c.key)}`;
     const ag = callAgency(c, s)?.name ?? '', who = callAlias(c, s) || (c.src ? String(c.src) : '');
-    const btn = r && r.audioMs ? `<button class="chip fl-rrec" data-flrecplay="${escAttr(r.id)}" title="play the recording"><i></i>REC ▶</button>`
+    const btn = r && r.audioMs ? `<button class="chip fl-rrec" data-flrecplay="${escapeAttr(r.id)}" title="play the recording"><i></i>REC ▶</button>`
       : c.audioMs ? `<button class="chip" data-flplay="${esc(c.key)}" title="replay from memory">▶</button>`
       : c.encrypted ? flPill(secText(c).replace(/^ENCRYPTED/, 'ENC') || 'ENC', 'acc') : '';
     return `<div class="fl-rcall ${c.emergency ? 'emerg' : ''}" data-flsel="${sel}" style="--sys:${c.sys ? fleetColor(c.sys) : 'var(--muted)'}"><span class="fl-gt">${fleetClock(c.startMs)}</span><span class="fl-proto">${protoLabel(c.proto, c.tdma)}</span>`
@@ -11102,7 +11159,7 @@ function hdDetail(now: number): string {
   return `<div class="hd-dh"><b>${esc(HD_KIND[o.kind] ?? 'FILE')}</b><button class="chip" data-hdsave="${esc(o.key)}">SAVE</button><button class="chip" data-hddo="close">✕</button></div>`
     + (o.mime.startsWith('image/') ? `<div class="hd-big"><img src="${o.url}" alt=""></div>` : '') + (text ? `<pre class="hd-text">${esc(text)}</pre>` : '')
     + (!text && !o.mime.startsWith('image/') ? `<pre class="hd-text">${esc(hdHexDump(o.bytes))}</pre>` : '')
-    + `<div class="mt-fields">${f.map(([k, v]) => `<div><b>${k}</b><span>${esc(v)}</span></div>`).join('')}</div>`;
+    + `<div class="mt-fields">${f.map(([k, v]) => `<div><b>${esc(k)}</b><span>${esc(v)}</span></div>`).join('')}</div>`;
 }
 /** The map's layers: every station's transmitter, the newest traffic tiles and radar image on their corners. */
 function hdMapLayers(): void {
@@ -14188,12 +14245,12 @@ function renderTx(view: HTMLElement): void {
       const nb = $('p-num'); nb.onclick = () => { numeric = !numeric; nb.classList.toggle('on', numeric); nb.textContent = numeric ? 'numeric' : 'alpha'; };
       $('p-send').onclick = () => tx.pocsagTx(parseInt(($('p-addr') as HTMLInputElement).value || '0', 10), 3, ($('p-msg') as HTMLInputElement).value, numeric ? 1 : 0, baud, state.freq);
     } else if (tab === 3) {
-      body.innerHTML = `<input id="r-text" class="txin" value="RYRYRY DE ${state.ham.station.call || 'MAYHEM'}" maxlength="120"><div class="row" style="margin-top:6px"><button class="chip" id="r-shift">170 Hz</button><button class="chip primary" id="r-send" style="flex:1.4">▶ SEND 45 bd</button></div><div class="caption">ITA2 Baudot 45.45 baud — decodes in fldigi etc.</div>`;
+      body.innerHTML = `<input id="r-text" class="txin" value="RYRYRY DE ${escapeAttr(state.ham.station.call || 'MAYHEM')}" maxlength="120"><div class="row" style="margin-top:6px"><button class="chip" id="r-shift">170 Hz</button><button class="chip primary" id="r-send" style="flex:1.4">▶ SEND 45 bd</button></div><div class="caption">ITA2 Baudot 45.45 baud — decodes in fldigi etc.</div>`;
       let shift = 170;
       $('r-shift').onclick = () => { shift = shift === 170 ? 425 : shift === 425 ? 850 : 170; $('r-shift').textContent = `${shift} Hz`; };
       $('r-send').onclick = () => tx.rtty(($('r-text') as HTMLInputElement).value, 45, shift, state.freq);
     } else if (tab === 4) {
-      body.innerHTML = `<input id="a-call" class="txin" value="${aprsCall()}" maxlength="9"><input id="a-info" class="txin" value=">Mayhem Mobile" maxlength="120" style="margin-top:6px">${'' /* FORK: a status, not the example position from the APRS spec, which put everyone in Quebec */}<button class="chip" id="a-pos" style="margin-top:6px">USE MY POSITION</button><div class="caption">Bell 202 AX.25 UI frame — APRS app / any TNC. Ham license on 144.39.</div><button class="chip primary" id="a-send" style="margin-top:6px;width:100%">▶ BEACON</button>`;
+      body.innerHTML = `<input id="a-call" class="txin" value="${escapeAttr(aprsCall())}" maxlength="9"><input id="a-info" class="txin" value=">Mayhem Mobile" maxlength="120" style="margin-top:6px">${'' /* FORK: a status, not the example position from the APRS spec, which put everyone in Quebec */}<button class="chip" id="a-pos" style="margin-top:6px">USE MY POSITION</button><div class="caption">Bell 202 AX.25 UI frame — APRS app / any TNC. Ham license on 144.39.</div><button class="chip primary" id="a-send" style="margin-top:6px;width:100%">▶ BEACON</button>`;
       // FORK: a beacon says where you are only when you ask it to, and never goes out under the placeholder call sign
       $('a-pos').onclick = () => {
         const p = state.home ?? (myGrid() ? gridToLatLon(myGrid()) : null);
@@ -14482,9 +14539,9 @@ function renderSettings(view: HTMLElement): void {
     ${srow('Units', 'Temperature, wind, rain, pressure, tire pressure and distances on land. Flights keep feet and knots, Ships keep knots.', segHtml((['metric', 'imperial'] as const).map(u => `<button data-setunits="${u}" class="${U.units() === u ? 'on' : ''}">${u === 'metric' ? 'METRIC' : 'IMPERIAL'}</button>`)), 'units metric imperial celsius fahrenheit km miles mph psi kpa hpa inhg')}</section>
     <section class="sset" id="sec-station"><div class="sset-h">STATION</div>
     <div class="panel about" id="station">
-      <div class="row"><input class="txin" data-st="call" placeholder="CALLSIGN" value="${state.ham.station.call}" autocapitalize="characters" spellcheck="false"><input class="txin" data-st="license" placeholder="license class (Technician, General…)" value="${state.ham.station.license}"></div>
-      <div class="row"><input class="txin" data-st="name" placeholder="name" value="${state.ham.station.name}"><input class="txin" data-st="grid" placeholder="${state.home ? `grid ${latLonToGrid(state.home.lat, state.home.lon)} (from GPS)` : 'grid square, e.g. DM04og'}" value="${state.ham.station.grid}" autocapitalize="characters"></div>
-      <div class="row"><input class="txin" data-st="dmrId" placeholder="DMR ID (radioid.net)" value="${state.ham.station.dmrId}" inputmode="numeric"><input class="txin" data-st="aprsSsid" placeholder="APRS SSID (9 = mobile)" value="${state.ham.station.aprsSsid}" inputmode="numeric"></div>
+      <div class="row"><input class="txin" data-st="call" placeholder="CALLSIGN" value="${escapeAttr(state.ham.station.call)}" autocapitalize="characters" spellcheck="false"><input class="txin" data-st="license" placeholder="license class (Technician, General…)" value="${escapeAttr(state.ham.station.license)}"></div>
+      <div class="row"><input class="txin" data-st="name" placeholder="name" value="${escapeAttr(state.ham.station.name)}"><input class="txin" data-st="grid" placeholder="${state.home ? `grid ${latLonToGrid(state.home.lat, state.home.lon)} (from GPS)` : 'grid square, e.g. DM04og'}" value="${escapeAttr(state.ham.station.grid)}" autocapitalize="characters"></div>
+      <div class="row"><input class="txin" data-st="dmrId" placeholder="DMR ID (radioid.net)" value="${escapeAttr(state.ham.station.dmrId)}" inputmode="numeric"><input class="txin" data-st="aprsSsid" placeholder="APRS SSID (9 = mobile)" value="${escapeAttr(state.ham.station.aprsSsid)}" inputmode="numeric"></div>
       <div class="kv"><span>Where it goes</span><span>ADIF STATION_CALLSIGN / MY_GRIDSQUARE, the APRS beacon source, CW and RTTY message defaults, the logbook's distance and bearing. Nothing is sent anywhere else.</span></div>
     </div></section>
     <section class="sset" id="sec-tx"><div class="sset-h">TRANSMIT</div>
@@ -14786,6 +14843,7 @@ function redraw(id: string): void {
     case 'aprs': refreshAprs(); break;
     case 'adsb': refreshAdsb(); break;
     case 'devices': drawR433(); break;
+    case 'protopirate': ppUi.refresh(); break;
     case 'psat': refreshPacketSats(); break;
     case 'ert': refreshList(id); refreshMeters(true); break;
     case 'lora': refreshList(id); refreshLora(true); break;
@@ -14824,6 +14882,7 @@ function clearApp(id: string): void {
     case 'aprs': state.aprsStations = []; state.aprsSel = ''; aprsLogMs.length = 0; hamSpots.clear(); break;
     case 'adsb': state.aircraft = []; state.frames = 0; state.adsbSel = ''; modeAc = []; bannerSeen.clear(); break;   // FORK: + Mode A/C
     case 'devices': state.r433.heard = []; break;
+    case 'protopirate': ppUi.clear(); break;
     case 'btle': bleUi.tracker.clear(); bleUi.sel = ''; break;
     case 'wlan': wlanUi.snap = null; wlanUi.sel = ''; wlForget(); worker?.postMessage({ type: 'wlan', cmd: 'clear' }); break;
     case 'vdl2': case 'acars': case 'hfdl': acarsUis[id].planes.clear(); acarsUis[id].stats.clear(); acarsUis[id].vdl.clear(); acarsUis[id].sel = ''; if (id === 'hfdl') { hfdlUi.pos.clear(); hfdlUi.sq.clear(); } break;
@@ -15431,6 +15490,7 @@ function renderAcCard(a: Aircraft | undefined): void {
       <div class="accard-grid">
         ${['ALTITUDE', 'GROUND SPEED', 'TRACK', 'CLIMB', 'POSITION', 'FROM YOU', 'HEARD', 'FIRST HEARD', 'SQUAWK', 'SELECTED ALT', 'SELECTED HDG', 'AUTOPILOT', 'TCAS', 'AIR DATA' /* FORK: + Mode-S rows */].map(k => `<div><span class="k">${k}</span><span class="v" data-f="${k}">—</span></div>`).join('')}
       </div>`;
+    card.querySelector('.accard-photo')?.addEventListener('error', function (this: HTMLImageElement) { this.remove(); });
     qa<HTMLButtonElement>('[data-acclose]', card).forEach(b => b.onclick = () => { state.adsbSel = ''; refreshAdsb(); });
     qa<HTMLButtonElement>('[data-acfly]', card).forEach(b => b.onclick = () => {
       state.adsbView = 'map'; refreshAdsb();
@@ -15480,7 +15540,7 @@ function refreshCapture(): void {
   const b = q('#rec'), info = q('#rec-info'), el = q('#captures');
   if (b) { b.textContent = state.capturing ? '■ STOP' : '● REC'; b.classList.toggle('rec', state.capturing); }
   if (info) info.textContent = state.capturing ? `${(state.captureBytes / 1e6).toFixed(1)} MB · ${state.captureName || 'starting a new file'}` : state.captureError /* FORK */ || `${state.rate / 1e6} Msps · ${(state.rate * 2 / 1e6).toFixed(1)} MB/s`;
-  if (el) el.innerHTML = state.captures.length ? state.captures.map((f, i) => `<div class="li row2 ${i % 2 ? 'alt' : ''}"><span class="tap" data-dl="${f.name}">${f.name}  ${(f.size / 1e6).toFixed(1)} MB</span>${'' /* FORK: SigMF download */}<button class="link" data-dlsigmf="${f.name}" title="Download as one .sigmf archive">SigMF</button><button class="link" data-del="${f.name}">✕</button></div>`).join('') : emptyState('capture');
+  if (el) el.innerHTML = state.captures.length ? state.captures.map((f, i) => `<div class="li row2 ${i % 2 ? 'alt' : ''}"><span class="tap" data-dl="${escapeAttr(f.name)}">${esc(f.name)}  ${(f.size / 1e6).toFixed(1)} MB</span>${'' /* FORK: SigMF download */}<button class="link" data-dlsigmf="${escapeAttr(f.name)}" title="Download as one .sigmf archive">SigMF</button><button class="link" data-del="${escapeAttr(f.name)}">✕</button></div>`).join('') : emptyState('capture');
   qa<HTMLElement>('[data-dl]').forEach(d => d.onclick = () => worker?.postMessage({ type: 'capture', cmd: 'get', name: d.dataset.dl }));
   qa<HTMLElement>('[data-del]').forEach(d => d.onclick = () => askDeleteCapture(d.dataset.del!));
   qa<HTMLElement>('[data-dlsigmf]').forEach(d => d.onclick = () => void downloadSigmf(d.dataset.dlsigmf!, `${FORK_NAME} ${versionText}`, log));   // FORK
@@ -15507,9 +15567,9 @@ document.addEventListener('error', e => {
   if (i.parentElement?.matches('.acth')) i.parentElement.dataset.src = '';
   i.remove();
 }, true);
-function esc(s: string): string { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)); }   // FORK: + the quote: it is used inside attributes too
 
 // ---- worker / audio / radio -----------------------------------------------------------------------------------
+const supportHooks = new URLSearchParams(location.search).has('debug');
 function ensureWorker(): Worker {
   if (worker) return worker;
   worker = new Worker('./build/dsp-worker.js', { type: 'module' });
@@ -15517,9 +15577,12 @@ function ensureWorker(): Worker {
   worker.addEventListener('message', (e: MessageEvent) => { if (e.data?.type === 'gmrs' && radio?.kind !== 'file') noteGmrsSnap(e.data); });   // FORK: GMRS repeaters heard here (local/)
   deck?.tap(worker, () => ({ app: state.app ?? 'home', centerHz: spanCenter(), freqHz: state.freq }));   // FORK: several radios: the combined list
   exportBus.attach(worker, () => ({ app: state.app ?? 'home', centerHz: spanCenter(), freqHz: state.freq, recorded: radio?.kind === 'file' }));   // FORK: decode export bus
-  (window as unknown as { mmFeed: (m: unknown) => void }).mmFeed = (m) => worker!.onmessage!({ data: m } as MessageEvent);   // support hook: inject a worker message
-  (window as unknown as { mmWorker: (m: unknown) => void }).mmWorker = (m) => worker!.postMessage(m);                             // support hook: send the worker a message
-  (window as unknown as { mmTune: (hz: number) => void }).mmTune = (hz) => tune(hz);                                               // support hook: tune the radio
+  if (supportHooks) {
+    (window as unknown as { mmFeed: (m: unknown) => void }).mmFeed = (m) => worker!.onmessage!({ data: m } as MessageEvent);   // support hook: inject a worker message
+    (window as unknown as { mmWorker: (m: unknown) => void }).mmWorker = (m) => worker!.postMessage(m);                             // support hook: send the worker a message
+    (window as unknown as { mmTune: (hz: number) => void }).mmTune = (hz) => tune(hz);                                               // support hook: tune the radio
+    (window as unknown as { mmGeo: (lat: number, lon: number) => void }).mmGeo = (lat, lon) => { state.home = { lat, lon }; geo?.setHome(state.home); };   // support hook: set the position stamped on captures
+  }
   worker.onmessage = (e: MessageEvent) => {
     const m = e.data;
     switch (m.type) {
@@ -15586,7 +15649,7 @@ function ensureWorker(): Worker {
       case 'stereo': stereoBlend = m.blend as number; drawRds(); break;   // FORK: FM stereo
       case 'rds': lastRds = m as typeof lastRds; drawRds(); break;
       case 'sca': drawSca(m.hz as number, m.snrDb as number); break;   // FORK: FM SCA
-      case 'hd': lastHd = m as typeof lastHd; console.log('[hd]', JSON.stringify(m)); drawHd(); break;
+      case 'hd': lastHd = m as typeof lastHd; if (supportHooks) console.log('[hd]', JSON.stringify(m)); drawHd(); break;
       case 'same': onSameAlert(m); break;
       case 'nfmId': onNfmId(m as unknown as NfmId); break;
       case 'table': state.aisTable = m.rows; refreshAis(); break;
@@ -15633,7 +15696,7 @@ function ensureWorker(): Worker {
       case 'atscExport': atscExport(m.csv as string, m.json as string); break;
       case 'atscState': atscSave(m.state); break;
       case 'measured': ppmMeasured?.(m as { offsetHz: number; snrDb: number }); break;
-      case 'fmTap': (window as unknown as { mmFmTap: unknown }).mmFmTap = { rate: m.rate, samples: m.samples }; log(`fm tap: ${(m.samples as Float32Array).length} samples @ ${m.rate}`); break;
+      case 'fmTap': if (supportHooks) (window as unknown as { mmFmTap: unknown }).mmFmTap = { rate: m.rate, samples: m.samples }; log(`fm tap: ${(m.samples as Float32Array).length} samples @ ${m.rate}`); break;
       case 'aircraft': state.aircraft = m.list; state.frames = m.frames; journalAndAnnounce(m.list); refreshAdsb(); break;
       case 'modeac': modeAc = m.tracks as AcTrack[]; refreshAdsb(); break;   // FORK: Mode A/C replies (dsp/modeac.ts)
       case 'huntPage': onHuntPage(m); break;
@@ -15661,6 +15724,8 @@ function ensureWorker(): Worker {
         h.push({ t: d.lastSeen, d, hz: d.hz });
         if (h.length > 40) h.shift();
         r.hist.set(d.key, h);
+        if (d.family === 'key' || d.family === 'remote') ppUi.onReading(d);
+        else if (d.family === 'sensor' && /^Secplus-v[12]$/i.test(d.model)) ppUi.onReading(ppSecplusReading(d));
         refreshR433();
         break;
       }
@@ -15705,7 +15770,7 @@ function ensureWorker(): Worker {
       }
       case 'sq': if (m.open !== state.sqOpen) { state.sqOpen = m.open; refreshSquelch(); } break;
       case 'signals': if (scope && state.app === 'lora') scope.setSignals(loraScopeLabels());
-        else if (scope && state.app !== 'lookingglass' && state.app !== 'search') { const c = spanCenter(); lastSignals = m.list as SeenSignal[]; (window as unknown as { mmSignals: SeenSignal[] }).mmSignals = lastSignals; launchAutoPick(); audioAutoPick(); if (state.app === 'prowl') refreshProwlTiles(); scope.setSignals((m.list as { hz: number; db: number; cls: string; conf: number; val: number }[]).map(s => ({ frac: 0.5 + (s.hz - c) / state.rate, val: s.val, text: `${(s.hz / 1e6).toFixed(3)}${s.cls ? ` ${s.cls}${s.conf < 0.6 ? '?' : ''}` : ''} ${Math.round(s.db)}dB` }))); } break;
+        else if (scope && state.app !== 'lookingglass' && state.app !== 'search') { const c = spanCenter(); lastSignals = m.list as SeenSignal[]; if (supportHooks) (window as unknown as { mmSignals: SeenSignal[] }).mmSignals = lastSignals; launchAutoPick(); audioAutoPick(); if (state.app === 'prowl') refreshProwlTiles(); scope.setSignals((m.list as { hz: number; db: number; cls: string; conf: number; val: number }[]).map(s => ({ frac: 0.5 + (s.hz - c) / state.rate, val: s.val, text: `${(s.hz / 1e6).toFixed(3)}${s.cls ? ` ${s.cls}${s.conf < 0.6 ? '?' : ''}` : ''} ${Math.round(s.db)}dB` }))); } break;
       case 'monitor': onMonitor(m); break;
       case 'digi': { if (m.from === 'FUNCUBE' && hamRx()) satPacket((m.text as string).trim());   // FORK: FUNcube frames in the satellite view
         const g = state.ham.digi; g.text += m.text as string; if (g.text.length > 4000) g.text = g.text.slice(-3000); const el = q('#digi-text'); if (el) { el.textContent = g.text; el.scrollTop = el.scrollHeight; } break; }
@@ -15854,7 +15919,7 @@ function syncKeepAwake(): void {
 }
 document.addEventListener('visibilitychange', () => { syncKeepAwake(); playerNode?.port.postMessage({ type: 'cushion', sec: document.hidden ? 0.6 : 0.2 }); });
 setInterval(syncKeepAwake, 2_000);
-(window as unknown as { mmAwake: () => unknown }).mmAwake = () => ({ running: !!radio?.running, lock: !!awakeRelease, asked: awakeAsked, tone: !!awakeTone, audio: audioCtx?.state ?? 'none' });   // support hook: keep-awake state
+if (supportHooks) (window as unknown as { mmAwake: () => unknown }).mmAwake = () => ({ running: !!radio?.running, lock: !!awakeRelease, asked: awakeAsked, tone: !!awakeTone, audio: audioCtx?.state ?? 'none' });   // support hook: keep-awake state
 /** Called from anything that means "the user wants to hear this now". */
 function wakeAudio(): void {
   if (audioCtx && audioCtx.state !== 'running') void audioCtx.resume();
@@ -16238,7 +16303,7 @@ function bindDesktop(): void {
     // drop the radio mid-session.
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
-    const tunable = !state.app || state.app === 'audio' || state.app === 'capture' || state.app === 'pager' || state.app === 'aprs' || state.app === 'ais' || state.app === 'ert' || state.app === 'lora' || state.app === 'acars' || state.app === 'devices' || state.app === 'analyzer' || state.app === 'navaid' /* FORK */ || state.app === 'liveeye';
+    const tunable = !state.app || state.app === 'audio' || state.app === 'capture' || state.app === 'pager' || state.app === 'aprs' || state.app === 'ais' || state.app === 'ert' || state.app === 'lora' || state.app === 'acars' || state.app === 'devices' || state.app === 'protopirate' || state.app === 'analyzer' || state.app === 'navaid' /* FORK */ || state.app === 'liveeye';
     // start typing a number (or F) to key in a frequency; a focused readout digit already took its own keystroke
     if ((tunable || hamRx()) && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && /^[0-9.,fF]$/.test(e.key)) {
       freqEntry(/[fF]/.test(e.key) ? '' : e.key); e.preventDefault(); return;
@@ -16258,7 +16323,7 @@ function bindDesktop(): void {
       case ' ': if (state.app === 'audio') { setScanning(!state.scanning); e.preventDefault(); } break;
       case 'l': case 'L': $('log-toggle').click(); break;
       case 'x': case 'X': toggleMute(); break;
-      case 'Escape': if (radioPanelOpen()) closeRadioPanel(); else if (settingsOpen()) closeSettings(); else if (adsbFull && state.app === 'adsb') setAdsbFull(false); else if (meters.full && state.app === 'ert') setMetersFull(false); else if (fleetUi.full && state.app === 'fleet') setFleetFull(false); else if (loraUi.full && state.app === 'lora') setLoraFull(false); else if (chase.on && state.app === 'sondes') chase.close() /* FORK */; else if (sondeUi.full && state.app === 'sondes') setSondeFull(false); else if (trainsUi.full && state.app === 'trains') setTrainsFull(false); else if (state.app) open(null); break;
+      case 'Escape': if (radioPanelOpen()) closeRadioPanel(); else if (settingsOpen()) closeSettings(); else if (adsbFull && state.app === 'adsb') setAdsbFull(false); else if (meters.full && state.app === 'ert') setMetersFull(false); else if (fleetUi.full && state.app === 'fleet') setFleetFull(false); else if (loraUi.full && state.app === 'lora') setLoraFull(false); else if (chase.on && state.app === 'sondes') chase.close() /* FORK */; else if (sondeUi.full && state.app === 'sondes') setSondeFull(false); else if (trainsUi.full && state.app === 'trains') setTrainsFull(false); else if (state.app === 'protopirate' && ppUi.handleEscape()) { /* ProtoPirate closed its own card or left full screen */ } else if (state.app) open(null); break;
     }
   });
   // chip strips, the app strips and lists scroll with a held mouse button (touch already pans natively); a real drag
@@ -16454,7 +16519,7 @@ const CARD_TITLE: Partial<Record<AppId, [string, string]>> = {
   js8: ['JS8', 'HF MESSAGING'],
   hamplus: ['REPEATERS', 'EVERY CHANNEL · EVERY TALKER'], cb: ['CB RADIO', 'ALL 40 CHANNELS'], airband: ['AIRBAND', 'EVERY TOWER CHANNEL'], iridium: ['IRIDIUM', 'SATELLITES · RING ALERTS'] /* FORK */, navaid: ['NAVAIDS', 'VOR · ILS · DME'] /* FORK */, adsl: ['GLIDERS', 'ADS-L TRAFFIC'] /* FORK */, dsc: ['MARINE DSC', 'DISTRESS · CALLS · CH 70'] /* FORK */, beacons: ['BEACONS', 'EPIRB · PLB · ELT'] /* FORK */, navtex: ['NAVTEX', 'MARITIME SAFETY BROADCASTS'] /* FORK */, military: ['MILITARY', 'HFGCS · ALE · UHF AIR'], gmrs: ['GMRS', 'ALL 30 CHANNELS · MURS'], pager: ['PAGER', 'PAGER MESSAGES'], hd: ['HD RADIO', 'STATION DATA · ART · TRAFFIC'], vdl2: ['FLIGHT MSGS', 'AIRLINE MESSAGES'], hfdl: ['FLIGHT MSGS', 'AIRLINE MESSAGES'], acars: ['FLIGHT MSGS', 'AIRLINE MESSAGES'], trains: ['TRAINS', 'END OF TRAIN · TRAIN CONTROL'], fleet: ['DISPATCH', 'TRUNKED DISPATCH · CALLS'], cell: ['CELL', 'CELL TOWERS · ALERTS'], atsc: ['TV', 'DIGITAL TV'],
   ert: ['METERS', 'UTILITY METERS'], lora: ['MESH', 'MESH RADIO TEXT'], sondes: ['BALLOONS', 'WEATHER BALLOONS'], btle: ['BLUETOOTH', 'BLUETOOTH DEVICES'], wlan: ['WI-FI', 'NETWORKS · CLIENTS · ZIGBEE'], adsb: ['AIRCRAFT', 'AIRCRAFT OVERHEAD'], ais: ['SHIPS', 'SHIPS NEARBY'], aprs: ['HAM MAP', 'STATIONS ON THE MAP'], uat: ['FLIGHT UAT', 'FLIGHT WEATHER · SMALL PLANES'],
-  devices: ['DEVICES', 'KEYS · REMOTES · SENSORS'], spectrum: ['SPECTRUM', 'ANALYZER · ZERO SPAN'], analyzer: ['ANALYZER', 'CAPTURE · DEMOD · COMPARE'], liveeye: ['LIVE EYE', 'EYE DIAGRAM · I×Q'], capture: ['CAPTURE', 'RAW IQ TO FILE'], prowl: ['PROWL', 'HUNTING FOR VOICE'], lookingglass: ['GLASS', 'WIDEBAND SWEEP'],
+  devices: ['DEVICES', 'KEYS · REMOTES · SENSORS'], protopirate: ['PROTOPIRATE', 'CAR KEY FOBS · ROLLING CODES'], spectrum: ['SPECTRUM', 'ANALYZER · ZERO SPAN'], analyzer: ['ANALYZER', 'CAPTURE · DEMOD · COMPARE'], liveeye: ['LIVE EYE', 'EYE DIAGRAM · I×Q'], capture: ['CAPTURE', 'RAW IQ TO FILE'], prowl: ['PROWL', 'HUNTING FOR VOICE'], lookingglass: ['GLASS', 'WIDEBAND SWEEP'],
   duplex: ['ANTENNA', 'SWR · FILTERS · CABLES'], doppler: ['RADAR', 'MOTION · MICRO-DOPPLER'],
   search: ['SEARCH', 'ACTIVE FREQUENCIES'], transmit: ['TX', 'IDLE'], troll: ['TROLL', 'IDLE'],
 };
@@ -16467,7 +16532,7 @@ const APP_TECH: Partial<Record<AppId, string>> = {
   audio: 'WFM · NFM · AM · SSB · RDS', hd: 'NRSC-5 · IBOC · FM HYBRID', fleet: 'P25 · DMR · NXDN · TETRA · SMARTNET · MPT 1327 · EDACS · LTR',
   pager: 'POCSAG · FLEX', lora: 'LORA · MESHTASTIC · MESHCORE · LORAWAN', adsb: 'ADS-B · MODE S · 1090 MHZ',
   uat: 'UAT · FIS-B · 978 MHZ', navaid: 'VOR · ILS · DME' /* FORK */, dab: 'DAB · BAND III · 174–240 MHZ' /* FORK */, drm: 'DRM · MODES A / B · HF / MW' /* FORK */, amhd: 'AM HD · NRSC-5 · 530–1700 KHZ' /* FORK */, atsc3: 'ATSC 3.0 · BOOTSTRAP · CH 2–36' /* FORK */, adsl: 'ADS-L · 868.2 / 868.4 MHZ' /* FORK */, dsc: 'DSC · CH 70 · 156.525 MHZ' /* FORK */, beacons: '406.0–406.1 MHZ · 121.5 MHZ' /* FORK */, jam: '319.5 · 345 · 433.92 · 915 MHZ · GPS L1' /* FORK */, gps: 'GPS L1 C/A · 1575.42 MHZ' /* FORK */, survey: 'SPECTRUM BASELINE · 300 MHZ–6 GHZ' /* FORK */, fox: 'RDF · LEVEL VS BEARING' /* FORK */, nrf: 'NRF24L01+ · ENHANCED SHOCKBURST · 2.4 GHZ' /* FORK */, atvx: 'NTSC-M · PAL-B/G · AM-VSB VISION' /* FORK */, navtex: 'NAVTEX · 518 / 490 KHZ' /* FORK */, iridium: 'IRIDIUM · 1616–1626.5 MHZ' /* FORK */, acars: 'ACARS · VHF AIRBAND', vdl2: 'VDL MODE 2 · 136.975 MHZ', hfdl: 'HFDL · HF DATA LINK · 2.9–22 MHZ', trains: 'EOT · HOT · PTC 220 MHZ',
-  ais: 'AIS · 161.975 / 162.025 MHZ', satcom: 'INMARSAT · STD-C EGC · AERO · L-BAND', cell: 'LTE · SIB · WEA · ETWS', devices: 'OOK · FSK · TPMS · Z-WAVE · 315–915 MHZ',
+  ais: 'AIS · 161.975 / 162.025 MHZ', satcom: 'INMARSAT · STD-C EGC · AERO · L-BAND', cell: 'LTE · SIB · WEA · ETWS', devices: 'OOK · FSK · TPMS · Z-WAVE · 315–915 MHZ', protopirate: 'OOK · 2-FSK · 315 · 433.92 · 434.25 · 434.42 MHZ',
   js8: 'JS8 · 8-FSK · HF USB', ham: 'SSB · CW · FM · FT8 · SSTV',
   hamplus: 'FM · DMR · D-STAR · FUSION · P25 · NXDN · M17', cb: 'CB · 26.965–27.405 MHZ · AM · FM · SSB', airband: 'AM · 118–137 MHZ · 225–400 MHZ · 25 KHZ · 8.33 KHZ', military: 'HFGCS USB · ALE 2G 8-FSK · UHF AM 225–400 MHZ', gmrs: 'GMRS · FRS · MURS · NFM · CTCSS · DCS', aprs: 'APRS · AX.25 · 144.390 MHZ',
   ert: 'ERT · R900 · ORION · M-BUS · GRIDSTREAM', btle: 'BLE · ADVERTISING · 2.4 GHZ', wlan: '802.11A/G/N · 802.15.4 · 2.4 + 5 GHZ', sat: 'SGP4 · DOPPLER · APT · LRPT · AX.25',
