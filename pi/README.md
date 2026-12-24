@@ -9,8 +9,8 @@ It is receive only, and nothing on it can transmit.
 
 - A Raspberry Pi 3B+, 4 or 5 with Raspberry Pi OS Bookworm or newer. A 3B or Zero 2 W has only 2.4 GHz Wi-Fi, which may not carry the full 2.4 Msps.
 - An RTL-SDR: the [HackerGadgets hat](https://hackergadgets.com/products/rtl-sdr-lora-gps-rtc-hat-for-raspberry-pi), or any dongle.
-- With the hat: a USB cable from its USB-C port (J2) or its internal plug (J6), never both, to one of the Pi's USB ports. The 40-pin plug
-  carries power but not the radio's data. The antenna goes on the SDR port (J3).
+- With the hat: one USB cable to one of the Pi's USB ports, from its USB-C port (J2) or its internal plug underneath (J6). **Never both:** they
+  share the same wires, and with both connected the Pi finds no radio at all. The 40-pin plug carries power but not the radio's data. The antenna goes on the SDR port (J3).
 
 ## Install
 
