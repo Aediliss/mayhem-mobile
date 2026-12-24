@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What this browser can do</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #070a12; color: #d7deea; font: 18px/1.5 system-ui, sans-serif; }
+  main { max-width: 44rem; margin: 0 auto; padding: 16px 18px 32px; }
+  h1 { font-size: 1.3rem; margin: 0 0 8px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 18px; margin: 12px 0; }
+  dt { color: #93a0b5; } dd { margin: 0; overflow-wrap: anywhere; }
+  .no { color: #ffb454; }
+  button, a.go { font: inherit; font-weight: 700; padding: 14px 18px; border-radius: 10px; border: 0; background: #1fd1a5; color: #04120e; text-decoration: none; display: inline-block; margin: 0 8px 8px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>What this browser can do</h1>
+<button id="tone">Play a tone</button><button id="where">Find my location</button><a class="go" href="/">Open Mayhem Mobile</a>
+<dl id="out"></dl>
+</main>
+<script>
+  const out = document.getElementById('out'), rows = {};
+  const put = (k, v, ok = true) => {
+    if (!rows[k]) { const t = document.createElement('dt'); t.textContent = k; rows[k] = document.createElement('dd'); out.append(t, rows[k]); }
+    rows[k].textContent = v; rows[k].className = ok ? '' : 'no';
+  };
+  const has = (k, ok) => put(k, ok ? 'yes' : 'NO', ok);
+  const size = () => put('Window', `${innerWidth} x ${innerHeight}, screen ${screen.width} x ${screen.height}, ratio ${devicePixelRatio.toFixed(2)}`);
+  size(); addEventListener('resize', size);
+  has('Certificate trusted', isSecureContext);
+  has('Sound player', 'AudioContext' in window && 'AudioWorkletNode' in window);
+  has('Files and offline copy', 'serviceWorker' in navigator && !!navigator.storage?.getDirectory);
+  put('Tone', 'not tried'); put('Location', 'not tried');
+  put('Browser', navigator.userAgent);
+  document.getElementById('tone').onclick = async () => {
+    try {
+      const c = new AudioContext(); await c.audioWorklet.addModule('/audio-worklet.js');
+      const o = c.createOscillator(), g = c.createGain(); g.gain.value = 0.2; o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime + 2);
+      await c.resume(); put('Tone', `playing (${c.state}, ${c.sampleRate} Hz). Did you hear it?`); o.onended = () => { put('Tone', 'played. Did you hear it?'); c.close(); };
+    } catch (e) { put('Tone', String(e), false); }
+  };
+  document.getElementById('where').onclick = () => {
+    if (!navigator.geolocation) { put('Location', 'NO', false); return; }
+    put('Location', 'asking…');
+    // how good it is, not where: this page is made to be photographed
+    navigator.geolocation.getCurrentPosition(p => put('Location', `found, to within ${Math.round(p.coords.accuracy)} m`), e => put('Location', e.message, false), { enableHighAccuracy: true, timeout: 20000 });
+  };
+  (async () => {
+    put('Speed from the Pi', 'measuring…');
+    try {
+      let n = 0; const t = performance.now();
+      while (performance.now() - t < 4000) n += (await (await fetch(`/build/app.js?${Math.random()}`, { cache: 'no-store' })).arrayBuffer()).byteLength;
+      const mbit = n * 8 / 1000 / (performance.now() - t);
+      put('Speed from the Pi', `${mbit.toFixed(0)} Mbit/s (the fastest setting needs 40)`, mbit >= 40);
+    } catch (e) { put('Speed from the Pi', String(e), false); }
+  })();
+</script>
+</body>
+</html>

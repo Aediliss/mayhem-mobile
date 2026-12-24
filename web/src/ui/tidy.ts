@@ -6,7 +6,7 @@
  * their handlers and the page's own refreshes keep working. Nothing is moved on a narrow screen. PAGES says what goes
  * where; a page that isn't in it only gets the compact card (styles.css, .view.td).
  */
-export const TIDY_WIDE = '(min-width: 1000px)';
+export const TIDY_WIDE = '(min-width: 1000px), (min-width: 720px) and (max-height: 700px)';   // the second: a car's browser window
 
 export interface Page {
   /** What the button says: words, or with a leading '@' where to read it: the lit button's text inside this. */

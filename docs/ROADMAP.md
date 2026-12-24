@@ -1814,6 +1814,11 @@ for "or later" first.
   device to connect has the radio; samples the network cannot carry are left out and counted. Checked in Chromium with WebUSB removed, against a simulated dongle: 2.4 Msps sustained on the
   same machine, FM audio, a second device taking over. Hardware, not yet run: everything on a Pi. Try first: `install.sh` on Raspberry Pi OS; FM and Flights on an
   iPhone and an Android phone, watching for "radio lost" in the log at 2.4 Msps over Wi-Fi; HF below 24 MHz; the hotspot away from home; the clock after a restart without a network.
+- **The Pi's radio on a Tesla's screen** (`install.sh --car`, `pi/car.py`, `pi/car-check.html`, `pi/hotspot.sh`; `CarTest` and `HotspotTest` in `pi/test_mayhem_pi.py`): a phone on a cable
+  gives the Pi internet, the Pi's hotspot passes it on, and the car's browser opens the app on that hotspot. By other projects' accounts a Tesla joins no Wi-Fi without internet, opens no private
+  address and accepts no certificate of one's own, so the Pi has a DuckDNS name for 240.3.3.4, which it answers itself, and a Let's Encrypt certificate by DNS proof. `/pi/check` says what a browser can do.
+  Pages in a short window from 720 wide (the car's is about 773 x 601 beside its map) get the compact layout of `ui/tidy.ts`. Checked: a browser in one network namespace against the server in another through 240.3.3.4,
+  with a stand-in certificate; nine pages at 773 x 601. Not yet run: a real certificate from DuckDNS and Let's Encrypt, an iPhone's cable on the Pi, and anything in a car. Try first: `/pi/check` in the car, parked and then in Drive.
 - **Meteor LRPT pictures work again** (`web/src/dsp/ham/lrpt-oqpsk.ts`, FORK edits in `lrpt.ts`, `lrpt-fec.ts`, `sat.ts`; `web/test/lrpt.test.ts`): Meteor-M N2-3 and N2-4 send
   OQPSK with NRZ-M; upstream's receiver read the older plain QPSK and never locked to either. New demodulator (parameters as SatDump and Mayhem v3.0.0 use them, loops written here). Also mended: the fill
   frames now sent between picture frames were put inside picture packets; Reed-Solomon left a spoilt byte wrong in one of its 255 places and called the frame good (GOES uses the same code); M2-4 was

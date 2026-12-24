@@ -14,6 +14,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+import car
 import mayhem_pi as mp
 import update_site
 
@@ -365,6 +366,87 @@ class UpdateTest(unittest.TestCase):
         srv.shutdown()
 
 
+class CarTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = Path(self.tmp.name)
+        for k, v in (('CONF', self.d / 'car.json'), ('TLS', self.d / 'tls'), ('SETTLE_S', 0)):
+            p = unittest.mock.patch.object(car, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def cert(self, name):
+        live = self.d / 'live'
+        live.mkdir(exist_ok=True)
+        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '9', '-subj', f'/CN={name}',
+                        '-addext', f'subjectAltName=DNS:{name}', '-keyout', live / 'privkey.pem', '-out', live / 'fullchain.pem'], check=True, capture_output=True)
+        return live
+
+    def test_names(self):
+        for given, want in (('My-Car', 'my-car'), ('https://mycar.duckdns.org/', 'mycar'), ('a b', None), ('x/../y', 'x'), ('-a', None), ('', None), ('a.b', None)):
+            self.assertEqual(car.clean_name(given), want, given)
+
+    def test_asks_until_duckdns_agrees_and_keeps_it_private(self):
+        asked = []
+
+        def duckdns(conf, **what):
+            asked.append((conf['name'], conf['token'], what))
+            return conf['token'] == 'right'
+        with unittest.mock.patch.object(car, 'duckdns', duckdns), unittest.mock.patch('builtins.input', side_effect=['no good', 'mycar', 'mycar']), \
+                unittest.mock.patch('getpass.getpass', side_effect=['wrong', 'right']), unittest.mock.patch('builtins.print'):
+            car.main('ask')
+            car.main('ask')         # kept: nothing is asked again
+            with unittest.mock.patch.dict(os.environ, CERTBOT_VALIDATION='proof'):
+                car.main('auth')
+            car.main('cleanup')
+        self.assertEqual(car.CONF.stat().st_mode & 0o777, 0o600)
+        self.assertEqual([a[2] for a in asked], [{'ip': '240.3.3.4'}] * 3 + [{'txt': 'proof'}, {'txt': '', 'clear': 'true'}])
+
+    def test_the_token_is_not_in_an_error(self):
+        with unittest.mock.patch.object(car, 'API', 'http://127.0.0.1:1/update'), self.assertRaises(SystemExit) as e:
+            car.duckdns({'name': 'mycar', 'token': 'secret'}, ip='1.2.3.4')
+        self.assertNotIn('secret', str(e.exception))
+
+    def test_the_server_answers_to_the_cars_name_with_its_certificate(self):
+        car.save({'name': 'mycar', 'token': 't'})
+        car.deploy(self.cert('mycar.duckdns.org'))
+        self.assertEqual((car.TLS / 'car.pem').stat().st_mode & 0o777, 0o600)
+        site = self.d / 'site'
+        site.mkdir()
+        (site / 'index.html').write_text('<head></head>the app')
+
+        async def go():
+            certs = mp.Certificates(car.TLS, 'mayhem')
+            certs.ready(['10.42.0.1'])
+            c = mp.CarCertificate(car.TLS)
+            self.assertTrue(c.refresh())
+            self.assertFalse(c.refresh())
+            ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+            ctx.load_cert_chain(certs.cert)
+            ctx.sni_callback = c.pick
+            s = mp.Server(site, mp.Station(Dongle, 'mayhem'), certs, 'mayhem', c)
+            tls = await asyncio.start_server(lambda r, w: s.client(r, w, True), '127.0.0.1', 0, ssl=ctx)
+            plain = await asyncio.start_server(lambda r, w: s.client(r, w, False), '127.0.0.1', 0)
+
+            async def get(srv, name, path, trust=None):
+                r, w = await asyncio.open_connection('127.0.0.1', srv.sockets[0].getsockname()[1],
+                                                     **({'ssl': ssl.create_default_context(cafile=trust), 'server_hostname': name} if trust else {}))
+                w.write(f'GET {path} HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n'.encode())
+                got = await r.read()
+                w.close()
+                return got.decode()
+            real = self.d / 'live/fullchain.pem'
+            self.assertIn('the app', await get(tls, 'mycar.duckdns.org', '/', real))
+            self.assertIn('What this browser can do', await get(tls, 'mycar.duckdns.org', '/pi/check', real))
+            self.assertIn('the app', await get(tls, 'mayhem.local', '/', certs.ca))     # and everyone else as before
+            self.assertIn('Location: https://mycar.duckdns.org/\r', await get(plain, 'mycar.duckdns.org', '/'))
+            self.assertIn('certificate', await get(plain, 'mayhem.local', '/'))
+            tls.close()
+            plain.close()
+        asyncio.run(go())
+
+
 class HotspotTest(unittest.TestCase):
     """hotspot.sh against a stand-in for NetworkManager: `net` holds what the Wi-Fi is on, `known` whether home is in reach."""
     def setUp(self):
@@ -374,7 +456,7 @@ class HotspotTest(unittest.TestCase):
         (d / 'bin/nmcli').write_text('''#!/bin/bash
 cd "$STUB"; echo "$*" >> asked
 case "$*" in
-  *device*) n=$(cat net); [ -n "$n" ] && echo "wifi:connected:$n" || echo "wifi:disconnected:"; echo "ethernet:unavailable:" ;;
+  *device*) n=$(cat net); [ -n "$n" ] && echo "wifi:connected:$n" || echo "wifi:disconnected:"; if [ -e phone ]; then echo "ethernet:connected:iPhone"; else echo "ethernet:unavailable:"; fi ;;
   *"connection show") printf '802-3-ethernet:Wired\\n802-11-wireless:mayhem-hotspot\\n'; [ -e profile ] && echo 802-11-wireless:Home ;;
   *"up mayhem-hotspot") echo mayhem-hotspot > net ;;
   *"down mayhem-hotspot") [ -e known ] && echo Home > net || : > net ;;
@@ -383,7 +465,8 @@ esac; exit 0
         (d / 'bin/iw').write_text('''#!/bin/bash
 case "$*" in dev) printf 'phy#0\\n\\tInterface wlan0\\n' ;; *"station dump") cat "$STUB/stations" ;; esac
 ''')
-        for f in ('nmcli', 'iw'):
+        (d / 'bin/ip').write_text('#!/bin/bash\necho "ip $*" >> "$STUB/asked"\n')
+        for f in ('nmcli', 'iw', 'ip'):
             (d / 'bin' / f).chmod(0o755)
         for f in ('net', 'stations', 'profile'):
             (d / f).write_text('')
@@ -394,7 +477,7 @@ case "$*" in dev) printf 'phy#0\\n\\tInterface wlan0\\n' ;; *"station dump") cat
     def ticks(self, n):
         for _ in range(n):
             subprocess.run(['bash', Path(mp.__file__).with_name('hotspot.sh')], check=False, timeout=20,
-                           env={**os.environ, 'PATH': f'{self.d}/bin:{os.environ["PATH"]}', 'STUB': str(self.d), 'MAYHEM_RUN': str(self.d), 'MAYHEM_WAIT': '0'})
+                           env={**os.environ, 'PATH': f'{self.d}/bin:{os.environ["PATH"]}', 'STUB': str(self.d), 'MAYHEM_RUN': str(self.d), 'MAYHEM_CAR': f'{self.d}/car', 'MAYHEM_WAIT': '0'})
         return (self.d / 'net').read_text().strip()
 
     def test_started_away_from_home(self):
@@ -429,6 +512,18 @@ case "$*" in dev) printf 'phy#0\\n\\tInterface wlan0\\n' ;; *"station dump") cat
         (self.d / 'asked').write_text('')
         self.assertEqual(self.ticks(40), 'mayhem-hotspot')
         self.assertNotIn('down', (self.d / 'asked').read_text())
+
+    def test_in_a_car_a_phone_on_a_cable_brings_it_up_and_keeps_it(self):
+        (self.d / 'net').write_text('Home')
+        (self.d / 'phone').write_text('')
+        self.assertEqual(self.ticks(3), 'Home')     # not set up for a car: as before
+        (self.d / 'car').write_text('')
+        self.assertEqual(self.ticks(1), 'mayhem-hotspot')
+        (self.d / 'known').write_text('')
+        self.assertEqual(self.ticks(25), 'mayhem-hotspot')
+        self.assertIn('ip addr replace 240.3.3.4/32 dev lo', (self.d / 'asked').read_text())
+        (self.d / 'phone').unlink()
+        self.assertEqual(self.ticks(20), 'Home')    # the phone gone and nobody on it
 
 
 if __name__ == '__main__':

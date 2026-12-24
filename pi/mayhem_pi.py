@@ -483,6 +483,31 @@ class Certificates:
         return self.shown
 
 
+class CarCertificate:
+    """The certificate for the name a car's browser opens (car.py), used when a browser asks for that name."""
+
+    def __init__(self, folder):
+        self.pem, self.note = Path(folder) / 'car.pem', Path(folder) / 'car.name'
+        self.name = self.ctx = self.seen = None
+
+    def refresh(self):
+        """Take up a new one. True when there was one."""
+        try:
+            stamp = self.pem.stat().st_mtime_ns
+            if stamp == self.seen:
+                return False
+            ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+            ctx.load_cert_chain(self.pem)
+            self.name, self.ctx, self.seen = self.note.read_text().strip(), ctx, stamp
+            return True
+        except FileNotFoundError:
+            return False
+
+    def pick(self, sock, name, _ctx):
+        if self.ctx and name and name.lower() == self.name:
+            sock.context = self.ctx
+
+
 # ---- http ------------------------------------------------------------------------------------------------------
 
 mimetypes.add_type('text/javascript', '.js')
@@ -491,8 +516,8 @@ mimetypes.add_type('application/wasm', '.wasm')
 
 
 class Server:
-    def __init__(self, site, station, certs, host):
-        self.site, self.station, self.certs, self.host = Path(site), station, certs, host
+    def __init__(self, site, station, certs, host, car=None):
+        self.site, self.station, self.certs, self.host, self.car = Path(site), station, certs, host, car
 
     async def request(self, r):
         """(method, target, headers), or None at the end of the connection."""
@@ -550,6 +575,9 @@ class Server:
                                                  'samplesSent': st.sent, 'samplesLeftOut': st.left_out}).encode(),
                              {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}, send)
             return
+        if path == '/pi/check':
+            await self.reply(w, 200, (HERE / 'car-check.html').read_bytes(), {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}, send)
+            return
         root = self.site.resolve()
         f = (root / (path.lstrip('/') + ('index.html' if path.endswith('/') else ''))).resolve()
         if not f.is_relative_to(root) or not f.is_file():
@@ -566,7 +594,9 @@ class Server:
 
     async def welcome(self, w, send, target, h):
         path = urlsplit(target).path
-        if path == '/mayhem-pi.crt':
+        if self.car and self.car.ctx and h.get('host', '').split(':')[0].lower() == self.car.name:   # nothing to trust first there
+            await self.reply(w, 302, b'', {'Location': f'https://{self.car.name}{PORT_NOTE}{"/pi/check" if path == "/pi/check" else "/"}'}, send)
+        elif path == '/mayhem-pi.crt':
             await self.reply(w, 200, self.certs.ca.read_bytes(), {'Content-Type': 'application/x-x509-ca-cert', 'Cache-Control': 'no-store'}, send)
         elif path == '/':
             page = (HERE / 'welcome.html').read_text().replace('{{HOST}}', html.escape(self.host)).replace('{{PRINT}}', self.certs.fingerprint())
@@ -590,7 +620,14 @@ async def main(a):
     certs.ready(addresses())
     ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     ctx.load_cert_chain(certs.cert)
-    s = Server(a.site, Station(FakeDongle if a.fake else RtlDongle, host), certs, host)
+    car = CarCertificate(a.state)
+    ctx.sni_callback = car.pick
+    try:
+        if car.refresh():
+            log(f'in the car: https://{car.name}{PORT_NOTE}/')
+    except OSError as e:                # ssl.SSLError is one: the rest works without it
+        log('car certificate:', e)
+    s = Server(a.site, Station(FakeDongle if a.fake else RtlDongle, host), certs, host, car)
     tls = await asyncio.start_server(lambda r, w: s.client(r, w, True), a.bind, a.port, ssl=ctx)
     plain = await asyncio.start_server(lambda r, w: s.client(r, w, False), a.bind, a.http_port)
     log(f'Mayhem Mobile at https://{host}.local{PORT_NOTE}/ (first time: http://{host}.local{"" if a.http_port == 80 else f":{a.http_port}"}/)')
@@ -600,6 +637,7 @@ async def main(a):
             try:                        # joined another network: the certificate has to name the new address
                 if await asyncio.to_thread(lambda: certs.ready(addresses())):
                     ctx.load_cert_chain(certs.cert)
+                car.refresh()
             except (RuntimeError, OSError) as e:
                 log('certificate:', e)
 

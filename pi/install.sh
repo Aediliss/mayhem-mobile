@@ -7,17 +7,20 @@
 # used only when no known Wi-Fi is around, and (with the HackerGadgets hat) its clock in config.txt. Nothing else on
 # the Pi is changed or removed.
 #
-# Options (after `sudo bash -s --` when piped): --no-hotspot  --no-clock  --remove
+# Options (after `sudo bash -s --` when piped): --car  --no-hotspot  --no-clock  --remove
+# --car: for a car's browser. Adds certbot, usbmuxd, /etc/mayhem-pi-car.json and a certificate from Let's Encrypt. Kept when run again.
 set -euo pipefail
 RAW=https://raw.githubusercontent.com/Aediliss/mayhem-mobile/main/pi
 APP=/opt/mayhem-pi DATA=/var/lib/mayhem-pi
-FILES="mayhem_pi.py update_site.py welcome.html hotspot.sh"
+FILES="mayhem_pi.py update_site.py welcome.html hotspot.sh car.py car-check.html"
+CAR=/etc/mayhem-pi-car.json
 
 main() {   # read whole before any of it runs: piped into bash, a program it starts could swallow the rest
-hotspot=1 clock=1 remove=0
+hotspot=1 clock=1 remove=0 car=0
+[ -e "$CAR" ] && car=1
 for a in "$@"; do
   case $a in
-    --no-hotspot) hotspot=0 ;; --no-clock) clock=0 ;; --remove) remove=1 ;;
+    --car) car=1 ;; --no-hotspot) hotspot=0 ;; --no-clock) clock=0 ;; --remove) remove=1 ;;
     *) echo "unknown option $a" >&2; exit 2 ;;
   esac
 done
@@ -29,9 +32,11 @@ BOOT=/boot/firmware/config.txt; [ -e "$BOOT" ] || BOOT=/boot/config.txt
 drop_clock() { [ -e "$BOOT" ] && sed -i '/^# mayhem-pi begin$/,/^# mayhem-pi end$/d' "$BOOT"; }
 
 if [ $remove = 1 ]; then
-  systemctl disable --now mayhem-pi.service mayhem-pi-update.timer mayhem-pi-hotspot.timer 2>/dev/null || true
+  systemctl disable --now mayhem-pi.service mayhem-pi-update.timer mayhem-pi-hotspot.timer mayhem-pi-car.timer 2>/dev/null || true
   rm -f /etc/systemd/system/mayhem-pi*.service /etc/systemd/system/mayhem-pi*.timer /etc/modprobe.d/mayhem-pi-rtlsdr.conf \
-    /etc/NetworkManager/dnsmasq-shared.d/mayhem-pi.conf
+    /etc/NetworkManager/dnsmasq-shared.d/mayhem-pi.conf /etc/NetworkManager/dnsmasq-shared.d/mayhem-pi-car.conf
+  if [ -e /etc/letsencrypt/live/mayhem-car ]; then certbot delete -n --cert-name mayhem-car || true; fi
+  rm -f "$CAR"; ip addr del 240.3.3.4/32 dev lo 2>/dev/null || true
   systemctl daemon-reload
   if command -v nmcli >/dev/null; then nmcli connection delete mayhem-hotspot 2>/dev/null || true; fi
   drop_clock || true
@@ -39,6 +44,12 @@ if [ $remove = 1 ]; then
   if id mayhem-pi >/dev/null 2>&1; then userdel mayhem-pi || true; fi
   echo "Mayhem Mobile is off this Pi. The rtl-sdr package was left installed."
   exit 0
+fi
+
+if [ $car = 1 ]; then
+  [ $hotspot = 1 ] || die "--car needs the hotspot"
+  # shellcheck disable=SC2015
+  command -v nmcli >/dev/null && systemctl is-active -q NetworkManager || die "--car needs NetworkManager, which this Pi does not use"
 fi
 
 HOST=$(hostname -s | tr '[:upper:]' '[:lower:]')
@@ -53,6 +64,7 @@ fi
 say "Packages"
 apt-get update -q
 apt-get install -y -q rtl-sdr python3 openssl avahi-daemon iproute2 iw usbutils curl
+if [ $car = 1 ]; then apt-get install -y -q certbot usbmuxd; fi   # usbmuxd: an iPhone's internet over its cable
 
 say "Program"
 install -d "$APP"
@@ -164,8 +176,43 @@ if [ $clock = 1 ] && [ -e "$BOOT" ] && ! grep -q '^dtoverlay=i2c-rtc' "$BOOT"; t
   printf '%s\n' '# mayhem-pi begin' '[all]' 'dtparam=i2c_arm=on' 'dtoverlay=i2c-rtc,pcf85063a' '# mayhem-pi end' >> "$BOOT"
 fi
 
+carname=
+if [ $car = 1 ]; then
+  [ -n "$pass" ] || die "--car needs the Pi's own Wi-Fi, and no Wi-Fi was found on it"
+  say "The car: a name its browser will open, and a certificate for it"
+  python3 "$APP/car.py" ask </dev/tty
+  carname=$(python3 "$APP/car.py" name)
+  # asked here by certbot itself, the first time: whether you agree to Let's Encrypt's terms
+  certbot certonly --manual --preferred-challenges dns --cert-name mayhem-car -d "$carname" --keep-until-expiring --register-unsafely-without-email \
+    --manual-auth-hook "/usr/bin/python3 $APP/car.py auth" --manual-cleanup-hook "/usr/bin/python3 $APP/car.py cleanup" \
+    --deploy-hook "/usr/bin/python3 $APP/car.py deploy" </dev/tty
+  python3 "$APP/car.py" deploy
+  echo "address=/$carname/240.3.3.4" > /etc/NetworkManager/dnsmasq-shared.d/mayhem-pi-car.conf
+  # certbot's own timer waits up to half a day before it looks, and a Pi in a car is rarely on that long
+  cat > /etc/systemd/system/mayhem-pi-car.service <<UNIT
+[Unit]
+Description=Mayhem Mobile: renew the certificate the car's browser trusts
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/certbot renew -q --no-random-sleep-on-renew --cert-name mayhem-car
+UNIT
+  cat > /etc/systemd/system/mayhem-pi-car.timer <<UNIT
+[Unit]
+Description=Mayhem Mobile: see whether the car's certificate needs renewing
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=12h
+
+[Install]
+WantedBy=timers.target
+UNIT
+fi
+
 systemctl daemon-reload
 systemctl enable -q --now mayhem-pi-update.timer
+if [ $car = 1 ]; then systemctl enable -q --now mayhem-pi-car.timer; fi
 if [ -n "$pass" ]; then systemctl enable -q --now mayhem-pi-hotspot.timer; fi
 systemctl enable -q mayhem-pi.service
 systemctl restart mayhem-pi.service
@@ -188,5 +235,6 @@ echo
 echo "On each phone or computer, the first time:  http://$HOST.local/   (or http://$(hostname -I | cut -d' ' -f1)/)"
 echo "After that:                                 https://$HOST.local/"
 if [ -n "$pass" ]; then echo "Away from home, join the Pi's own Wi-Fi:    Mayhem-Pi, password $pass, then https://10.42.0.1/"; fi
+if [ -n "$carname" ]; then echo "In the car, on Mayhem-Pi's Wi-Fi:           https://$carname/   (to check its browser first: https://$carname/pi/check)"; fi
 }
 main "$@"

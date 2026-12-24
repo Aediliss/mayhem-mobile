@@ -41,6 +41,35 @@ About a minute after it finds no Wi-Fi it knows, the Pi makes its own: **Mayhem-
 looked at before need internet, which this network does not have. While nobody is on it, it
 stops for half a minute every ten to look for the Wi-Fi it knows. Wi-Fi that drops while the Pi is running gets five minutes to come back first.
 
+## In a car (Tesla)
+
+The car's browser shows the app, the Pi in the car is the radio, and an iPhone or Android phone on a cable gives both of them internet:
+phone, cable, Pi, the Pi's Wi-Fi, car. **Not yet tried in a real car.** The Tesla facts here come from other people's projects.
+
+Two things about a Tesla's browser need getting around: it opens no private addresses, and it accepts only certificates it already trusts. So the
+Pi needs a real name. At home, on your Wi-Fi:
+
+1. Sign in at [duckdns.org](https://www.duckdns.org) (free) and add a domain, any name that is free. Keep the page open for its token.
+2. On the Pi: `curl -fsSL https://raw.githubusercontent.com/Aediliss/mayhem-mobile/main/pi/install.sh | sudo bash -s -- --car`
+   It asks for the name and the token, and certbot asks whether you agree to Let's Encrypt's terms. It ends by printing the car's address and the Pi's Wi-Fi password.
+
+In the car, once:
+
+1. Power the Pi from a USB port that gives 3 A. Plug the phone into one of the Pi's USB ports. iPhone: turn on Personal Hotspot, Allow Others to Join,
+   unlock it and tap Trust. Android: turn on USB tethering.
+2. Within about a minute the Pi's Wi-Fi, **Mayhem-Pi**, is there. Join it on the car's Wi-Fi screen and turn on **Remain connected in Drive**.
+3. In the car's browser open `https://<your name>.duckdns.org/pi/check`, which says what the browser can do, then `https://<your name>.duckdns.org/`, and bookmark it.
+
+After that: plug the phone in, and open the bookmark.
+
+- With no phone plugged in, the Pi's Wi-Fi has no internet. The car is then likely to drop it and go back to its own connection, so it stays online but without the radio.
+- On this Wi-Fi all of the car's internet goes through the phone and its data plan, and a Tesla may download its software updates over any Wi-Fi.
+- If the car has the Wi-Fi but no internet, turn the iPhone's Personal Hotspot off and on with the cable in. iPhones over a cable can be fussy with Linux.
+- While a phone or a network cable gives it internet, the Pi keeps its own Wi-Fi up and stays off your home Wi-Fi.
+- The certificate lasts 90 days and renews itself when the Pi has internet. After months unused, run step 2 at home again.
+- The name leads to an address that exists only on the Pi's own Wi-Fi. Nothing on the internet can reach the Pi through it.
+- It is for a passenger, or for when you are parked.
+
 ## Good to know
 
 - One device has the radio at a time: the last one to connect. The other shows a message and can take it back with CONNECT;
@@ -52,7 +81,7 @@ stops for half a minute every ten to look for the Wi-Fi it knows. Wi-Fi that dro
 
 ## Options
 
-`--no-hotspot`, `--no-clock`, and `--remove`, which takes everything off again. When piping: `... | sudo bash -s -- --remove`.
+`--car`, `--no-hotspot`, `--no-clock`, and `--remove`, which takes everything off again. When piping: `... | sudo bash -s -- --remove`.
 
 Logs: `journalctl -u mayhem-pi`. To try it without a radio: `python3 mayhem_pi.py --fake --site ../web --state /tmp/tls --port 8443 --http-port 8080`
 after `npm run build` in `web/`.
