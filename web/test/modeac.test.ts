@@ -51,6 +51,12 @@ test('detector: replies at any fraction of a sample, with noise, come out with t
   assert.deepEqual(new ModeAcDetector(FS).scan(quiet, 0, quiet.length, 60), []);
 });
 
+test('tracks: a squawk that would read as an altitude over 60 000 ft is offered as a squawk alone', () => {
+  const t = new ModeAcTracks(), low = [...Array(8192).keys()].find(c => !(c & 0x50) && acAltitude(c) === 37_000)!;
+  for (const c of [code('0022'), code('4032'), low]) for (const ms of [0, 1000, 2000]) t.add({ code13: c, spi: false, at: 0, level: 1 }, ms);   // the first two heard live as "126,500 ft" and "119,100 ft"
+  assert.deepEqual([...t.tracks.values()].map(x => x.alt), [undefined, undefined, 37_000]);
+});
+
 test('tracks: a code counts after three replies within ten seconds, and is matched to a Mode-S aircraft by squawk or altitude', () => {
   const t = new ModeAcTracks(), alt37 = [...Array(8192).keys()].find(c => !(c & 0x50) && acAltitude(c) === 37_000)!;
   t.add({ code13: code('1200'), spi: false, at: 0, level: 1 }, 0); t.add({ code13: code('1200'), spi: false, at: 0, level: 1 }, 4000);

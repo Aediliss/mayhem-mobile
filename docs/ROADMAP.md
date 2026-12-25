@@ -1819,6 +1819,9 @@ for "or later" first.
 - **Trains tabs on a phone held sideways** (`web/styles.css`): EOT, PTC and HOT were cut to "PTC ·…" beside FULL, PAUSE and CLEAR; the buttons now go to a second line. Measured at five screen sizes, nothing cut.
   Trains then heard five PTC stations in five minutes on a real antenna. A Meteor-M N2-4 pass 62° high was recorded on the same upright base station antenna: seen for half a minute at 137.9 MHz, 4 dB under the
   noise at best, so no picture; LRPT needs a V-dipole or similar that looks up.
+- **Counts and altitudes that say what they mean** (`web/src/dsp/lora/scanner.ts`, `dsp/modeac.ts`, `main.ts`; `web/test/lora-count.test.ts`, `modeac.test.ts`): on a real antenna Mesh said "627 LoRa bursts" with no
+  frame. A recording of the band held no LoRa preamble; the signals are electric meters in the same band, and the four always-on channels were counted too. It now says how many signals it checked. Flights offered
+  Mode A codes as altitudes up to 126,500 ft; over 60,000 ft the code is shown as a squawk alone. Hardware, not yet run: Mesh beside a Meshtastic node, to see checked and decoded go up together.
 - **A radio on a Raspberry Pi** (`pi/`, `web/src/piradio.ts`; `pi/test_mayhem_pi.py`, `web/test/piradio.test.ts`): the Pi serves the app over https and the samples of its
   RTL-SDR over a WebSocket, so a phone or laptop on its Wi-Fi opens the app with a radio already connected. An iPhone, which has no WebUSB, gets one this way. All
   decoding stays in the browser. Made for the HackerGadgets RTL-SDR / LoRa / GPS / RTC hat; any RTL-SDR should do. Its LoRa radio and GPS are left alone. The last

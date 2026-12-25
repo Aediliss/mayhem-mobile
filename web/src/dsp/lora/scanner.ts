@@ -675,8 +675,7 @@ export class LoraScanner {
     if (standing && this._pool && s) {
       this._pool.add({ id: this.nextId, rate, offHz: hz - this.centerOf(), bw, hz, sfs: sfList, from, name: name ?? '' });
       this.remote.set(this.nextId, s);
-      this.owners.set(this.nextId, { r, s, until: FOREVER, hz, bw, sfs: sfList, probed: false });
-      this.onBurst?.(hz, bw, name);
+      this.owners.set(this.nextId, { r, s, until: FOREVER, hz, bw, sfs: sfList, probed: false });   // FORK: an always-on channel is no burst
       return true;
     }
     const e = new Extractor(this.nextId, rate, hz - this.centerOf(), bw, hz, from, sfs, inverted, s !== null ? 4 : 2, this, s);
@@ -685,7 +684,7 @@ export class LoraScanner {
     const until = standing ? FOREVER : written + Math.trunc(rate * 0.2);
     this.owners.set(this.nextId, { r, s, until, hz, bw, sfs: sfList, probed });
     this.inbox.push(e); this.untils.set(this.nextId, until);
-    this.onBurst?.(hz, bw, name);
+    if (!standing) this.onBurst?.(hz, bw, name);   // FORK: an always-on channel is no burst
     return true;
   }
 
