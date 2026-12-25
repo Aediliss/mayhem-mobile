@@ -5567,7 +5567,10 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 
 /* FORK: the iPhone app's radio chooser (iosapp.ts) */
 .iosradio { width: min(440px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; margin: auto; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: inherit; font: inherit; }
-.iosradio[open] { display: grid; gap: 10px; }
+.iosradio[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.iosradio .ir-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.iosradio h4 { margin: 6px 0 0; font-size: 13px; }
+.iosradio .act { width: auto; min-width: 0; padding: 0 14px; }
 .iosradio::backdrop { background: rgb(0 0 0 / .6); }
 .iosradio h3 { margin: 4px 0 0; font-size: 14px; }
 .iosradio p { margin: 0; font-size: 12px; line-height: 1.5; opacity: .8; }

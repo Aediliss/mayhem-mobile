@@ -197,10 +197,11 @@ function chooser(now: Known[]): Promise<Known | null> {
     const box = document.createElement('dialog');
     box.className = 'iosradio';
     box.innerHTML = `<h3>CHOOSE A RADIO</h3>
-      <button class="act" data-r="pro">HACKRF PRO ON THE USB-C PORT</button>
-      <button class="act" data-r="one">HACKRF ONE OR PORTAPACK ON THE USB-C PORT</button>
+      <h4>HackRF on the USB-C port</h4>
+      <div class="ir-two"><button class="act" data-r="pro">HACKRF PRO</button>
+      <button class="act" data-r="one">HACKRF ONE</button></div>
       <p>It needs iPhone support in its firmware first: on a computer, open this app in Chrome, then Settings, Firmware, ADD IPHONE SUPPORT. On a PortaPack, open HackRF mode before plugging it in.</p>
-      <h3>RTL-SDR ON A RASPBERRY PI</h3>
+      <h4>RTL-SDR on a Raspberry Pi</h4>
       <form><input class="txin" name="host" placeholder="mayhem.local" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="The Pi's address"><button class="act">CONNECT</button></form>
       <p data-bad hidden>That is not an address. Use the Pi's name, such as mayhem.local, or its number, such as 192.168.1.20.</p>
       <button class="chip" data-r="">CANCEL</button>`;
