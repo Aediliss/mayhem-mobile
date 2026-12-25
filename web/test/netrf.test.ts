@@ -137,6 +137,7 @@ test('the first connection finds the fastest rate the link carries whole, and ke
   dev.speeds = k; dev.trialMs = 90;
   await dev.open();
   assert.deepEqual(k.s, { rate: 16_000_000, payload: 1294 });
+  assert.match(dev.tries[0], /10 Msps in packets of 1294: 0\.0% lost/); assert.match(dev.tries.at(-1)!, /18 Msps/);
   assert.deepEqual(dev.limits.rates, [[1_000_000, 16_000_000]]);
   assert.equal(air.on, false);
   await dev.close();
@@ -158,6 +159,14 @@ test('measured again while receiving: the rate is put back and the samples go on
   assert.equal(air.rate, 2_000_000); assert.equal(air.on, true);
   assert.equal(air.got.at(-1)![0], 'A');                 // the driver's command waited
   assert.equal((await dev.transferIn(1, 4096)).data!.byteLength, 4096);
+  await dev.close(); air.end();
+});
+
+test('a link too poor for the slowest rate is used gently and measured again next time', async () => {
+  const air = new Link(() => 9_000_000), dev = device(air), k = kept();
+  dev.speeds = k; dev.trialMs = 60;
+  await dev.open();
+  assert.equal(k.s, null); assert.deepEqual(dev.limits.rates, [[1_000_000, 8_000_000]]);
   await dev.close(); air.end();
 });
 

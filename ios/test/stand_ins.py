@@ -5,6 +5,7 @@ usage: stand_ins.py <web folder> <certificate folder>   (run.sh starts it; all o
 """
 import asyncio
 import http.server
+import os
 import socket
 import ssl
 import struct
@@ -21,6 +22,7 @@ import mayhem_pi as pi  # noqa: E402
 
 WEB, CERTS = Path(sys.argv[1]), Path(sys.argv[2])
 NETRF = PI = '127.0.0.1'
+NOISE = bytes(b & 15 for b in os.urandom(1 << 20))
 
 
 def site():
@@ -43,7 +45,7 @@ class NetRf:
         self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 20)
         self.s.bind((NETRF, 7700))
-        self.freq, self.rate, self.to, self.made = 98_100_000, 2_000_000, None, {}
+        self.freq, self.rate, self.to, self.size, self.made = 98_100_000, 2_000_000, None, 1400, {}
 
     def serve(self):
         threading.Thread(target=self.stream, daemon=True).start()
@@ -60,7 +62,7 @@ class NetRf:
                 n, by = struct.unpack('>II', body)
                 self.rate = n // by
             elif c == b'M':
-                mode, port, _size = struct.unpack('>BHH', body)
+                mode, port, self.size = struct.unpack('>BHH', body)
                 self.to, r = ((who[0], port) if mode else None), body[:1]
                 print('netrf: mode', mode, self.freq, self.rate, flush=True)
             elif c not in (b'W', b'L', b'V', b'A', b'B'):
@@ -68,6 +70,8 @@ class NetRf:
             self.s.sendto(b'NR\x01' + bytes([c[0] | 0x80]) + r, who)
 
     def samples(self):
+        if self.rate >= 10_000_000:     # the page measuring the link: only that they arrive counts, and stations take too long to make
+            return NOISE
         k = self.freq // 100_000, self.rate
         if k not in self.made:
             f = pi.FakeDongle()
@@ -90,17 +94,18 @@ class NetRf:
                 if now is None:
                     seq = 0
                 now, began, sent = k, time.monotonic(), 0
+            size = self.size
             due = int((time.monotonic() - began) * self.rate * 2) - sent
             if due > self.rate:             # far behind: this Mac is busy, so start the clock again
                 now = (None, 0)
                 continue
-            for _ in range(max(0, due // 1400)):
+            for _ in range(max(0, due // size)):
                 at %= len(b)
-                p = b[at:at + 1400]
-                if len(p) < 1400:
-                    p += b[:1400 - len(p)]
-                at += 1400
-                sent += 1400
+                p = b[at:at + size]
+                if len(p) < size:
+                    p += b[:size - len(p)]
+                at += size
+                sent += size
                 try:
                     self.s.sendto(b'NRD1' + struct.pack('>II', seq & 0xffffffff, 0) + p, to)
                 except OSError:

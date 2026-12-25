@@ -51,6 +51,8 @@ export class NetRfDevice {
   speeds: SpeedStore | null = null;
   /** The measured speed, or null. */
   speed: NetRfSpeed | null = null;
+  /** What the last measuring saw, a line for each try. */
+  tries: string[] = [];
   opened = false;
   readonly configuration = { interfaces: [{ alternate: { endpoints: [{ type: 'bulk', direction: 'in', endpointNumber: 1 }] } }] };
   /** Packets that never arrived, since opening. */
@@ -62,6 +64,7 @@ export class NetRfDevice {
 
   private payload = PAYLOAD;
   private trial: Trial | null = null;
+  private arrived = false;
   /** The measuring under way: the driver's own commands wait for it. */
   private measuring: Promise<unknown> | null = null;
   private lastRate: Uint8Array | null = null;
@@ -168,9 +171,10 @@ export class NetRfDevice {
    * Finds the highest rate that arrives whole, by receiving at each in turn, and uses it from then on. Null when the radio
    * sent nothing. While it is receiving for the driver, that pauses and goes on afterwards.
    */
-  measure(log: (line: string) => void = () => {}): Promise<NetRfSpeed | null> {
+  measure(): Promise<NetRfSpeed | null> {
     const run = (async () => {
       const was = this.streaming;
+      this.tries = [];
       let best: NetRfSpeed | null = null, heard = false, size = PAYLOADS[0];
       try {
         for (const rate of SPEED_RATES) {
@@ -178,7 +182,8 @@ export class NetRfDevice {
           for (const p of [size, ...PAYLOADS.filter(x => x !== size), size]) {   // the first again last: one busy moment of the phone is not its speed
             const t = await this.tryRate(rate, p);
             heard ||= t.packets > 0;
-            log(`HackRF link: ${rate / 1e6} Msps in packets of ${p}: ${(t.lost * 100).toFixed(1)}% lost, ${(t.pace * 100).toFixed(0)}% on time`);
+            if (!heard) break;
+            this.tries.push(`HackRF link: ${rate / 1e6} Msps in packets of ${p}: ${(t.lost * 100).toFixed(1)}% lost, ${(t.pace * 100).toFixed(0)}% on time`);
             if (t.lost <= LOSS_OK && t.pace >= PACE_OK) { ok = true; size = p; best = { rate, payload: p }; break; }
           }
           if (!ok) break;
@@ -187,7 +192,9 @@ export class NetRfDevice {
         this.trial = null;
         this.payload = this.speed?.payload ?? PAYLOAD;
       }
-      if (heard) { const s = best ?? { rate: NETRF_LIMITS.cleanRate!, payload: PAYLOAD }; this.use(s); this.speeds?.save(s); best = s; }
+      // not even the slowest: too poor a result to keep, so the next connection measures again
+      if (best) this.speeds?.save(best); else if (heard) best = { rate: NETRF_LIMITS.cleanRate!, payload: PAYLOAD };
+      if (best) this.use(best);
       if (this.lastRate) await this.ask('R', this.lastRate);
       if (was) await this.mode(1);
       return best;
@@ -198,9 +205,13 @@ export class NetRfDevice {
   private async tryRate(rate: number, payload: number): Promise<{ packets: number; lost: number; pace: number }> {
     this.payload = payload;
     await this.mode(0);
+    this.arrived = false;
     await this.ask('R', be(rate, 1));
     await this.mode(1);
-    await new Promise(r => setTimeout(r, this.trialMs / 6));     // its first packets come while it settles
+    // up to two tries' time for its first packet, then a moment to settle
+    for (let i = 0; i < 40 && !this.arrived; i++) await new Promise(r => setTimeout(r, this.trialMs / 20));
+    if (!this.arrived) { await this.mode(0); return { packets: 0, lost: 1, pace: 0 }; }
+    await new Promise(r => setTimeout(r, this.trialMs / 6));
     const t: Trial = { t0: 0, t1: 0, packets: 0, bytes: 0, first: 0, last: 0, short0: 0, short1: 0 };
     this.trial = t;
     await new Promise(r => setTimeout(r, this.trialMs));
@@ -247,6 +258,7 @@ export class NetRfDevice {
   }
   private samples(seq: number, short: number, iq: Uint8Array): void {
     if (!this.streaming) return;
+    this.arrived = true;
     const t = this.trial;
     if (t) {
       const now = performance.now();

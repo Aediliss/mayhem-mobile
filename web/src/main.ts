@@ -16017,6 +16017,7 @@ async function connect(dev?: USBDevice): Promise<void> {
     const link = netRfOf(d); if (link && !link.speeds?.load()) setStatus('HackRF · measuring the USB-C link, a few seconds…', false);   // FORK
     await r.open();
     if (link) {   // FORK: how much it carries is known on opening
+      link.tries.forEach(l => log(l));
       if (link.speed) log(`HackRF link: carries ${link.speed.rate / 1e6} Msps`);
       if (!canSample(r.limits, state.rate) && !inBursts(state.app ? APP_NEEDS[state.app] : undefined, r.limits)) setRate(state.rate);
       refreshLauncherLimits(); if (state.app === 'wlan' || state.app === 'droneid') render(state.app);
@@ -16847,7 +16848,7 @@ function drawRadioPanel(): void {
   if (link && lb) lb.onclick = async () => {
     lb.disabled = true; $('rp-link-v').textContent = 'Measuring, about 5 seconds…';
     let s = null;
-    try { s = await link.measure(log); } catch (e) { log(`HackRF link: ${(e as Error).message}`); }
+    try { s = await link.measure(); link.tries.forEach(l => log(l)); } catch (e) { log(`HackRF link: ${(e as Error).message}`); }
     if (radio && !canSample(radio.limits, state.rate) && !inBursts(state.app ? APP_NEEDS[state.app] : undefined, radio.limits)) setRate(state.rate);
     refreshLauncherLimits(); syncRadioPanel();
     const v = q('#rp-link-v'), again = q<HTMLButtonElement>('#rp-link');
