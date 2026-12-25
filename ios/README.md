@@ -8,7 +8,7 @@ version by itself when you come back to it, unless a radio is in use.
 What the app adds is a way to the radios, which Safari cannot reach:
 
 - **A HackRF on the USB-C port** (receive only). It needs RocketGod's iPhone support in its firmware: on a computer, in Chrome,
-  Settings, Firmware, ADD IPHONE SUPPORT. On a PortaPack, open HackRF mode, then plug it in. An iPhone 15 or newer, or an iPad with USB-C.
+  Settings, Firmware, ADD IPHONE SUPPORT (offered for the HackRF Pro so far). On a PortaPack, open HackRF mode, then plug it in. An iPhone 15 or newer, or an iPad with USB-C.
 - **An RTL-SDR on a Raspberry Pi** ([pi/](../pi/README.md)), by its name or address. No certificate to install: the app asks once whether it is your Pi.
 
 An RTL-SDR plugged into the iPhone itself cannot work; iOS gives apps no way to one.
