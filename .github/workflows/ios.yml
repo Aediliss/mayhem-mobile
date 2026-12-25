@@ -1,0 +1,56 @@
+name: iOS
+
+# FORK: the iPhone and iPad app (ios/): a shell around the published web app. Run when the shell or the web side of its
+# pipes changes; other web changes need no new app.
+on:
+  push:
+    branches: [ main ]
+    paths: &paths [ 'ios/**', 'web/src/iosapp.ts', 'web/src/netrf.ts', 'web/src/piradio.ts', 'pi/mayhem_pi.py', '.github/workflows/ios.yml' ]
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: build · run in the simulator
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the web app
+        working-directory: web
+        run: npm ci && npm run build
+      - name: Build for a real iPhone (unsigned)
+        run: |
+          xcodebuild -version
+          xcodebuild -quiet -project ios/Mayhem.xcodeproj -scheme Mayhem -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build
+      - name: Test in the simulator
+        env:
+          OUT: ${{ runner.temp }}/out
+        run: |
+          mkdir -p "$OUT"
+          xcrun simctl list devices available | grep iPhone | head -12
+          ios/test/run.sh "iPhone 17 Pro"
+      - name: Pictures
+        if: always()
+        run: |
+          for r in "$RUNNER_TEMP"/out/*.xcresult; do xcrun xcresulttool export attachments --path "$r" --output-path "$RUNNER_TEMP/pictures/$(basename "$r" .xcresult)" || true; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: |
+            ${{ runner.temp }}/pictures
+            ${{ runner.temp }}/out/stand_ins.log

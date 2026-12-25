@@ -1,4 +1,5 @@
 /** Mayhem Mobile — web. Launcher, screens, WebUSB radio, DSP worker, audio, skins. */
+import { inIosApp } from './iosapp.js';   // FORK: inside the iPhone app (ios/). Before everything: it gives the page its navigator.usb
 import { deck } from './multi/deck.js';   // FORK: several radios: this page as one panel (null when it is not). FIRST: it gives the panel its own radio's saved settings
 import { initSeveral, openSeveral } from './multi/entry.js';   // FORK: several radios: the way in
 import { SEARCHING, radioIds } from './multi/plan.js';   // FORK: several radios
@@ -64,7 +65,8 @@ import { zwRateMhz, type ZwLink, type ZwNode } from './dsp/r433/zwave.js';
 import { ssnTree, ssnShort, type SsnLink, type SsnNode } from './dsp/r433/ssn.js';
 import { CREDITS } from './credits.js';
 import { FileRadio, speedLabel } from './fileradio.js';   // FORK: play recordings (Phase 1)
-import { PiRadio, isPiDevice, piDevice, piHost } from './piradio.js';   // FORK: a radio on a Raspberry Pi (pi/)
+import { NETRF_SILENT } from './netrf.js';   // FORK: a HackRF on an iPhone's USB-C port
+import { PiRadio, isPiDevice, piDevice, piHost, piNameOf } from './piradio.js';   // FORK: a radio on a Raspberry Pi (pi/)
 import { openIqSource } from './filesrc/open.js';   // FORK
 import { LOG_KEY, LOG_PAGE, qsoBand, qsoFreq, storeLog, saveFailText, mergeUnsaved, uniqueIds, importContacts, searchLog, type SaveFail } from './logbook.js';   // FORK
 import { AudioRadio, type AudioSource } from './audioradio.js';   // FORK: audio in (Phase 1)
@@ -16236,7 +16238,8 @@ function platform(): 'windows' | 'mac' | 'linux' | 'android' | 'other' {
 let radioPulled = false;
 /** FORK: why CONNECT did not work, or why the radio stopped, in plain words (ui/connect-help.ts). */
 function showConnectHelp(err: { name: string; message: string }): void {
-  if (isPiDevice(lastTried)) { showHint(new Error(err.name === NO_ANSWER ? 'The Pi is not answering. Check that it is on and that this device is on its Wi-Fi.' : `The radio on ${piHost()}: ${err.message.replace(/^Pi radio error: /, '')}. Tap CONNECT to try again.`)); return; }   // FORK
+  if (isPiDevice(lastTried)) { showHint(new Error(err.name === NO_ANSWER ? 'The Pi is not answering. Check that it is on and that this device is on its Wi-Fi.' : `The radio on ${piNameOf(lastTried)}: ${err.message.replace(/^Pi radio error: /, '')}. Tap CONNECT to try again.`)); return; }   // FORK
+  if (err.message.includes(NETRF_SILENT)) { showHint(new Error('No HackRF answered on the USB-C port. Check the cable, that HackRF mode is open on a PortaPack, and that its firmware has iPhone support. The first time, iPhone also asks to allow this app on your local network: that is how it reaches the radio.')); return; }   // FORK
   const name = lastTried && isRtlSdr(lastTried) ? 'RTL-SDR' : lastTried && isPluto(lastTried) ? 'Pluto' : 'HackRF';
   showHint(new Error(connectHelp(err, platform(), name, Date.now() - ppSwitchedAt < 30_000)));
 }
@@ -16577,6 +16580,7 @@ let firmwareUi: FirmwareUi | null = null;
 /** Whether the radio was left off by the user before the tool took the HackRF; restored on close. */
 let fwPrevUserOff = false;
 async function openFirmware(): Promise<void> {
+  if (inIosApp()) { closeSettings(); showHint(new Error('An iPhone cannot write a HackRF\u2019s firmware. Open this app in Chrome on a computer, then Settings, Firmware.')); return; }   // FORK
   closeSettings(); closeRadioPanel();
   fwPrevUserOff = radioUserOff;
   radioUserOff = true;                       // nothing connects on its own while the tool owns the HackRF
@@ -16725,7 +16729,7 @@ async function drawRadioList(): Promise<void> {
       + (on ? '<span class="rp-inuse">IN USE</span>' : held[i] ? `<span class="rp-inuse">PANEL ${held[i]}</span>` /* FORK */ : `<button class="chip primary" data-rpuse="${i}">USE</button>`)
       + `<button class="chip" data-rpforget="${i}" title="this site forgets the radio; the chooser asks again next time">FORGET</button></div>`;
   }).join('');
-  box.innerHTML = `<div class="rp-devs"><div class="rp-devh"><b>RADIOS</b><small>${ds.length ? 'plugged in and allowed on this site · USE switches with no chooser' : 'none allowed on this site yet'}</small>${'usb' in navigator ? '<button class="chip" data-rpadd>ADD A RADIO</button>' : '' /* FORK */}${deck || !('usb' in navigator) ? '' : '<button class="chip" data-rpmulti>SEVERAL AT ONCE</button>' /* FORK */}</div>${rows}</div>`;
+  box.innerHTML = `<div class="rp-devs"><div class="rp-devh"><b>RADIOS</b><small>${ds.length ? 'plugged in and allowed on this site · USE switches with no chooser' : 'none allowed on this site yet'}</small>${'usb' in navigator ? '<button class="chip" data-rpadd>ADD A RADIO</button>' : '' /* FORK */}${deck || !('usb' in navigator) || inIosApp() ? '' : '<button class="chip" data-rpmulti>SEVERAL AT ONCE</button>' /* FORK */}</div>${rows}</div>`;
   box.onclick = async e => {
     const t = e.target as HTMLElement;
     const use = t.closest<HTMLElement>('[data-rpuse]'), fg = t.closest<HTMLElement>('[data-rpforget]');
@@ -17208,7 +17212,7 @@ function initMulti(): void {
     else if (e.key === LAUNCH_KEY) Object.assign(launchPrefs, loadLaunch(e.newValue));
     else if (e.key === BAR_KEY) Object.assign(barPrefs, loadBar(e.newValue, BAR_DEFAULT, groupOf));
   });
-  if (!deck) { if ('usb' in navigator) initSeveral(async () => (await grantedRadios()).length, () => void goSeveral()); return; }
+  if (!deck) { if ('usb' in navigator && !inIosApp()) initSeveral(async () => (await grantedRadios()).length, () => void goSeveral()); return; }
   deck.attach({
     state: () => ({ app: state.app, title: state.app ? appName(state.app) : 'Home', hz: state.app === 'ham' ? state.ham.freq : state.freq, mode: state.app === 'ham' ? state.ham.mode : state.mode, label: radio?.running ? radio.label : '', running: !!radio?.running, limits: radio?.limits ?? null }),
     listen: (hz, mode) => { closeSettings(); if (state.app !== 'audio') open('audio'); setMode(mode as Mode); tune(hz); },

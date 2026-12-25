@@ -1,0 +1,6 @@
+// Mayhem Mobile's own build settings. To sign with your account without changing this file, put DEVELOPMENT_TEAM (and a
+// PRODUCT_BUNDLE_IDENTIFIER of your own, if this one is taken) in ios/Local.xcconfig, which git ignores.
+PRODUCT_BUNDLE_IDENTIFIER = com.aediliss.mayhemmobile
+MARKETING_VERSION = 1.0
+CURRENT_PROJECT_VERSION = 1
+#include? "Local.xcconfig"

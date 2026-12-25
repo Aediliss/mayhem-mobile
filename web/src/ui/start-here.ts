@@ -3,6 +3,7 @@
  * apps that hear something almost anywhere. Hidden with GOT IT; Settings, HOW IT WORKS brings it back.
  * No DOM beyond the element it is given.
  */
+import { inIosApp } from '../iosapp.js';   // FORK
 
 const KEY = 'mm.startHere.done';
 
@@ -29,7 +30,9 @@ export function startHereHtml(connected: boolean): string {
   return `<section class="sh-card" id="start-here" aria-label="Start here">
     <div class="sh-top"><b>START HERE</b><button class="chip" data-sh-close>GOT IT</button></div>
     <ol class="sh-steps">
-      ${step(1, connected, 'Plug in your radio, then tap CONNECT', 'A HackRF, a PortaPack H4M (it switches itself to HackRF mode; the first time, tap CONNECT once more when it is back) or an RTL-SDR, by USB. Use Chrome or Edge; Safari and Firefox cannot talk to USB radios.')}
+      ${step(1, connected, 'Plug in your radio, then tap CONNECT', inIosApp()   // FORK: the iPhone app has radios of its own
+        ? 'A HackRF on the USB-C port, with the iPhone support firmware (from the Firmware tool in Chrome on a computer), or an RTL-SDR on a Raspberry Pi on the same Wi-Fi. CONNECT shows both.'
+        : 'A HackRF, a PortaPack H4M (it switches itself to HackRF mode; the first time, tap CONNECT once more when it is back) or an RTL-SDR, by USB. Use Chrome or Edge; Safari and Firefox cannot talk to USB radios.')}
       ${step(2, false, 'Put the antenna on', 'The ANTENNA line under the top bar shows which of your antennas to use for what you are tuned to, and how far to pull it out. Tap it for a big picture. Have a different one? List it there, under YOUR ANTENNAS.')}
       ${step(3, false, 'Try one of these first', 'They hear something almost anywhere, indoors:')}
     </ol>

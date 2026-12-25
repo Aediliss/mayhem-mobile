@@ -125,7 +125,8 @@ class FakeDongle:
 
     def call(self, name, value):
         self.v[name] = value
-        self.block = None
+        if name in ('set_sample_rate', 'set_center_freq'):      # a new gain changes nothing here, and making it takes a while
+            self.block = None
 
     def make(self, size):
         """A tenth of a second, looped: the tone and the carrier both come round whole."""
@@ -348,6 +349,8 @@ class Station:
 
         def samples(b):
             nonlocal missing
+            if not ws.w.transport:          # the page has just gone
+                return
             if ws.w.transport.get_write_buffer_size() > BACKLOG:
                 missing += len(b) // 2
                 self.left_out += len(b) // 2
@@ -563,7 +566,8 @@ class Server:
         if s:
             s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-            s.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 15_000)   # a phone that walked off lets go of the radio
+            if hasattr(socket, 'TCP_USER_TIMEOUT'):     # not on a Mac, where the tests run too
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 15_000)   # a phone that walked off lets go of the radio
         q = parse_qs(urlsplit(target).query)
         await self.station.serve(WebSocket(r, w), q.get('id', [''])[0][:40], q.get('again') == ['1'])
 
