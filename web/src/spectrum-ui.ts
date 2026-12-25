@@ -17,6 +17,7 @@
  * Twin of the Android ui/SpectrumScreen.kt and the iPad/Mac App/ui/SpectrumScreen.swift.
  */
 
+import { FORK_NAME } from './fork.js';   // FORK: this build's name
 import { openKeypad, FREQ_UNITS } from './keypad.js';
 import {
   acpr, autoLevel, autoRbw, autoScale, binOf, channelPower, dbmOffset, defaultMarkers, defaultTraces, fmtHz, fmtSec, nextPeak, nextPeakLeft, nextPeakRight,
@@ -1190,7 +1191,7 @@ export class SpectrumUi {
 
   /** The trace(s) or the zero-span window as CSV, with the settings in comment lines. */
   csv(): string {
-    const s = this.s, u = this.unitLabel(), lines: string[] = ['# Mayhem Mobile · Spectrum'];
+    const s = this.s, u = this.unitLabel(), lines: string[] = [`# ${FORK_NAME} · Spectrum`];
     if (s.mode === 'ZERO') {
       const z = this.zcap;
       lines.push(`# zero span ${s.zsFreq} Hz · filter ${s.zsBw} Hz · trigger ${s.trig}${s.trig !== 'FREE' ? ` ${s.level} ${u} pre ${s.pre}` : ''}`, `# ${this.calNote}`);
@@ -1226,7 +1227,7 @@ export class SpectrumUi {
     const tl = this.tileList().map(([, l, v, u2]) => `${l} ${v} ${u2}`).join('   ');
     ctx.fillText(tl, 16, 30);
     ctx.font = '13px ui-monospace, monospace'; ctx.fillStyle = muted;
-    ctx.fillText(`Mayhem Mobile · Spectrum · ${new Date().toLocaleString('en-US')} · ${this.calNote}`, 16, 52);
+    ctx.fillText(`${FORK_NAME} · Spectrum · ${new Date().toLocaleString('en-US')} · ${this.calNote}`, 16, 52);
     ctx.save(); ctx.translate(0, head);
     this.render(ctx, { l: 60, t: 34, w: W - 60 - 14, h: plotH - 34 - 28, W, H: plotH });
     ctx.restore();

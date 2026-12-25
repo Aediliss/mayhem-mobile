@@ -1,4 +1,4 @@
-# Mayhem Mobile on a Raspberry Pi
+# Aedilihem on a Raspberry Pi
 
 A Raspberry Pi with an RTL-SDR becomes a small radio you open from any phone or computer on the same Wi-Fi. The Pi sends
 the app and the raw samples; your phone does the decoding. iPhones work too, which cannot use a USB radio in a browser.

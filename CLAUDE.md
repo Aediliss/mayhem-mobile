@@ -1,4 +1,4 @@
-# CLAUDE.md — Mayhem Mobile (web), Aediliss's fork
+# CLAUDE.md — Aedilihem (web), Aediliss's fork of Mayhem Mobile
 
 Web-only fork of [RocketGod-git/mayhem-mobile](https://github.com/RocketGod-git/mayhem-mobile) (GPL-3.0), plus a
 native CardputerZero port in `cardputer/` (see below). Web work goes in `web/`. **Leave `app/` (Android/Kotlin)
@@ -115,9 +115,9 @@ Copy how `btle`, `ais` or `pager` are wired:
 
 Fork touch points outside `// FORK:` comments: `web/version.json` (release URL), `web/package.json` (the bundle script also builds `multi`; the test script runs both kinds of test), deleted workflows (`android-*.yml`, `play-*.yml`, `release.yml`),
 the fork-only `cardputer/`, `pi/` and `ios/` folders and `.github/workflows/cardputer.yml`, `ios.yml`.
-Name: the fork keeps upstream's name, **Mayhem Mobile** (wordmark, title, manifest as upstream has them), so its changes can go
-upstream as they are. `web/src/fork.ts` holds only where this build's source lives (the footer's and About's source link,
-GPL-3.0) and `og:url` says where it is deployed.
+Name: the fork is called **Aedilihem** (the maintainer renamed it on 2026-12-25); upstream is Mayhem Mobile. New user-facing text takes the name from `FORK_NAME` in
+`web/src/fork.ts`, which also holds where this build's source lives (GPL-3.0). HTML, the manifest and `ios/` spell it out. Keep "Mayhem" where it means the PortaPack
+firmware, upstream, its Chat, the skin of that name or the credits. The repository, its site address and the bundle id still say mayhem-mobile.
 
 ## CardputerZero port (`cardputer/`)
 

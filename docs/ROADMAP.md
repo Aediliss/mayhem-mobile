@@ -20,7 +20,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | `npm ci && npm run build` works; `npm run serve` on http://localhost:8080 | `web/scripts/serve.mjs`, no new deps |
 | [x] | `npm test` (node:test, bundled by the existing esbuild) + seed APRS round-trip test | `web/test/` |
 | [x] | CI: Android/Play/release workflows removed; `web.yml` runs check/build/test, deploys Pages on `main` | |
-| [x] | Branding: the name is upstream's again, **Mayhem Mobile** (2026-11-30: easier for upstream to take the changes); About and the footer link this build's source | was "Mad Mobile" 2026-11-26 to 2026-11-30 |
+| [x] | Branding: the fork is called **Aedilihem** (2026-12-25); About and the footer link this build's source | was "Mad Mobile" 2026-11-26 to 2026-11-30, then upstream's Mayhem Mobile; names come from `web/src/fork.ts` |
 | [x] | `upstream` remote added, first sync | level with upstream at setup |
 
 ## Phase 1 — Decoding infrastructure

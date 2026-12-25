@@ -6,6 +6,7 @@
  * baseline held strongly that are now gone are listed too (a camera or alarm sensor that stopped). Levels are relative to
  * each pass's own floor, so a different gain setting does not read as a change. Our own design.
  */
+import { FORK_NAME } from './fork.js';   // FORK: this build's name
 import type { SurveyPass } from './dsp/survey.js';
 
 export interface SpanBase { centreHz: number; rate: number; passes: number; floorDb: number; maxRel: number[]; occ: number[]; valid: number[] }
@@ -96,7 +97,7 @@ export class SiteSurvey {
 body{font:14px/1.4 system-ui,sans-serif;margin:24px;color:#111}h1{font-size:20px;margin:0 0 4px}table{border-collapse:collapse;width:100%;margin:12px 0}
 th,td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top;font-size:12px}th{background:#eee}.new{color:#b00;font-weight:600}small{color:#555}
 @media print{body{margin:10mm}}</style></head><body>
-<h1>RF site survey: ${esc(this.site)}</h1><small>Baseline started ${when(this.created)} · last updated ${when(this.updated)} · report ${when(now)} · Mayhem Mobile (receive only)</small>
+<h1>RF site survey: ${esc(this.site)}</h1><small>Baseline started ${when(this.created)} · last updated ${when(this.updated)} · report ${when(now)} · ${FORK_NAME} (receive only)</small>
 <h2>Spans</h2><table><tr><th>Span (MHz)</th><th>Learning passes</th><th>Floor (dB, relative)</th><th>Baseline emitters</th><th>New emitters</th></tr>${rows || '<tr><td colspan="5">no spans learned</td></tr>'}</table>
 <h2>New emitters (${al.length})</h2><table><tr><th>Frequency</th><th>Width</th><th>Over the floor</th><th>Passes seen</th><th>First seen</th><th>Last seen</th></tr>${arows || '<tr><td colspan="6">none</td></tr>'}</table>
 <p><small>Levels are dB above each pass's noise floor (the median bin), not absolute power. A new emitter is a signal 10 dB or more above anything the baseline held within two bins of it, and 15 dB over the floor. Intermittent devices (key fobs, sensors, radios used now and then) appear when they happen to transmit during a pass: learn over several passes and at different times of day.</small></p>

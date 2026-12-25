@@ -531,7 +531,7 @@ export class FirmwareUi {
           if (m.mended) this.log('The Mayhem on this HackRF Pro has an FPGA file that leaves it almost deaf: the one from June 2026 goes in its place');
           return { img: p.out, same: p.same && !m.mended, warning: m.mended ? MENDED_TEXT : undefined };
         },
-        doneText: 'iPhone support is installed. Restart the HackRF, open Mayhem, tap HackRF, plug it into the iPhone, then open Mayhem Mobile or Wardrive Go there.',
+        doneText: 'iPhone support is installed. Restart the HackRF, open Mayhem, tap HackRF, plug it into the iPhone, then open Aedilihem, Mayhem Mobile or Wardrive Go there.' /* FORK */,
       }, this.hooks());
       if (r.same) return { ...r, title: 'iPhone support is already installed', detail: 'Nothing needed changing, and nothing was written.' };
       if (!r.ok && /does not fit/.test(r.detail) && this.versions) {

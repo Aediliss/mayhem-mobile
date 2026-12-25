@@ -81,7 +81,7 @@ import { MqttSink } from './export/mqtt.js';   // FORK
 import { keepStorage } from './keep-storage.js';   // FORK
 import { aprsPosition } from './aprs-text.js';   // FORK
 import { captureNamed, captureStarting, downloadSigmf, removeCaptureMeta } from './capture-sigmf.js';   // FORK: SigMF in Capture
-import { FORK_NAME, FORK_WORDMARK, FORK_REPO, FORK_REPO_LABEL } from './fork.js';   // FORK: build identity
+import { FORK_NAME, UPSTREAM_NAME, FORK_WORDMARK, FORK_REPO, FORK_REPO_LABEL } from './fork.js';   // FORK: build identity
 import { initTxLock } from './learn/tx-lock.js';   // FORK: transmit lock until licensed (learn/)
 import { initWeatherRadio, localSameTag } from './local/weather-radio-ui.js';   // FORK: Wichita-area weather radio (local/)
 import { TIDY_WIDE, tidy, untidy } from './ui/tidy.js';   // FORK
@@ -14260,12 +14260,12 @@ function renderTx(view: HTMLElement): void {
       $('r-shift').onclick = () => { shift = shift === 170 ? 425 : shift === 425 ? 850 : 170; $('r-shift').textContent = `${shift} Hz`; };
       $('r-send').onclick = () => tx.rtty(($('r-text') as HTMLInputElement).value, 45, shift, state.freq);
     } else if (tab === 4) {
-      body.innerHTML = `<input id="a-call" class="txin" value="${escapeAttr(aprsCall())}" maxlength="9"><input id="a-info" class="txin" value=">Mayhem Mobile" maxlength="120" style="margin-top:6px">${'' /* FORK: a status, not the example position from the APRS spec, which put everyone in Quebec */}<button class="chip" id="a-pos" style="margin-top:6px">USE MY POSITION</button><div class="caption">Bell 202 AX.25 UI frame — APRS app / any TNC. Ham license on 144.39.</div><button class="chip primary" id="a-send" style="margin-top:6px;width:100%">▶ BEACON</button>`;
+      body.innerHTML = `<input id="a-call" class="txin" value="${escapeAttr(aprsCall())}" maxlength="9"><input id="a-info" class="txin" value=">${FORK_NAME}" maxlength="120" style="margin-top:6px">${'' /* FORK: a status, not the example position from the APRS spec, which put everyone in Quebec */}<button class="chip" id="a-pos" style="margin-top:6px">USE MY POSITION</button><div class="caption">Bell 202 AX.25 UI frame — APRS app / any TNC. Ham license on 144.39.</div><button class="chip primary" id="a-send" style="margin-top:6px;width:100%">▶ BEACON</button>`;
       // FORK: a beacon says where you are only when you ask it to, and never goes out under the placeholder call sign
       $('a-pos').onclick = () => {
         const p = state.home ?? (myGrid() ? gridToLatLon(myGrid()) : null);
         if (!p) { txStatus('no position yet: allow location for this site, or set your grid in Settings, STATION'); requestGeo(true); return; }
-        ($('a-info') as HTMLInputElement).value = `${aprsPosition(p.lat, p.lon)}Mayhem Mobile`;
+        ($('a-info') as HTMLInputElement).value = `${aprsPosition(p.lat, p.lon)}${FORK_NAME}`;   // FORK: this build's name
       };
       $('a-send').onclick = () => /^(N0CALL|NOCALL)?(-\d+)?$/i.test(($('a-call') as HTMLInputElement).value.trim()) ? txStatus('put your own call sign in first') : tx.aprs(($('a-call') as HTMLInputElement).value, ($('a-info') as HTMLInputElement).value, state.freq);
     } else if (tab === 5) {
@@ -14539,7 +14539,7 @@ function renderSettings(view: HTMLElement): void {
     ${secHtml('app', `THIS APP · ${over ? appName(over) : ''}`, appRows)}
     <section class="sset fold link" id="sec-radio" data-keys="radio gain lna vga amp agc bias tee ppm sample rate filter"><div class="sset-h">RADIO</div></section>
     <section class="sset" id="sec-bar" data-keys="bar order apps reorder drag ${esc(APPS.map(a => a.title + ' ' + a.blurb).join(' ').toLowerCase())}"><div class="sset-h">BAR</div>
-      ${srow('Opens on', 'Where Mayhem opens: Home, or the app you used last', segHtml([['home', 'HOME'], ['last', 'LAST APP']].map(([v, l]) => `<button data-setopens="${v}" class="${(v === 'last') === barPrefs.opensLast ? 'on' : ''}">${l}</button>`)), 'opens on start home last')}
+      ${srow('Opens on', 'Where the app opens: Home, or the app you used last', segHtml([['home', 'HOME'], ['last', 'LAST APP']].map(([v, l]) => `<button data-setopens="${v}" class="${(v === 'last') === barPrefs.opensLast ? 'on' : ''}">${l}</button>`)), 'opens on start home last')}
       <div class="barlist" id="barlist">${barChecklistHtml()}</div>
       <div class="sset-note">Ticked apps sit in the bar along the bottom, in this order. Drag ≡ to move one.</div>
     </section>
@@ -14565,7 +14565,7 @@ function renderSettings(view: HTMLElement): void {
     <div class="panel about">
       <div class="row"><button id="install" class="chip" ${installPrompt ? '' : 'disabled'}>${installPrompt ? 'INSTALL TO HOME SCREEN' : 'INSTALLED / NOT OFFERED'}</button><a class="chip primary" href="https://play.google.com/store/apps/details?id=com.rocketgod.mayhem" target="_blank" rel="noopener">GET IT ON GOOGLE PLAY</a></div>
       ${isAndroid() ? `<div class="kv"><span>Android app</span><span>On Google Play. It opens by itself when the radio is plugged in and keeps running in the background.</span></div>` : ''}
-      <div class="kv"><span>Mayhem Mobile</span><span>${versionText}, one build, two shells, this web app in any Chrome/Edge browser, and the Android app on Google Play</span></div>
+      <div class="kv"><span>${FORK_NAME}</span><span>${versionText}, a changed copy of RocketGod's ${UPSTREAM_NAME}, whose own Android app is on Google Play${'' /* FORK */}</span></div>
       <div class="kv"><span>Offline</span><span id="offline-state">${esc(offlineText)}</span></div>
       <div class="kv"><span>Device</span><span>${state.board ? esc(radio?.kind === 'rtlsdr' || radio?.kind === 'file' ? state.board : `${state.board} · fw ${state.firmware}`) : 'no radio attached'}${'' /* FORK: escaped (a recording's file name lands here) */}</span></div>
       <div class="kv"><span>What it is</span><span>PortaPack Mayhem's receivers ported to run in the browser from raw HackRF IQ over WebUSB</span></div>
@@ -17135,8 +17135,8 @@ function init(): void {
     const file = new File([logText()], 'mayhem.log', { type: 'text/plain' });
     // Only some browsers can share a file; the rest get the text, and failing that the clipboard.
     try {
-      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'Mayhem Mobile log' }); return; }
-      if (navigator.share) { await navigator.share({ title: 'Mayhem Mobile log', text: logText().slice(0, 4000) }); return; }
+      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: `${FORK_NAME} log` /* FORK */ }); return; }
+      if (navigator.share) { await navigator.share({ title: `${FORK_NAME} log` /* FORK */, text: logText().slice(0, 4000) }); return; }
       await navigator.clipboard.writeText(logText()); log('log copied to the clipboard');
     } catch { /* the user dismissed the sheet */ }
   };

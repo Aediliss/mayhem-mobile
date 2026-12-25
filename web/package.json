@@ -2,7 +2,7 @@
   "name": "mayhem-mobile-web",
   "version": "0.4.0",
   "private": true,
-  "description": "Mayhem Mobile in the browser: HackRF over WebUSB, DSP in a worker.",
+  "description": "Aedilihem in the browser: HackRF over WebUSB, DSP in a worker.",
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json && npm run bundle",

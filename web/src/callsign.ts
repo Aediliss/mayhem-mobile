@@ -3,6 +3,7 @@
  * areas, portable / DX-prefix parsing, Maidenhead grid squares with distance and bearing, and online lookups
  * (HamQTH's open DXCC service for entity and zones, hamdb.org and callook.info for name, QTH and grid).
  */
+import { FORK_NAME } from './fork.js';   // FORK: this build's name
 
 export interface CallInfo {
   call: string; base: string; prefix: string;
@@ -177,7 +178,7 @@ export interface Qso { id: string; call: string; ts: number; freq: number; mode:
 const ADIF_MODES: Record<string, [string, string]> = { NFM: ['FM', ''], FM: ['FM', ''], USB: ['SSB', 'USB'], LSB: ['SSB', 'LSB'], SSB: ['SSB', ''], CW: ['CW', ''], AM: ['AM', ''], FT8: ['FT8', ''], PSK31: ['PSK', 'PSK31'], RTTY: ['RTTY', ''], SSTV: ['SSTV', ''], DMR: ['DIGITALVOICE', 'DMR'], DSTAR: ['DIGITALVOICE', 'DSTAR'], C4FM: ['DIGITALVOICE', 'C4FM'], M17: ['DIGITALVOICE', 'M17'] /* FORK: the LOG buttons write these */, APRS: ['PKT', ''] };
 export function toAdif(qsos: Qso[], myCall: string, myGrid: string): string {
   const f = (k: string, v: string | number | undefined) => v === undefined || v === '' ? '' : `<${k}:${String(v).length}>${v}`;
-  const head = `Mayhem Mobile logbook\n${f('ADIF_VER', '3.1.4')}${f('PROGRAMID', 'MayhemMobile')}<EOH>\n`;
+  const head = `${FORK_NAME} logbook\n${f('ADIF_VER', '3.1.4')}${f('PROGRAMID', FORK_NAME)}<EOH>\n`;
   return head + qsos.map(q => {
     const d = new Date(q.ts), date = d.toISOString().slice(0, 10).replace(/-/g, ''), time = d.toISOString().slice(11, 19).replace(/:/g, '');   // FORK: with the seconds: 6 digits, as ADIF allows
     const [mode, sub] = ADIF_MODES[q.mode.toUpperCase()] ?? [q.mode.toUpperCase(), ''];

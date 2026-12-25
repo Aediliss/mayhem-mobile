@@ -46,7 +46,7 @@ final class WebViewController: UIViewController {
     // Only seen when the app has never been opened with internet: after that the page's own offline copy answers.
     private func buildOffline() {
         let t = UILabel()
-        t.text = "Mayhem Mobile needs the internet the first time it opens. After that it works without."
+        t.text = "Aedilihem needs the internet the first time it opens. After that it works without."
         t.textColor = .white
         t.numberOfLines = 0
         t.textAlignment = .center

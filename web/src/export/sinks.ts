@@ -2,6 +2,7 @@
  * FORK: where exported events go. Each sink picks the events it can say something about and formats them itself.
  * Network transports are passed in (fetch, WebSocket), so the same code runs in the page and in Node tests.
  */
+import { FORK_NAME } from '../fork.js';   // FORK: this build's name
 import type { DecodeEvent } from './event.js';
 import { aivdm, ax25ToTnc2, beastFrame, kissFrame, rtl433Json, SbsEncoder, unhex, type SbsAircraft } from './formats.js';
 
@@ -45,7 +46,7 @@ export class WebhookSink implements Sink {
   private backoff = 0;
   private closed = false;
   sent = 0; failed = 0; lastError = '';
-  constructor(private readonly url: string, private readonly fetchFn: FetchLike, private readonly intervalMs = 2000, private readonly source = 'Mayhem Mobile') {}
+  constructor(private readonly url: string, private readonly fetchFn: FetchLike, private readonly intervalMs = 2000, private readonly source = FORK_NAME) {}
   handle(ev: DecodeEvent): void {
     if (this.closed) return;
     this.queue.push(ev);
