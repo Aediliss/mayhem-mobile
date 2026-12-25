@@ -1860,6 +1860,6 @@ for "or later" first.
   each), a FUNcube file 0.17 % off in speed. Left for later: second-generation 406 MHz beacons, GSC pagers. Hardware, not yet run: GSM Towers near a 2G network (few are left in the US); a
   business radio on NXDN in Repeaters or Fleet; FUNcube on a pass of AO-73; the monthly NOAA weather radio test.
 - **iPhone and iPad app** (`ios/`, `web/src/iosapp.ts`, `netrf.ts`, `piradio.ts`; `web/test/netrf.test.ts`, `ios/MayhemTests`): a shell around the published page, so changes to the web app are in it the next
-  time it opens. It adds what Safari has no way to do: a HackRF on USB-C (RocketGod's NetRF firmware, GPL-2.0-or-later; receive only, up to 10 Msps) and a Raspberry Pi's radio from the same page. Verified: see
-  the pull request; a stand-in HackRF and the Pi's own server with its simulated dongle. Hardware, not yet run: a HackRF with NetRF on a USB-C iPhone; the Pi over Wi-Fi from the app; listening with
+  time it opens. It adds what Safari has no way to do: a HackRF on USB-C (RocketGod's NetRF firmware, GPL-2.0-or-later; receive only, up to 10 Msps) and a Raspberry Pi's radio from the same page. Verified: in
+  the iPhone simulator (iOS 27.0 and 18.6), a stand-in HackRF and the Pi's own server with its simulated dongle, both heard in Audio; the published page opens and its offline copy is kept. Hardware, not yet run: a HackRF with NetRF on a USB-C iPhone; the Pi over Wi-Fi from the app; listening with
   the screen locked; opening it with no internet.
