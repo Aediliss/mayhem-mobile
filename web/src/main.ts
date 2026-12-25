@@ -1,4 +1,5 @@
 /** Mayhem Mobile — web. Launcher, screens, WebUSB radio, DSP worker, audio, skins. */
+import { netRfOf } from './netrf.js';   // FORK: a HackRF on an iPhone's USB-C port
 import { inIosApp } from './iosapp.js';   // FORK: inside the iPhone app (ios/). Before everything: it gives the page its navigator.usb
 import { deck } from './multi/deck.js';   // FORK: several radios: this page as one panel (null when it is not). FIRST: it gives the panel its own radio's saved settings
 import { initSeveral, openSeveral } from './multi/entry.js';   // FORK: several radios: the way in
@@ -16,7 +17,7 @@ const radioFilters = (): USBDeviceFilter[] => [...HACKRF_FILTERS, MAYHEM_SERIAL_
 const oneGain = () => radio?.kind === 'rtlsdr' || radio?.kind === 'pluto';
 const plutoRadio = (): PlutoSdr | null => (radio && radio.kind === 'pluto' ? radio as PlutoSdr : null);
 import { appHidden, duplexAppsHidden, txAppsHidden } from './app-visibility.js';
-import { APP_NEEDS, RATE_CHOICES, blockedBecause, canSample, canTune, cleanWidest, nearestRate, whyNot, type Radio } from './radio.js';
+import { APP_NEEDS, RATE_CHOICES, blockedBecause, canSample, canTune, cleanWidest, inBursts /* FORK */, nearestRate, whyNot, type Radio } from './radio.js';
 import type { Gap } from './delivery.js';
 import { noiseBeside, scanHops } from './dsp/squelch.js';   // FORK
 import type { DmrStatus } from './dsp/ham/dmr.js';
@@ -1162,9 +1163,10 @@ function configure(mode: Mode, freq: number, rate: number, lna: number, vga: num
   if (radio) {
     // Say it plainly at the moment the app opens. A dongle that cannot reach 2.4 GHz will show a waterfall of
     // noise on the Bluetooth screen and look broken; it is not, it just cannot go there.
-    const no = whyNot(radio.limits, lo, rate);
+    const holes = inBursts(APP_NEEDS[app], radio.limits) && canTune(radio.limits, lo);   // FORK: at its full rate, with stretches missing
+    const no = holes ? '' : whyNot(radio.limits, lo, rate);
     if (no) { log(`${radio.label}: this app ${no}.`); setStatus(`${radio.label} cannot do this one, ${no}`, true); }
-    rate = nearestRate(radio.limits, rate);
+    if (!holes) rate = nearestRate(radio.limits, rate);   // FORK: holes
     state.rate = rate;
     radio.targetFreqHz = lo; radio.targetRateHz = rate;
   }
@@ -6329,7 +6331,7 @@ function renderDroneId(view: HTMLElement): void {
   const why = radio ? blockedBecause(APP_NEEDS.droneid, radio.limits) : '';
   view.innerHTML = `
     <section class="${visCls('droneid')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
-    <section class="controls">${why ? `<div class="note warn">${esc(radio!.label)} cannot receive this: ${esc(why)}. A HackRF covers 2.4 GHz at 15.36 MS/s.</div>` : ''}
+    <section class="controls">${why ? `<div class="note warn">${esc(radio!.label)} cannot receive this: ${esc(why)}. A HackRF covers 2.4 GHz at 15.36 MS/s.</div>` : linkNote('droneid')}
       <div class="row">${DRONEID_FREQS.map(f => `<button class="chip" data-dji="${f}">${(f / 1e6).toFixed(1)}</button>`).join('')}<button class="chip" data-djiauto title="step through the channels">AUTO</button></div>
       <div id="dji-stats" class="caption"></div>
       <div id="dji-links" class="caption"></div>
@@ -6538,6 +6540,13 @@ function wlanStops(): void {
   wlanUi.stops = wlanStopsFor(radio?.limits.maxHz ?? Infinity);
   if (wlanUi.stop >= wlanUi.stops.length) wlanUi.stop = 0;
 }
+/** FORK: this app runs here at its full rate, but not all of it arrives (netrf.ts): said once, above its controls. */
+function linkNote(app: AppId): string {
+  const n = APP_NEEDS[app];
+  if (!radio || !inBursts(n, radio.limits)) return '';
+  const whole = Math.max(...radio.limits.rates.map(([, hi]) => hi));
+  return `<div class="note">The USB-C link carries ${whole / 1e6} of the ${n.rateHz! / 1e6} Msps this needs, so it listens in short stretches: it hears less than a HackRF on a computer, and takes longer.</div>`;
+}
 function wlanOpen(): void {
   void loadOui().then(() => refreshWlan(true));
   void loadDevId().then(() => refreshWlan(true));
@@ -6574,7 +6583,7 @@ function renderWlan(view: HTMLElement): void {
   const has5 = wlanUi.stops.some(s => s.hz > 3e9);
   view.innerHTML = `
     <section class="${visCls('wlan')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
-    <section class="controls">${why ? `<div class="note warn radioblock">${esc(radio!.label)} cannot receive this: ${esc(why)}. Nothing will decode here. A HackRF covers 1 MHz to 6 GHz at 20 Msps.</div>` : ''}
+    <section class="controls">${why ? `<div class="note warn radioblock">${esc(radio!.label)} cannot receive this: ${esc(why)}. Nothing will decode here. A HackRF covers 1 MHz to 6 GHz at 20 Msps.</div>` : linkNote('wlan') /* FORK */}
       <div class="wl-chrow">${hsHtml(`<div class="row wl-chs">${wlanUi.stops.map((st, i) => `<button class="chip${st.hz > 3e9 ? ' g5' : ''}" data-wlch="${i}" title="${(st.hz / 1e6).toFixed(0)} MHz">${st.label}</button>`).join('')}</div>`)}<button class="chip wl-sweep" data-wlch="sweep" title="step through every channel, ${WLAN_DWELL_MS / 1000} s on each">SWEEP</button></div>
       <div class="ctlrow">${hsHtml(segHtml((['all', 'nets', 'clients', 'zb', 'log'] as WlanView[]).map(v => `<button data-wlview="${v}">${v}</button>`)), 'wl-tabhs')}${pauseClearHtml('wlan')}</div>
       <div id="dev-banner" class="acbanner" hidden></div>
@@ -16005,7 +16014,13 @@ async function connect(dev?: USBDevice): Promise<void> {
     radio = r; radioDev = d;
     refreshLauncherLimits();
     applyLauncherView();          // now we know how wide it can go, show the whole band rather than a slice
+    const link = netRfOf(d); if (link && !link.speeds?.load()) setStatus('HackRF · measuring the USB-C link, a few seconds…', false);   // FORK
     await r.open();
+    if (link) {   // FORK: how much it carries is known on opening
+      if (link.speed) log(`HackRF link: carries ${link.speed.rate / 1e6} Msps`);
+      if (!canSample(r.limits, state.rate) && !inBursts(state.app ? APP_NEEDS[state.app] : undefined, r.limits)) setRate(state.rate);
+      refreshLauncherLimits(); if (state.app === 'wlan' || state.app === 'droneid') render(state.app);
+    }
     radioOpened = d;
     btn.textContent = 'DISCONNECT'; syncRadioPanel();
     hideHint();                     // claimed — any "device busy / not found" hint is now stale
@@ -16812,6 +16827,9 @@ function drawRadioPanel(): void {
   if (!rates.includes(state.rate)) rates.push(state.rate);
   rates.sort((a, b) => b - a);
   let samp = srow('Sample rate', 'Each app opens at its own rate. A change here lasts until you open another app.', `<select id="rp-rate" class="txin">${rates.map(r => `<option value="${r}"${r === state.rate ? ' selected' : ''}>${msps(r)}</option>`).join('')}</select>`, 'bandwidth span');
+  // FORK: a HackRF on an iPhone: what its link carries, and a way to measure it again (another cable, newer firmware)
+  const link = netRfOf(radioDev);
+  if (link) samp += srow('USB-C link', val('rp-link-v', linkText(link)), '<button id="rp-link" class="tog">MEASURE</button>', 'speed test bandwidth usb-c msps netrf');
   if (c.ppm) {
     samp += srow('Frequency correction', `This radio's crystal error in parts per million, saved for this radio. Most radios need 0 to 5.`, `<button id="rp-ppm-m" class="tog">−</button><input id="rp-ppm" class="txin num" type="number" step="1" min="-${PPM_MAX}" max="${PPM_MAX}" value="${radio.ppm}"><button id="rp-ppm-p" class="tog">+</button><button id="rp-ppm-0" class="tog">RESET</button>`, 'ppm offset crystal frequency correction');
     samp += srow('Measure correction', val('rp-ppm-r', esc(ppmNote || 'Type the exact frequency of a steady carrier you can hear and press MEASURE. Takes about 3 seconds.')), `<input id="rp-ppm-k" class="txin num rp-known" inputmode="decimal" placeholder="MHz" value="${esc(ppmKnown)}"><button id="rp-ppm-go" class="tog">MEASURE</button>`, 'ppm measure calibrate');
@@ -16825,8 +16843,21 @@ function drawRadioPanel(): void {
   q<HTMLElement>('#rp-off', view)!.onclick = () => disconnectRadio();
   void drawRadioList();
   bindRadioPanel(view);
+  const lb = q<HTMLButtonElement>('#rp-link', view);   // FORK
+  if (link && lb) lb.onclick = async () => {
+    lb.disabled = true; $('rp-link-v').textContent = 'Measuring, about 5 seconds…';
+    let s = null;
+    try { s = await link.measure(log); } catch (e) { log(`HackRF link: ${(e as Error).message}`); }
+    if (radio && !canSample(radio.limits, state.rate) && !inBursts(state.app ? APP_NEEDS[state.app] : undefined, radio.limits)) setRate(state.rate);
+    refreshLauncherLimits(); syncRadioPanel();
+    const v = q('#rp-link-v'), again = q<HTMLButtonElement>('#rp-link');
+    if (v) v.textContent = s ? linkText(link) : 'It sent nothing. Unplug the HackRF, plug it back in and try again.';
+    if (again) again.disabled = false;
+  };
   view.scrollTop = top;
 }
+/** FORK: what the link of a HackRF on an iPhone carries. */
+const linkText = (l: { speed: { rate: number } | null }): string => l.speed ? `Carries ${l.speed.rate / 1e6} Msps with nothing lost, of the HackRF's 20` : 'Not measured yet';
 /** The Pluto's gain line: its own AGC, or the figure running, inside the range the chip allows at this frequency. */
 function plutoGainText(): string {
   const pl = plutoRadio(); if (!pl) return '';

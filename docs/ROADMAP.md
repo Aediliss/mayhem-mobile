@@ -1873,6 +1873,12 @@ for "or later" first.
   each), a FUNcube file 0.17 % off in speed. Left for later: second-generation 406 MHz beacons, GSC pagers. Hardware, not yet run: GSM Towers near a 2G network (few are left in the US); a
   business radio on NXDN in Repeaters or Fleet; FUNcube on a pass of AO-73; the monthly NOAA weather radio test.
 - **iPhone and iPad app** (`ios/`, `web/src/iosapp.ts`, `netrf.ts`, `piradio.ts`; `web/test/netrf.test.ts`, `ios/MayhemTests`): a shell around the published page, so changes to the web app are in it the next
-  time it opens. It adds what Safari has no way to do: a HackRF on USB-C (RocketGod's NetRF firmware, GPL-2.0-or-later; receive only, up to 10 Msps) and a Raspberry Pi's radio from the same page. Verified: in
+  time it opens. It adds what Safari has no way to do: a HackRF on USB-C (RocketGod's NetRF firmware, GPL-2.0-or-later; receive only) and a Raspberry Pi's radio from the same page. Verified: in
   the iPhone simulator (iOS 27.0 and 18.6), a stand-in HackRF and the Pi's own server with its simulated dongle, both heard in Audio; the published page opens and its offline copy is kept. Hardware, not yet run: a HackRF with NetRF on a USB-C iPhone; the Pi over Wi-Fi from the app; listening with
   the screen locked; opening it with no internet.
+- **HackRF on an iPhone past 10 Msps** (`web/src/netrf.ts`, `radio.ts`, `main.ts`; `web/test/netrf.test.ts`): the 10 Msps ceiling was the app's own, set from NetRF's bench figure (9.7 Msps on a HackRF
+  One); its firmware takes any rate up to the radio's 20 and counts what it could not send. The first connection now measures (about four seconds): 10, 12.5, 15.36, 16, 18 and 20 Msps in turn, in packets of
+  1294 bytes (three fit one of the firmware's 4096-byte USB blocks) and of 1400 (two do), until one loses more than 0.2 % or falls behind. The best is kept on the phone and is the radio's top rate; Radio, USB-C
+  link, MEASURE does it again. Wi-Fi and DroneID, whose frames are short, run at their full rate even on a slower link, and say that they listen in stretches; apps that need every sample do not. Wi-Fi's
+  channels, tabs and buttons no longer run over each other on a phone. Verified: a simulated link of 13 Msps in unit tests and in the whole page. Hardware, not yet run: the rate a real HackRF
+  One and Pro reach on an iPhone and an iPad (the log has a line for each rate tried), and Wi-Fi heard at 20 Msps with holes, near a router.

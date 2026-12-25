@@ -4841,6 +4841,16 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
   .fl-jump, .view.fleet:not(.flwide) .fl-jump { position: static; flex-wrap: wrap; overflow-x: visible; box-shadow: none; z-index: auto; }
   .fl-jump button { flex: 1 1 auto; justify-content: center; min-height: 44px; }
 }
+/* FORK: Wi-Fi's tabs wrap like the rest. Its 33 channels would fill the screen, so that row alone still slides, inside its
+   own frame, with the glow at its ends, and follows the channel it is on. */
+@media (max-width: 719.98px) {
+  .wl-chrow > .hs:not(.bar-pill) > .hs-in { overflow-x: auto; }
+  .wl-chrow > .hs:not(.bar-pill)::before, .wl-chrow > .hs:not(.bar-pill)::after { display: block; }
+  .hs-in > .row.wl-sort { flex-wrap: wrap; width: auto; }
+  .wl-tabhs .seg { width: 100%; }
+  .ctlrow:has(> .wl-tabhs) { flex-wrap: wrap; justify-content: flex-end; }
+  .ctlrow > .wl-tabhs { flex: 1 1 100%; }
+}
 /* Phones: 44 px tap targets for the controls that were still smaller (icon buttons, toggles, chips with short labels,
    pills, sliders, text fields, list rows that open something). The waterfall's own controls are left as they are. */
 @media (max-width: 719.98px) {
