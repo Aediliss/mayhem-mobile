@@ -40,7 +40,7 @@ final class MayhemTests: XCTestCase {
     /// Opens the page afresh with these radios known to it.
     private func start(with radios: String) async throws {
         try await home()
-        _ = try await js("localStorage.setItem('mayhem.ios.radios', JSON.stringify(\(radios))); localStorage.removeItem('mm.radio.pref'); window.old = 1; setTimeout(() => location.reload(), 50); return 1")
+        _ = try await js("localStorage.setItem('mayhem.ios.radios', JSON.stringify(\(radios))); localStorage.removeItem('mm.radio.pref'); localStorage.removeItem('mayhem.netrf.speed.1.pro'); window.old = 1; setTimeout(() => location.reload(), 50); return 1")
         try await until("!window.old")
         try await home()
     }
@@ -76,7 +76,7 @@ final class MayhemTests: XCTestCase {
         XCTAssertEqual(n["refused"] as? String, "cannot reach that address")
     }
 
-    private func listens(_ name: String) async throws {
+    @discardableResult private func listens(_ name: String) async throws -> String {
         try await until("document.querySelector('#connect').textContent === 'DISCONNECT'")
         _ = try await js("document.querySelector('button.tile.ftile[data-app=audio]').click(); return 1")
         try await until("/MHz/.test(document.querySelector('#status').textContent)")
@@ -90,12 +90,15 @@ final class MayhemTests: XCTestCase {
         _ = try await js("document.querySelector('#connect').click(); return 1")
         try await until("document.querySelector('#connect').textContent === 'CONNECT'")
         _ = try await js("localStorage.removeItem('mayhem.ios.radios'); return 1")
+        return log
     }
 
     func testHackRfOnUsbC() async throws {
         try XCTSkipUnless(local, "needs ios/test/run.sh")
         try await start(with: "[{kind:'netrf',model:'pro'}]")
-        try await listens("usb-c")
+        let log = try await listens("usb-c")
+        // the first connection tries how fast the link is; how fast depends on the Mac
+        XCTAssertTrue(log.contains("HackRF link: 10 Msps in packets of 1294"), log)
     }
 
     func testRaspberryPi() async throws {

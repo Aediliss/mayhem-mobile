@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HackRf, isHackRf } from '../src/hackrf.js';
 import { NETRF_LIMITS, NETRF_SILENT, NetRfDevice } from '../src/netrf.js';
+import { APP_NEEDS, blockedBecause, inBursts } from '../src/radio.js';
 import { Records, inIosApp, piAddress, unb64, type Datagrams } from '../src/iosapp.js';
 import { isPiDevice, piNameOf } from '../src/piradio.js';
 
@@ -103,6 +104,85 @@ test('a lost answer is asked for again; no radio, and a cable pulled, are said s
   await assert.rejects(read, /disconnected/);
   assert.equal(left, 1); assert.equal(d2.opened, false);
   assert.equal(b.closed, 2);
+});
+
+/** A radio on a link that carries so many samples a second: it sends what fits and counts the rest, as the firmware does. */
+class Link extends Radio {
+  rate = 0; short = 0; tried: [number, number][] = []; private timer: ReturnType<typeof setInterval> | undefined;
+  constructor(readonly carries: (payload: number) => number) { super(); const plain = this.dial; this.dial = async (h, p) => { const n = await plain(h, p), send = n.send; n.send = b => { send(b); this.heard(b); }; return n; }; }
+  heard(b: Uint8Array): void {
+    const c = String.fromCharCode(b[3]), u32 = (p: number) => ((b[p] << 24) | (b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3]) >>> 0;
+    if (c === 'R') this.rate = u32(4) / u32(8);
+    if (c !== 'M') return;
+    clearInterval(this.timer);
+    if (b[4] !== 1) return;
+    const size = b[7] << 8 | b[8]; this.tried.push([this.rate, size]);
+    let t0 = performance.now(), owed = 0;
+    this.timer = setInterval(() => {
+      const now = performance.now(), s = (now - t0) / 1000; t0 = now;
+      const made = this.rate * 2 * s, sent = Math.min(made, this.carries(size) * 2 * s);
+      this.short += Math.round(made - sent); owed += sent;
+      for (; owed >= size; owed -= size) {
+        const p = new Uint8Array(12 + size), v = new DataView(p.buffer); p.set([0x4e, 0x52, 0x44, 0x31]);
+        v.setUint32(4, this.seq++); v.setUint32(8, this.short); this.net!.onPacket?.(p);
+      }
+    }, 2);
+  }
+  end(): void { clearInterval(this.timer); }
+}
+const kept = (s: { rate: number; payload: number } | null = null) => { const k = { s, load: () => k.s, save: (x: { rate: number; payload: number }) => { k.s = x; } }; return k; };
+
+test('the first connection finds the fastest rate the link carries whole, and keeps it', async () => {
+  const air = new Link(p => p === 1294 ? 17_000_000 : 11_000_000), dev = device(air), k = kept();
+  dev.speeds = k; dev.trialMs = 90;
+  await dev.open();
+  assert.deepEqual(k.s, { rate: 16_000_000, payload: 1294 });
+  assert.match(dev.tries[0], /10 Msps in packets of 1294: 0\.0% lost/); assert.match(dev.tries.at(-1)!, /18 Msps/);
+  assert.deepEqual(dev.limits.rates, [[1_000_000, 16_000_000]]);
+  assert.equal(air.on, false);
+  await dev.close();
+  const n = air.tried.length; await dev.open();
+  assert.equal(air.tried.length, n);                     // known: not measured again
+  await dev.close(); air.end();
+});
+
+test('measured again while receiving: the rate is put back and the samples go on', async () => {
+  const air = new Link(() => 13_000_000), dev = device(air), k = kept({ rate: 20_000_000, payload: 1294 });
+  dev.speeds = k; dev.trialMs = 90;
+  await dev.open();
+  const cmd = (request: number, value: number, data?: ArrayBuffer) => dev.controlTransferOut({ requestType: 'vendor', recipient: 'device', request, value, index: 0 }, data);
+  const two = new DataView(new ArrayBuffer(8)); two.setUint32(0, 2_000_000, true); two.setUint32(4, 1, true);
+  await cmd(6, 0, two.buffer); await cmd(1, 1);
+  const done = dev.measure(), later = cmd(17, 1);
+  assert.equal(air.got.filter(g => g[0] === 'A').length, 0);
+  assert.deepEqual(await done, { rate: 12_500_000, payload: 1294 }); await later;
+  assert.equal(air.rate, 2_000_000); assert.equal(air.on, true);
+  assert.equal(air.got.at(-1)![0], 'A');                 // the driver's command waited
+  assert.equal((await dev.transferIn(1, 4096)).data!.byteLength, 4096);
+  await dev.close(); air.end();
+});
+
+test('a link too poor for the slowest rate is used gently and measured again next time', async () => {
+  const air = new Link(() => 9_000_000), dev = device(air), k = kept();
+  dev.speeds = k; dev.trialMs = 60;
+  await dev.open();
+  assert.equal(k.s, null); assert.deepEqual(dev.limits.rates, [[1_000_000, 8_000_000]]);
+  await dev.close(); air.end();
+});
+
+test('a radio that sends nothing is not given a speed', async () => {
+  const dev = device(new Radio()), k = kept(); dev.speeds = k; dev.trialMs = 20;
+  await dev.open();
+  assert.equal(k.s, null); assert.equal(dev.limits, NETRF_LIMITS);
+  await dev.close();
+});
+
+test('Wi-Fi and DroneID run in stretches on a slower link, analog video does not', () => {
+  assert.equal(blockedBecause(APP_NEEDS.wlan, NETRF_LIMITS), ''); assert.equal(inBursts(APP_NEEDS.wlan, NETRF_LIMITS), true);
+  assert.equal(inBursts(APP_NEEDS.droneid, NETRF_LIMITS), true);
+  assert.match(blockedBecause(APP_NEEDS.fpv, NETRF_LIMITS), /20\.00 Msps/);
+  assert.match(blockedBecause(APP_NEEDS.wlan, { ...NETRF_LIMITS, burstRate: undefined }), /20\.00 Msps/);   // an RTL-SDR
+  assert.equal(inBursts(APP_NEEDS.wlan, { ...NETRF_LIMITS, rates: [[1e6, 20e6]] }), false);
 });
 
 test('records come out whole however the pipe cuts them', () => {

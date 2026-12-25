@@ -23,6 +23,9 @@ export interface RadioLimits {
    * app that needs more can still ask for any rate in [rates].
    */
   cleanRate?: number;
+  /** FORK: the radio samples this fast, but only stretches of it arrive (a HackRF on an iPhone, netrf.ts). Enough for an app
+   *  that lives on short bursts ([AppNeeds.bursts]), and no use to the others, so it is not in [rates]. */
+  burstRate?: number;
   /**
    * Receive and transmit at the same time. A HackRF is half-duplex (TX and RX share one path); a Pluto's AD936x
    * has separate RX and TX chains, so it can do both at once - the basis of the full-duplex app. Absent = false.
@@ -167,6 +170,8 @@ export interface AppNeeds {
   freqHz?: number;
   rateHz?: number;
   tx?: boolean;
+  /** FORK: what it hears is short bursts, so a stream with holes in it still gives it many whole ones. */
+  bursts?: boolean;
 }
 
 /**
@@ -180,7 +185,7 @@ export const APP_NEEDS: Record<string, AppNeeds> = {
   // dongle HAM opens on 146.520 instead of being dimmed (hamOpen in main.ts).
   // Bluetooth advertising sits at 2.4 GHz, well past the top of an R82xx.
   btle: { freqHz: 2_402_000_000 },
-  droneid: { freqHz: 2_444_500_000, rateHz: 15_360_000 },   // FORK: DJI DroneID: 2.4 GHz at 15.36 MS/s (a HackRF)
+  droneid: { freqHz: 2_444_500_000, rateHz: 15_360_000, bursts: true },   // FORK: DJI DroneID: 2.4 GHz at 15.36 MS/s (a HackRF)
   navaid: { freqHz: 113_900_000 },   // FORK: Navaids (VOR/ILS at VHF, glide path 329-335 MHz, DME 962-1213 MHz: any radio here reaches them)
   navtex: { freqHz: 1_000_000 },   // FORK: NAVTEX: the span at 1 MHz reaches 490/518 kHz (a HackRF; a dongle that samples HF directly)
   jam: { freqHz: 433_920_000 },
@@ -205,9 +210,13 @@ export const APP_NEEDS: Record<string, AppNeeds> = {
   hfdl: { freqHz: 8_700_000 },   // FORK: HFDL is HF (a HackRF, or a dongle that can sample HF directly)
   fpv: { freqHz: 5_800_000_000, rateHz: 20_000_000 },   // FORK: analog FPV video: 5.8 GHz at 20 MS/s (a HackRF)
   // Wi-Fi: a whole 20 MHz channel at 2.4 GHz
-  wlan: { freqHz: 2_412_000_000, rateHz: 20_000_000 },
+  wlan: { freqHz: 2_412_000_000, rateHz: 20_000_000, bursts: true },   // FORK: bursts
   transmit: { tx: true },
 };
+
+/** FORK: whether this radio runs the app at its full rate with holes in the stream. */
+export const inBursts = (n: AppNeeds | undefined, lim: RadioLimits): boolean =>
+  !!n?.bursts && n.rateHz !== undefined && !canSample(lim, n.rateHz) && n.rateHz <= (lim.burstRate ?? 0);
 
 /** Why an app is not worth opening on this radio, or an empty string when it is. */
 export function blockedBecause(n: AppNeeds | undefined, lim: RadioLimits): string {
@@ -216,7 +225,7 @@ export function blockedBecause(n: AppNeeds | undefined, lim: RadioLimits): strin
   if (n.freqHz !== undefined && !canTune(lim, n.freqHz)) {
     return `it lives at ${(n.freqHz / 1e6).toFixed(3)} MHz, outside this radio's ${(lim.minHz / 1e6).toFixed(0)}–${(lim.maxHz / 1e6).toFixed(0)} MHz`;
   }
-  if (n.rateHz !== undefined && !canSample(lim, n.rateHz)) {
+  if (n.rateHz !== undefined && !canSample(lim, n.rateHz) && !inBursts(n, lim)) {   // FORK: inBursts
     const top = Math.max(...lim.rates.map(([, hi]) => hi));
     return `it needs ${(n.rateHz / 1e6).toFixed(2)} Msps, above this radio's ${(top / 1e6).toFixed(1)}`;
   }

@@ -16,7 +16,7 @@
  * lists, remembers and forgets them as it does USB radios in Chrome. Imported first in main.ts; anywhere but in the
  * app it does nothing.
  */
-import { NetRfDevice, type NetRfModel } from './netrf.js';
+import { NetRfDevice, type NetRfModel, type NetRfSpeed, type SpeedStore } from './netrf.js';
 import type { SocketLike } from './piradio.js';
 
 /** Record types on a pipe. */
@@ -134,6 +134,15 @@ export function piAddress(typed: string): string | null {
 /** The app's stand-in for a USB device: what piradio.ts needs to know is `piHost`. */
 export type PiDevice = USBDevice & { piHost: string };
 
+/** The speed found for each HackRF on this phone. The number is raised when measuring again is worth it. */
+const speedStore = (model: NetRfModel): SpeedStore => {
+  const key = `mayhem.netrf.speed.1.${model}`;
+  return {
+    load: () => { try { const s = JSON.parse(localStorage.getItem(key) ?? 'null') as NetRfSpeed | null; return s && s.rate >= 1e6 && s.rate <= 20e6 && s.payload >= 64 && s.payload <= 1400 ? s : null; } catch { return null; } },
+    save: s => { try { localStorage.setItem(key, JSON.stringify(s)); } catch { /* measured again next time */ } },
+  };
+};
+
 export class AppRadios extends EventTarget {
   private readonly made = new Map<string, USBDevice>();
   private polling = false;
@@ -151,7 +160,7 @@ export class AppRadios extends EventTarget {
       const forget = async () => { this.keep(this.known().filter(x => !same(x, k))); };
       d = k.kind === 'pi'
         ? { vendorId: 0x0bda, productId: 0x2838, productName: `on ${k.host}`, manufacturerName: 'Raspberry Pi', serialNumber: id, opened: false, piHost: k.host, forget } as unknown as USBDevice
-        : Object.assign(new NetRfDevice(k.model, openDatagrams, () => this.left(d!)), { forget }) as unknown as USBDevice;
+        : Object.assign(new NetRfDevice(k.model, openDatagrams, () => this.left(d!)), { forget, speeds: speedStore(k.model) }) as unknown as USBDevice;
       this.made.set(id, d);
     }
     return d;
