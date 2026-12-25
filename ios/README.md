@@ -1,4 +1,4 @@
-# Mayhem Mobile for iPhone and iPad
+# Aedilihem for iPhone and iPad
 
 A small app around the published web app. **It has no copy of the web app inside:** it opens
 <https://aediliss.github.io/mayhem-mobile/>, so whatever is merged to `main` is in the app the next time it opens. The page keeps
@@ -30,15 +30,14 @@ To keep your team out of git, put `DEVELOPMENT_TEAM = ABCDE12345` in `ios/Local.
 
 This needs the paid account.
 
-1. On [App Store Connect](https://appstoreconnect.apple.com/apps) add an app with the bundle identifier above. Its name has to be one nobody uses on the App Store, and
-   "Mayhem Mobile" is likely taken by RocketGod's own app.
+1. On [App Store Connect](https://appstoreconnect.apple.com/apps) add an app with the bundle identifier above. Its name has to be one nobody uses on the App Store.
 2. In Xcode choose Any iOS Device, then Product, Archive, then Distribute App, TestFlight.
 3. In App Store Connect, TestFlight: people on your team can have it at once; friends get a link after Apple's beta review.
 
 A TestFlight build runs for 90 days, so send a new one (raise `CURRENT_PROJECT_VERSION` in `Config.xcconfig`) before then. That is the only regular reason to:
 changes to the web app need no new build. Changes in `ios/Mayhem` do.
 
-Mayhem Mobile is GPL-3.0 with several authors, and the GPL's terms and Apple's have clashed before (VLC was taken off the App Store in 2011 over it).
+Aedilihem is GPL-3.0 with several authors, and the GPL's terms and Apple's have clashed before (VLC was taken off the App Store in 2011 over it).
 Before sharing it more widely than with friends, ask RocketGod.
 
 ## How it fits together

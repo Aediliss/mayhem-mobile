@@ -1,4 +1,11 @@
-# Mayhem Mobile
+# Aedilihem
+
+<!-- FORK: this note; what follows is upstream's README -->
+Aedilihem is Aediliss's fork of RocketGod's [Mayhem Mobile](https://github.com/RocketGod-git/mayhem-mobile) (GPL-3.0): the web app at
+<https://aediliss.github.io/mayhem-mobile/>, an [iPhone app](ios/README.md) around it, and a [Raspberry Pi server](pi/README.md). It is
+not RocketGod's official app; the store buttons below lead to that one.
+
+## Mayhem Mobile
 
 A software defined radio that runs on the device in your hand. Mayhem Mobile drives a **HackRF** or an
 **RTL-SDR** straight over USB, does all of the signal work locally, and turns the raw radio into more than

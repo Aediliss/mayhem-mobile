@@ -10,6 +10,7 @@
  *
  * Twin of core/analyzer/Formats.kt and Formats.swift.
  */
+import { FORK_NAME } from '../../fork.js';   // FORK: this build's name
 
 /**
  * A sample layout, every one interleaved I then Q, little-endian:
@@ -362,7 +363,7 @@ export function sigmfDatatype(f: IqFormat): string {
 /** A `.sigmf-meta` for a recording in layout `f`. */
 export function sigmfMeta(o: { fmt: IqFormat; rate: number; centerHz: number; description?: string; annotations?: Annotation[]; datetime?: string }): string {
   const meta = {
-    global: { 'core:datatype': sigmfDatatype(o.fmt), 'core:sample_rate': o.rate, 'core:version': '1.0.0', 'core:recorder': 'Mayhem Mobile Analyzer', ...(o.description ? { 'core:description': o.description } : {}) },
+    global: { 'core:datatype': sigmfDatatype(o.fmt), 'core:sample_rate': o.rate, 'core:version': '1.0.0', 'core:recorder': `${FORK_NAME} Analyzer`, ...(o.description ? { 'core:description': o.description } : {}) },
     captures: [{ 'core:sample_start': 0, ...(o.centerHz ? { 'core:frequency': o.centerHz } : {}), ...(o.datetime ? { 'core:datetime': o.datetime } : {}) }],
     annotations: (o.annotations ?? []).map(a => ({
       'core:sample_start': a.start, 'core:sample_count': a.count,

@@ -8,6 +8,7 @@
  *          <prefix>/devices/<uid>              each rtl_433-style device's latest fields (the Home Assistant state topic)
  *          homeassistant/<component>/mayhemmobile_<uid>_<field>/config   (retained, with discovery on)
  */
+import { FORK_NAME } from '../fork.js';   // FORK: this build's name
 import type { DecodeEvent } from './event.js';
 import type { Sink, WsCtor, WsLike } from './sinks.js';
 
@@ -78,7 +79,7 @@ export function haDiscovery(d: Record<string, unknown>, prefix: string): [string
     const cfg: Record<string, unknown> = {
       name: f.name, unique_id: oid, object_id: oid, state_topic: state,
       value_template: `{{ value_json['${key}'] }}`,
-      device: { identifiers: [`mayhemmobile_${uid}`], name: String(name), model: String(d.model ?? ''), manufacturer: 'via Mayhem Mobile (rtl_433 protocols)' },
+      device: { identifiers: [`mayhemmobile_${uid}`], name: String(name), model: String(d.model ?? ''), manufacturer: `via ${FORK_NAME} (rtl_433 protocols)` },
       expire_after: 3600,
     };
     if (f.device_class) cfg.device_class = f.device_class;

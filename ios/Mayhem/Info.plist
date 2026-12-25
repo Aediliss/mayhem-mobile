@@ -24,8 +24,6 @@
 	<array>
 		<string>audio</string>
 	</array>
-	<key>CFBundleName</key>
-	<string>Aedilihem</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UIApplicationSceneManifest</key>
