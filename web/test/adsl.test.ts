@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { adslLine, buildAdsl, crc24, expDecode, expEncode, getBits, parseAdsl, setBits, xxteaDecrypt, xxteaEncrypt, type AdslPacket } from '../src/dsp/adsl/frame.js';
 import { AdslDecoder, ADSL_CENTRE_HZ, ADSL_RATE } from '../src/dsp/adsl/adsl.js';
-import { addNoise, concat, feed, fsk, silence, toInt8 } from './lib/iq.js';
+import { rng, addNoise, concat, feed, fsk, silence, toInt8 } from './lib/iq.js';
 
 test('bit order (spec B.3 example 2): A = 0x12AA (14 bits), B = 0x355 (10 bits) → AA 52 D5 (10101010 01010010 11010101)', () => {
   const b = new Uint8Array(3); setBits(b, 0, 14, 0x12AA); setBits(b, 14, 10, 0x355);
@@ -99,4 +99,7 @@ test('noise, and a packet with one bit flipped on the air, give nothing; an OGN 
   for (const b of [0x0A, 0xF3, 0x65, 0x6C, ...Array.from({ length: 26 }, (_, i) => (i * 37 + 11) & 255)]) for (let i = 7; i >= 0; i--) { const v = (b >> i) & 1; chips.push(!v, !!v); }
   const o = run(toInt8(addNoise(concat(silence(4000), fsk(chips, 100_000, rate, 50_000, { bt: 0.5, offsetHz: 100_000 }), silence(1.5 * rate)), 15, 5), 60));
   assert.equal(o.heard.length, 0); assert.equal(o.stats!.ogn, 1);
+  // the same sync with anything but Manchester behind it is chance (noise passes the sync alone a few times a minute)
+  const r = rng(31), junk = [...chips.slice(0, 16 + 64), ...Array.from({ length: 416 }, () => r() < 0.5)];
+  assert.equal(run(toInt8(addNoise(concat(silence(4000), fsk(junk, 100_000, rate, 50_000, { bt: 0.5, offsetHz: 100_000 }), silence(1.5 * rate)), 15, 5), 60)).stats!.ogn, 0);
 });

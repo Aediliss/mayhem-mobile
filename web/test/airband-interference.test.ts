@@ -38,3 +38,23 @@ test('an AM station opens its channel: on flat noise, beside the hump and on it'
   assert.ok(opened(true, { hz: 123_500_000, snr: 28 }).includes(123_500_000), 'elsewhere');
   assert.ok(opened(true, { hz: HUMP, snr: 38 }).includes(HUMP), 'on the hump');
 });
+test('three channels keyed with one demodulator: only the one listened to is on the air, the others are not claimed', () => {
+  const g = new Prng(4), e = new AirbandEngine(() => {}, () => {}) as unknown as AirbandEngine & { followClock: boolean; fixedCap: number; opens: Map<number, { hz: number; probe: unknown }> };
+  e.followClock = false; e.centerHz = CENTER; e.fixedCap = 1;
+  const hz = [123_500_000, 123_700_000, 124_500_000], chans: { hz: number; label: string }[] = []; for (let f = 123_000_000; f <= 125_000_000; f += 25_000) chans.push({ hz: f, label: '' });
+  e.setChannels(chans as never, true); e.reset(FS);
+  const L = 1 << 20, flat = Float32Array.from({ length: 2 * L }, () => 5 * g.gauss()), w = hz.map(f => 2 * Math.PI * (f - CENTER) / FS); let waiting = 0;
+  for (let b = 0, n = 0; b < 4 * FS / BUF; b++) {
+    const iq = new Int8Array(2 * BUF);
+    for (let k = 0; k < BUF; k++, n++) {
+      const j = 2 * (n % L), t = n / FS; let re = flat[j], im = flat[j + 1];
+      if (t > 1) { const m = 10 * (1 + 0.8 * (t % 0.5 < 0.35 ? (Math.sin(2 * Math.PI * 430 * t) + Math.sin(2 * Math.PI * 910 * t) + Math.sin(2 * Math.PI * 1_700 * t)) / 3 : 0)); for (const x of w) { re += m * Math.cos(x * n); im += m * Math.sin(x * n); } }
+      iq[2 * k] = Math.max(-127, Math.min(127, Math.round(re))); iq[2 * k + 1] = Math.max(-127, Math.min(127, Math.round(im)));
+    }
+    e.onIq(iq, FS);
+    const unheard = [...e.opens.values()].filter(o => !o.probe).map(o => o.hz); waiting = Math.max(waiting, unheard.length);
+    const s = e.snapshot();
+    for (const f of unheard) { assert.ok(!s.chans.some(c => c.hz === f && c.open), `${f} on the air`); assert.ok(!s.rows.some(r => r.hz === f), `${f} in the log`); }
+  }
+  assert.ok(waiting >= 2, `${waiting} waiting`);
+});

@@ -1809,6 +1809,13 @@ for "or later" first.
   supply's whistle that wanders by kilohertz was logged as talking for minutes. A transmitter's carrier holds most of its signal's power (0.8 to 0.97 measured on
   real ones), the whistle 0.07 to 0.27; under 0.3 it is no station. A 30 s recording replayed from ten starting points: the whistle passed once before, never now, and the real
   transmission in it was kept to the second. CB is unchanged.
+- **Nothing there, nothing shown** (`web/src/dsp/nrf24.ts`, `dsp/meteor/hrpt.ts`, `dsp/goes/hrit.ts`, `dsp/adsl/phy.ts`, `dsp/cb/engine.ts`; `web/test/nrf24.test.ts`, `meteor.test.ts`, `goes.test.ts`, `adsl.test.ts`,
+  `airband-interference.test.ts`): 51 receivers opened one after another on a HackRF Pro with a real antenna, and five reported things that were not there. **NRF24** listed 65 devices in 20 s, all Wi-Fi and
+  Bluetooth passing its 8-bit check by chance: a device now counts from its second packet, SCAN waits a second for it, and single packets are only counted. **Meteor HRPT** made some 50 frames out of noise and
+  took the radio's own DC for the satellite, for good: a frame now needs the next marker right behind it, the DC goes first, and the search repeats until there is a lock, so the app can be opened before the
+  pass. **GOES** said "HRIT sync" every few seconds: two markers must follow. **Gliders** counted an OGN packet on a sync alone: what follows must be Manchester. **Airband** (and CB, Military air) showed up to
+  17 empty channels ON AIR while every demodulator was busy with interference: a channel nobody has listened to is not on the air yet. Afterwards all five were quiet on the same antenna. Hardware, not
+  yet run: an nRF24 device in SCAN, an HRPT pass or GOES with a dish.
 - **A radio on a Raspberry Pi** (`pi/`, `web/src/piradio.ts`; `pi/test_mayhem_pi.py`, `web/test/piradio.test.ts`): the Pi serves the app over https and the samples of its
   RTL-SDR over a WebSocket, so a phone or laptop on its Wi-Fi opens the app with a radio already connected. An iPhone, which has no WebUSB, gets one this way. All
   decoding stays in the browser. Made for the HackerGadgets RTL-SDR / LoRa / GPS / RTC hat; any RTL-SDR should do. Its LoRa radio and GPS are left alone. The last

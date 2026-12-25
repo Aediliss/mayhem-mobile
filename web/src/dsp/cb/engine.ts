@@ -357,6 +357,12 @@ export class VoiceWatch extends ChannelWatch<CbProbe> {
     if (m === 'LSB' && busy(hz - 10_000)) return false;
     return true;
   }
+  /**
+   * FORK: an opening that found every demodulator busy is not on the air yet: nobody has listened to it, and it is not
+   * logged either when it goes. (Interference on a real antenna showed up to 14 empty Airband channels as ON AIR.)
+   */
+  protected override counted(o: Open<CbProbe>): boolean { return this.heardOn(o) && super.counted(o); }
+  private heardOn(o: Open<CbProbe>): boolean { return !!o.probe || this.confirmed.has(o.id); }
   /** A readable station's carrier, or a clear sideband, on which no voice has been heard yet: a steady carrier. */
   private carrierOnly(o: Open<CbProbe>): boolean { return !!o.probe && !o.talk && o.probe.readable() && !this.smeared(o.probe); }
   /** FORK: a line that wanders too far to be a transmitter's carrier. */
@@ -398,7 +404,7 @@ export class VoiceWatch extends ChannelWatch<CbProbe> {
   chans(now: number): CbChan[] {
     const half = this.plan.spanHalf(this.rate);
     return this.list.map((hz, i) => {
-      const s = this.st[i], key = chanKey(hz), all = [...this.opens.values()].filter(x => x.hz === hz), o = all.find(x => x.talk), p = o?.probe;
+      const s = this.st[i], key = chanKey(hz), all = [...this.opens.values()].filter(x => x.hz === hz), o = all.find(x => x.talk && this.heardOn(x)), p = o?.probe;   // FORK: heardOn
       const override = this.fixedMode || (this.cbPrefs.modes[key] ?? '');
       // a steady line, or a carrier open with no voice heard on it (one that wanders shows no line)
       const quiet = !o ? all.find(x => !x.talk && now - x.startMs >= STEADY_SHOW_MS) : undefined;

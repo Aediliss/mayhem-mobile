@@ -75,8 +75,8 @@ test('BPSK at 2.4 MS/s (2.59 samples a symbol) through noise and a 9 kHz offset,
   assert.ok(files.some(f => f.name === 'ADMIN_MESSAGE.TXT'));
 });
 
-test('noise: no frame, no file', () => {
-  const d = new HritDecoder(), r = rng(9); let n = 0; d.onFile = () => n++;
-  for (let i = 0; i < 200_000; i++) d.pushSymbol(Math.round((r() - 0.5) * 200));
-  assert.equal(n, 0); assert.equal(d.st.files, 0); assert.ok(d.st.frames === 0 || d.st.rsBad === d.st.frames);
+test('noise: no sync, no frame, no file', () => {
+  const d = new HritDecoder(), r = rng(9), log: string[] = []; let n = 0; d.onFile = () => n++; d.onLog = l => log.push(l);
+  for (let i = 0; i < 6_000_000; i++) d.pushSymbol(Math.round((r() - 0.5) * 200));
+  assert.equal(n, 0); assert.equal(d.st.files, 0); assert.equal(d.st.frames, 0); assert.deepEqual(log, []);   // live on empty air it said "HRIT sync" every 2 s
 });

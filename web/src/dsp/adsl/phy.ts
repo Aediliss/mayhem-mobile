@@ -141,6 +141,10 @@ export class AdslRx {
   private ogn(t: number): boolean {
     const [sum, abs, err] = this.score(t, OGN_SYNC);
     if (err > 2 || sum < 0.6 * abs) return false;
+    // noise passes that a few times a minute, so the packet behind it must be Manchester too: each bit's two chips opposite
+    let diff = 0, same = 0;
+    for (let j = 32; j < 32 + 8 * OGN_BYTES; j++) { const at = t + 2 * j * this.sps, x = this.chip(at), y = this.chip(at + this.sps); diff += Math.abs(y - x); same += Math.abs(y + x); }
+    if (diff < 2 * same) return false;
     const span = Math.round(32 * 2 * this.sps), a = Math.round(t); let p = 0;
     for (let i = a; i < a + span; i++) p += this.pw[i];
     this.onOgn(10 * Math.log10(p / span / 16384 + 1e-12));
