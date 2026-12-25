@@ -111,6 +111,7 @@ class NetRf:
 
 async def raspberry():
     pi.addresses = lambda: [PI]
+    pi.PRIVATE += ('127.0.0.0/8',)      # what its certificate may be for
     await pi.main(Namespace(site=str(WEB), state=str(CERTS / 'pi'), port=8443, http_port=8081, bind=PI, host='mayhem', fake=True))
 
 

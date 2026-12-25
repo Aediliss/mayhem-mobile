@@ -32,7 +32,10 @@ final class MayhemTests: XCTestCase {
         add(a)
     }
 
-    private func home() async throws { try await until("document.querySelectorAll('button.tile.ftile[data-app]').length >= 40") }
+    /// The launcher, from wherever the test before left the app.
+    private func home() async throws {
+        try await until("document.querySelectorAll('button.tile.ftile[data-app]').length >= 40 || (document.querySelector('#home')?.click(), false)")
+    }
 
     /// Opens the page afresh with these radios known to it.
     private func start(with radios: String) async throws {

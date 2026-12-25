@@ -1,10 +1,11 @@
 #!/bin/bash
 # Tests the app in the simulator, first with the web app of this folder's commit (built already: npm run build in web/),
 # then with the published one. On a Mac with Xcode; the two radios are programs on 127.0.0.1.
-# usage: ios/test/run.sh ["iPhone 17 Pro"]
+# usage: ios/test/run.sh ["iPhone 17 Pro" | id of a simulator]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 name=${1:-iPhone 17 Pro}
+where="name=$name"; [[ $name =~ ^[0-9A-F]{8}-[0-9A-F-]{27}$ ]] && where="id=$name"
 out=${OUT:-$(mktemp -d)}
 tls=$(mktemp -d)
 [ -f ../web/build/app.js ] || { echo "build the web app first: npm ci && npm run build in web/"; exit 1; }
@@ -24,7 +25,9 @@ until curl -fsS --cacert "$tls/ca.crt" -o /dev/null https://localhost:8444/index
 xcrun simctl boot "$name" 2>/dev/null || true
 xcrun simctl bootstatus "$name" >/dev/null
 xcrun simctl keychain "$name" add-root-cert "$tls/ca.crt"
-build=(xcodebuild -quiet -project Mayhem.xcodeproj -scheme Mayhem -destination "platform=iOS Simulator,name=$name" -derivedDataPath "$out/build" -parallel-testing-enabled NO)
+build=(xcodebuild -quiet -project Mayhem.xcodeproj -scheme Mayhem -destination "platform=iOS Simulator,$where" -derivedDataPath "$out/build" -parallel-testing-enabled NO)
 "${build[@]}" build-for-testing
-TEST_RUNNER_MAYHEM_SITE=https://localhost:8444/ TEST_RUNNER_MAYHEM_NETRF=127.0.0.1 "${build[@]}" -resultBundlePath "$out/commit.xcresult" test-without-building
-"${build[@]}" -resultBundlePath "$out/published.xcresult" test-without-building
+bad=0
+TEST_RUNNER_MAYHEM_SITE=https://localhost:8444/ TEST_RUNNER_MAYHEM_NETRF=127.0.0.1 "${build[@]}" -resultBundlePath "$out/commit.xcresult" test-without-building || bad=1
+"${build[@]}" -resultBundlePath "$out/published.xcresult" test-without-building || bad=1
+exit $bad

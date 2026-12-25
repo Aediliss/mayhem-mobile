@@ -168,8 +168,9 @@ final class Flag {
     func off() { lock.lock(); v = false; lock.unlock() }
 }
 
-/// A WebSocket.
+/// A WebSocket. Kept off the main thread, which is busy enough: a radio's samples come in by it. All of it is on `queue`.
 final class WsPipe: Pipe {
+    private let queue = DispatchQueue(label: "ws", qos: .userInteractive)
     private var task: URLSessionWebSocketTask!
     private var session: URLSession!
     private var said = false
@@ -179,8 +180,10 @@ final class WsPipe: Pipe {
         super.init()
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 15
-        let d = Delegate(ask)
-        session = URLSession(configuration: c, delegate: d, delegateQueue: .main)     // main: in step with the rest
+        let d = Delegate(ask), q = OperationQueue()
+        q.maxConcurrentOperationCount = 1
+        q.underlyingQueue = queue
+        session = URLSession(configuration: c, delegate: d, delegateQueue: q)
         var r = URLRequest(url: url)
         // a Pi answers only the page it serves itself, and to the Pi this app is that page
         r.setValue("https://\(url.host!)" + (url.port.map { ":\($0)" } ?? ""), forHTTPHeaderField: "Origin")
@@ -189,7 +192,7 @@ final class WsPipe: Pipe {
         d.opened = { [weak self] in self?.say(.open, Data()) }
         d.closed = { [weak self] code, why in self?.end(code, why) }
         task.resume()
-        next()
+        queue.async { self.next() }
     }
 
     private func say(_ k: Kind, _ b: Data) { var d = Data(); Pipe.frame(k, b, into: &d); put(d) }
@@ -197,7 +200,7 @@ final class WsPipe: Pipe {
     private func next() {
         if full { held = true; return }             // not read from the Pi either, which then leaves samples out and says so
         task.receive { [weak self] r in
-            DispatchQueue.main.async {
+            self?.queue.async {
                 guard let self, !self.said, case .success(let m) = r else { return }      // the delegate says why it ended
                 switch m {
                 case .data(let d): self.say(.data, d)
@@ -209,7 +212,7 @@ final class WsPipe: Pipe {
         }
     }
 
-    override func eased() { if held && !full { held = false; next() } }
+    override func eased() { queue.async { if self.held && !self.full { self.held = false; self.next() } } }
     override func send(_ t: String) { task.send(.string(t)) { _ in } }
     override func send(_ d: Data) { task.send(.data(d)) { _ in } }
 
@@ -217,10 +220,10 @@ final class WsPipe: Pipe {
         if said { return }
         said = true
         say(.close, (try? JSONSerialization.data(withJSONObject: ["code": code, "reason": why])) ?? Data("{}".utf8))
-        finish()
+        DispatchQueue.main.async { self.finish() }
         session.finishTasksAndInvalidate()
     }
-    override func close() { task.cancel(with: .normalClosure, reason: nil); end(1000, "") }
+    override func close() { queue.async { self.task.cancel(with: .normalClosure, reason: nil); self.end(1000, "") } }
 
     private final class Delegate: NSObject, URLSessionWebSocketDelegate {
         var opened: (() -> Void)?, closed: ((Int, String) -> Void)?
@@ -244,10 +247,10 @@ final class WsPipe: Pipe {
             guard SecTrustEvaluateWithError(t, nil) else { done(.cancelAuthenticationChallenge, nil); return }     // expired, or for another address
             let place = "trusted.\(host)", store = UserDefaults.standard, der = SecCertificateCopyData(own) as Data
             if store.data(forKey: place) == der { done(.useCredential, URLCredential(trust: t)); return }
-            ask(host) { yes in
+            DispatchQueue.main.async { self.ask(host) { yes in
                 if yes { store.set(der, forKey: place) }
                 done(yes ? .useCredential : .cancelAuthenticationChallenge, yes ? URLCredential(trust: t) : nil)
-            }
+            } }
         }
     }
 }

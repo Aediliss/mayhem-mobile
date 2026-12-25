@@ -563,7 +563,8 @@ class Server:
         if s:
             s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-            s.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 15_000)   # a phone that walked off lets go of the radio
+            if hasattr(socket, 'TCP_USER_TIMEOUT'):     # not on a Mac, where the tests run too
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 15_000)   # a phone that walked off lets go of the radio
         q = parse_qs(urlsplit(target).query)
         await self.station.serve(WebSocket(r, w), q.get('id', [''])[0][:40], q.get('again') == ['1'])
 
