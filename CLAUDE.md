@@ -37,6 +37,9 @@ All three of check / build / test must pass before an item is marked done. CI: `
 - Radio on a Raspberry Pi: `pi/` (Python standard library + librtlsdr, installed by `pi/install.sh`) serves the published app and
   its dongle's IQ at `/iq`; `piradio.ts` is the page's side, an `RtlSdr` whose bottom layer is a WebSocket (`piDevice()` stands in for
   the USB device; null unless the page came from a Pi). Tests: `python3 -m unittest discover -s pi`; try it with `mayhem_pi.py --fake`.
+- iPhone app (`ios/`, see its README): a WKWebView on the PUBLISHED site, so web changes reach it with no new build. `iosapp.ts` (imported first in main.ts, inert
+  elsewhere) gives the page a `navigator.usb` of the app's radios over byte pipes the shell provides; `netrf.ts` is a HackRF on USB-C (NetRF firmware, receive only)
+  behind the ordinary `HackRf` driver. Keep radio knowledge on the web side; the pipe messages (`ShellOp`, `REC`) must keep working with apps already installed. CI: `ios.yml`.
 - Several radios (`multi/`): `multi.html` holds one iframe of the app per radio (`?panel=N`). `multi/deck.ts` is the panel's
   side (null on the ordinary page, imported FIRST in main.ts: it gives the panel per-radio saved settings), `multi/main.ts`
   the page, `multi/plan.ts` the rules, `multi/espsdr.ts` + `watcher.ts` an ESP32 board's panel (Web Serial, not a `Radio`). Panel-only behaviour in main.ts hangs off `deck?.`; keep it that way.
@@ -90,7 +93,7 @@ Copy how `btle`, `ais` or `pager` are wired:
 
 ## Fork rules
 
-1. **Web only.** New work in `web/` (or `cardputer/` for the CardputerZero port, `pi/` for the Raspberry Pi's server). No Kotlin.
+1. **Web only.** New work in `web/` (or `cardputer/` for the CardputerZero port, `pi/` for the Raspberry Pi's server, `ios/` for the iPhone app's shell). No Kotlin.
 2. **Stay mergeable.** Prefer new files (`src/dsp/<name>/`, new UI modules, `src/fork.ts`) plus small registry
    edits in upstream files. **Every edit to an upstream file carries a `// FORK:` comment** (`<!-- FORK -->` in
    HTML; `${'' /* FORK */}` inside template literals; JSON can't — list those below). `grep -rn FORK web/src`
@@ -111,7 +114,7 @@ Copy how `btle`, `ais` or `pager` are wired:
    sampling / V4 upconverter), ~2.4 Msps. PortaPack H4M must be in HackRF mode (the app switches it over serial).
 
 Fork touch points outside `// FORK:` comments: `web/version.json` (release URL), `web/package.json` (the bundle script also builds `multi`; the test script runs both kinds of test), deleted workflows (`android-*.yml`, `play-*.yml`, `release.yml`),
-the fork-only `cardputer/` and `pi/` folders and `.github/workflows/cardputer.yml`.
+the fork-only `cardputer/`, `pi/` and `ios/` folders and `.github/workflows/cardputer.yml`, `ios.yml`.
 Name: the fork keeps upstream's name, **Mayhem Mobile** (wordmark, title, manifest as upstream has them), so its changes can go
 upstream as they are. `web/src/fork.ts` holds only where this build's source lives (the footer's and About's source link,
 GPL-3.0) and `og:url` says where it is deployed.

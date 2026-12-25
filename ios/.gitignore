@@ -1,0 +1,4 @@
+Local.xcconfig
+xcuserdata/
+DerivedData/
+*.xcresult

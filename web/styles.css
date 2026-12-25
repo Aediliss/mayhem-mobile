@@ -5564,3 +5564,13 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 /* kind filter: never clip a label with an ellipsis (owner rule) - let the chips size to their text */
 .pp-kseg { flex: 0 1 auto; min-width: 0; }
 .pp-kseg > button { flex: 0 0 auto; width: auto; padding: 0 10px; white-space: nowrap; overflow: visible; text-overflow: clip; }
+
+/* FORK: the iPhone app's radio chooser (iosapp.ts) */
+.iosradio { width: min(440px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; margin: auto; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: inherit; font: inherit; }
+.iosradio[open] { display: grid; gap: 10px; }
+.iosradio::backdrop { background: rgb(0 0 0 / .6); }
+.iosradio h3 { margin: 4px 0 0; font-size: 14px; }
+.iosradio p { margin: 0; font-size: 12px; line-height: 1.5; opacity: .8; }
+.iosradio button { min-height: 44px; }
+.iosradio form { display: flex; gap: 8px; }
+.iosradio form input { flex: 1; min-width: 0; font-size: 16px; }

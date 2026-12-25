@@ -16,6 +16,7 @@
  *
  * One page has the radio at a time, the last to ask. The one before is told (close code 4001) and does not fight back.
  */
+import { shellSocket } from './iosapp.js';
 import { GAIN_AUTO, RtlSdr } from './rtlsdr.js';
 import type { RadioEvents } from './radio.js';
 
@@ -39,7 +40,10 @@ export function piDevice(): USBDevice | null {
   }
   return made;
 }
-export const isPiDevice = (d: USBDevice | null | undefined): boolean => !!d && d === made;
+/** In the iPhone app (iosapp.ts) a Pi is a device of its own, carrying the address the app reaches it at. */
+const appHost = (d: USBDevice | null | undefined): string | undefined => (d as { piHost?: string } | null | undefined)?.piHost;
+export const isPiDevice = (d: USBDevice | null | undefined): boolean => !!d && (d === made || !!appHost(d));
+export const piNameOf = (d: USBDevice | null | undefined): string => appHost(d) ?? piHost() ?? 'the Pi';
 
 /** Everything the Pi is told, in one message, so nothing can arrive half changed. */
 export interface PiSettings { rate: number; freq: number; gain: number; ppm: number; direct: boolean; rtlAgc: boolean; bias: boolean }
@@ -64,7 +68,7 @@ export class PiRadio extends RtlSdr {
   retryMs = 1_500;
 
   constructor(dev: USBDevice, private readonly out: RadioEvents,
-              private readonly dial: (query: string) => SocketLike = q => new WebSocket(new URL(`./iq${q}`, location.href.replace(/^http/, 'ws')))) {
+              private readonly dial: (query: string) => SocketLike = q => appHost(dev) ? shellSocket(`wss://${appHost(dev)}/iq${q}`) : new WebSocket(new URL(`./iq${q}`, location.href.replace(/^http/, 'ws')))) {
     super(dev, out);
   }
 

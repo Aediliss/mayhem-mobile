@@ -78,7 +78,7 @@ export const HACKRF_CAPS: RadioCaps = {
 
 export class HackRf implements Radio {
   readonly kind = 'hackrf' as const;
-  readonly limits = HACKRF_LIMITS;
+  get limits(): RadioLimits { return (this.dev as { limits?: RadioLimits }).limits ?? HACKRF_LIMITS; }   // FORK: one reached through NetRF only receives (netrf.ts)
   readonly caps = HACKRF_CAPS;
   /** What to call it on screen. Only known once bring-up has read the board id. */
   get label(): string { return this.board || 'HackRF'; }

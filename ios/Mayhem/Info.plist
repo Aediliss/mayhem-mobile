@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>WKAppBoundDomains</key>
+	<array>
+		<string>aediliss.github.io</string>
+		<string>localhost</string>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>A HackRF on the USB-C port and an RTL-SDR on a Raspberry Pi are both reached as devices on your local network.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Puts you on the maps, sorts what is near you, and works out satellite passes and balloon chases. It stays on this device.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Decodes sound from the microphone when you choose AUDIO IN.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Reads the compass while you hunt a transmitter or chase a balloon.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>Ink</string>
+	</dict>
+	<key>UIRequiresFullScreen</key>
+	<false/>
+</dict>
+</plist>
