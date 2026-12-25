@@ -30,7 +30,7 @@ final class Pipes {
             guard let p = open[id] else { reply(NSNull(), nil); return }
             p.read { [weak self] d in
                 if d == nil { self?.open[id] = nil }
-                reply(d?.base64EncodedString() ?? NSNull(), nil)
+                reply(d.map { $0.base64EncodedString() as Any } ?? NSNull(), nil)
             }
         case "close":
             open[id]?.close()
