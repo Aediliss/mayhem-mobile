@@ -1867,6 +1867,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .view.trains.trainsfull .mt-cards { max-height: none; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
 
 /* ---- Trains: the headline, channel lamps, end-of-train and PTC station cards ---- */
+/* FORK: EOT, PTC and HOT keep their counts beside FULL, PAUSE and CLEAR (a phone on its side cut them to "PTC ·…") */
+.ctlrow:has([data-trview]) { flex-wrap: wrap; justify-content: flex-end; }
+.ctlrow:has([data-trview]) > .seg { flex: 1 1 auto; }
+.ctlrow:has([data-trview]) > .seg > button { min-width: max-content; letter-spacing: .6px; padding-left: 6px; padding-right: 6px; }
 .tr-lamps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 6px 2px; font-size: 10px; font-weight: 700; letter-spacing: 2px; color: var(--muted); }
 .tr-lamps small { font-weight: 400; letter-spacing: 0; font-size: 9px; }
 .ctlrow > .tr-lamps { flex: 1; margin: 0 2px; }

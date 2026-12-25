@@ -1816,6 +1816,9 @@ for "or later" first.
   pass. **GOES** said "HRIT sync" every few seconds: two markers must follow. **Gliders** counted an OGN packet on a sync alone: what follows must be Manchester. **Airband** (and CB, Military air) showed up to
   17 empty channels ON AIR while every demodulator was busy with interference: a channel nobody has listened to is not on the air yet. Afterwards all five were quiet on the same antenna. Hardware, not
   yet run: an nRF24 device in SCAN, an HRPT pass or GOES with a dish.
+- **Trains tabs on a phone held sideways** (`web/styles.css`): EOT, PTC and HOT were cut to "PTC ·…" beside FULL, PAUSE and CLEAR; the buttons now go to a second line. Measured at five screen sizes, nothing cut.
+  Trains then heard five PTC stations in five minutes on a real antenna. A Meteor-M N2-4 pass 62° high was recorded on the same upright base station antenna: seen for half a minute at 137.9 MHz, 4 dB under the
+  noise at best, so no picture; LRPT needs a V-dipole or similar that looks up.
 - **A radio on a Raspberry Pi** (`pi/`, `web/src/piradio.ts`; `pi/test_mayhem_pi.py`, `web/test/piradio.test.ts`): the Pi serves the app over https and the samples of its
   RTL-SDR over a WebSocket, so a phone or laptop on its Wi-Fi opens the app with a radio already connected. An iPhone, which has no WebUSB, gets one this way. All
   decoding stays in the browser. Made for the HackerGadgets RTL-SDR / LoRa / GPS / RTC hat; any RTL-SDR should do. Its LoRa radio and GPS are left alone. The last
