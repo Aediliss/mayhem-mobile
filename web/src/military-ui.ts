@@ -29,8 +29,8 @@ export function milWhyHtml(why: Record<MilBand, string>): string {
 }
 
 /** The HFGCS frequency chips (picked or not), then which of the picked ones are watched now and which the span cannot hold. */
-export function hfgcsChipsHtml(picked: number[], watching: number[], onHf: boolean): string {
-  const chips = HFGCS_FREQS.map(hz => `<button class="chip ml-hf ${picked.includes(hz) ? 'on' : ''} ${watching.includes(hz) ? 'live' : ''}" data-mlhf="${hz}" aria-pressed="${picked.includes(hz)}">${khz(hz)}</button>`).join('');
+export function hfgcsChipsHtml(picked: number[], watching: number[], onHf: boolean, mark: (hz: number) => { attr: string; tag: string } = () => ({ attr: '', tag: '' }) /* FORK: the band report */): string {
+  const chips = HFGCS_FREQS.map(hz => `<button class="chip ml-hf ${picked.includes(hz) ? 'on' : ''} ${watching.includes(hz) ? 'live' : ''}" data-mlhf="${hz}" aria-pressed="${picked.includes(hz)}"${mark(hz).attr}>${khz(hz)}${mark(hz).tag}</button>`).join('');
   const out = picked.filter(h => !watching.includes(h));
   const now = watching.length ? `${onHf ? 'Watching now' : 'Watched when the span is on HF'}, ${watching.map(khz).join(', ')} kHz` : picked.length ? 'None of the picked frequencies fits this span' : 'Pick the HFGCS frequencies to watch';
   const miss = out.length ? `. Outside this radio's span, ${out.map(khz).join(', ')} kHz` : '';

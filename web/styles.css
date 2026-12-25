@@ -5564,3 +5564,12 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 /* kind filter: never clip a label with an ellipsis (owner rule) - let the chips size to their text */
 .pp-kseg { flex: 0 1 auto; min-width: 0; }
 .pp-kseg > button { flex: 0 0 auto; width: auto; padding: 0 10px; white-space: nowrap; overflow: visible; text-overflow: clip; }
+
+/* FORK: the band report (ui/band-shade.ts): an HF band's button in the color of how it is doing now, with the word */
+[data-cond="good"] { --bc: var(--ok); } [data-cond="fair"] { --bc: #ffaf00; } [data-cond="poor"] { --bc: var(--danger); }
+.tl[data-cond]:not(.on), .chip.ml-hf[data-cond]:not(.on) { background: color-mix(in srgb, var(--bc) 20%, var(--surface)); border-color: color-mix(in srgb, var(--bc) 50%, var(--line)); }
+.bc { font-style: normal; font-weight: 700; font-size: 10px; letter-spacing: 0; color: color-mix(in srgb, var(--bc) 65%, var(--ink)); }
+.tl[data-cond] > b { padding-right: 32px; letter-spacing: 0; } .tl > .bc { position: absolute; top: 9px; right: 8px; }
+.ml-hf .bc { margin-left: 5px; } .ml-hf.on .bc { color: inherit; }
+.bc-note { font-size: 12px; line-height: 1.4; margin: 6px 0; color: var(--ink); }
+.bc-note b { color: color-mix(in srgb, var(--bc) 65%, var(--ink)); }
