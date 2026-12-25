@@ -6,8 +6,10 @@
  * stays on this side, where it is updated with the rest of the page:
  *
  *   to the shell   webkit.messageHandlers.mayhem.postMessage({op, ...}), answered with a promise ([ShellOp])
- *   from the shell fetch('mayhem-pipe://pipe/<id>'), a body that goes on until the pipe closes, cut into records:
- *                  u32 length (big-endian, of what follows the type) · u8 type (REC) · payload
+ *   from the shell the answers to `read`: what has come in since the last one, in base64, or null when the pipe has
+ *                  closed. It is a run of records: u32 length (big-endian, of the payload) · u8 type (REC) · payload
+ *
+ * (An https page may not fetch() from a scheme of the app's own: WebKit counts it as mixed content.)
  *
  * On top of the pipes this module gives the page a `navigator.usb` of its own, holding the radios the app can reach: a
  * HackRF on the USB-C port (netrf.ts) and an RTL-SDR on a Raspberry Pi (piradio.ts). The rest of the page connects,
@@ -19,13 +21,13 @@ import type { SocketLike } from './piradio.js';
 
 /** Record types on a pipe. */
 export const REC = { data: 0, text: 1, open: 2, close: 3 } as const;
-/** What the shell is asked. `ack` says how much of a pipe has been read, so it can hold back when the page falls behind. */
+/** What the shell is asked. A `read` is answered once there is something, and the page asks again when it is done with it. */
 export type ShellOp =
   | { op: 'reach'; host: string; port: number; ms: number }
   | { op: 'udp'; host: string; port: number }
   | { op: 'ws'; url: string }
   | { op: 'send'; id: number; text?: string; b64?: string }
-  | { op: 'ack'; id: number; bytes: number }
+  | { op: 'read'; id: number }
   | { op: 'close'; id: number }
   | { op: 'awake'; on: boolean };
 type Shell = { postMessage(m: ShellOp): Promise<unknown> };
@@ -53,17 +55,21 @@ export class Records {
   }
 }
 
-const ACK_EVERY = 1 << 20;
+/** Bytes from base64, by the browser's own decoder where it has one (Safari 18.2). */
+export function unb64(s: string): Uint8Array {
+  const own = (Uint8Array as unknown as { fromBase64?: (s: string) => Uint8Array }).fromBase64;
+  if (own) return own.call(Uint8Array, s);
+  const t = atob(s), b = new Uint8Array(t.length);
+  for (let i = 0; i < b.length; i++) b[i] = t.charCodeAt(i);
+  return b;
+}
 /** Reads a pipe to its end. */
 async function pump(id: number, rec: (type: number, body: Uint8Array) => void): Promise<void> {
-  const res = await fetch(`mayhem-pipe://pipe/${id}`), reader = res.body!.getReader(), cut = new Records(rec);
-  let owed = 0;
+  const cut = new Records(rec);
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return;
-    cut.push(value);
-    owed += value.length;
-    if (owed >= ACK_EVERY) { void ask({ op: 'ack', id, bytes: owed }).catch(() => undefined); owed = 0; }
+    const s = await ask<string | null>({ op: 'read', id });
+    if (s === null || s === undefined) return;
+    cut.push(unb64(s));
   }
 }
 const b64 = (u: Uint8Array): string => btoa(String.fromCharCode(...u));

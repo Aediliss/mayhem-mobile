@@ -19,7 +19,6 @@ final class WebViewController: UIViewController {
         c.allowsInlineMediaPlayback = true
         c.mediaTypesRequiringUserActionForPlayback = []
         c.applicationNameForUserAgent = "MayhemApp/1"
-        c.setURLSchemeHandler(pipes, forURLScheme: Pipes.scheme)
         c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "mayhem")
         web = WKWebView(frame: view.bounds, configuration: c)
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HackRf, isHackRf } from '../src/hackrf.js';
 import { NETRF_LIMITS, NETRF_SILENT, NetRfDevice } from '../src/netrf.js';
-import { Records, inIosApp, piAddress, type Datagrams } from '../src/iosapp.js';
+import { Records, inIosApp, piAddress, unb64, type Datagrams } from '../src/iosapp.js';
 import { isPiDevice, piNameOf } from '../src/piradio.js';
 
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
@@ -106,6 +106,7 @@ test('a lost answer is asked for again; no radio, and a cable pulled, are said s
 });
 
 test('records come out whole however the pipe cuts them', () => {
+  assert.deepEqual([...unb64('AP+Afw==')], [0, 255, 128, 127]);
   const want: [number, number[]][] = [[1, [104, 105]], [0, []], [0, [...Array(300).keys()].map(x => x & 255)], [3, [1]]];
   const all = new Uint8Array(want.flatMap(([t, b]) => [0, 0, b.length >> 8, b.length & 255, t, ...b]));
   for (const step of [1, 3, 7, 311, all.length]) {

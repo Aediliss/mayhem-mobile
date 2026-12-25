@@ -6,7 +6,7 @@ import XCTest
 /// commit, a stand-in for a HackRF with NetRF, and the Raspberry Pi's own server with its simulated dongle.
 @MainActor
 final class MayhemTests: XCTestCase {
-    private var page: WebViewController { (UIApplication.shared.delegate as! AppDelegate).window!.rootViewController as! WebViewController }
+    private var page: WebViewController { UIApplication.shared.connectedScenes.compactMap { ($0.delegate as? SceneDelegate)?.window?.rootViewController as? WebViewController }.first! }
     private var local: Bool { ProcessInfo.processInfo.environment["MAYHEM_SITE"] != nil }
 
     private func js(_ body: String) async throws -> Any? { try await page.web.callAsyncJavaScript(body, arguments: [:], in: nil, contentWorld: .page) }
@@ -63,12 +63,11 @@ final class MayhemTests: XCTestCase {
         try await home()
         let n = try await js("""
             const m = webkit.messageHandlers.mayhem, { id, port } = await m.postMessage({ op: 'udp', host: '127.0.0.1', port: 9 });
-            const c = new AbortController(), r = await fetch(`mayhem-pipe://pipe/${id}`, { signal: c.signal });
-            await m.postMessage({ op: 'close', id }); const end = await r.body.getReader().read();
+            const wait = m.postMessage({ op: 'read', id });
+            await m.postMessage({ op: 'close', id }); const end = await wait;
             let refused = ''; try { await m.postMessage({ op: 'udp', host: '8.8.8.8', port: 53 }); } catch (e) { refused = e.message; }
-            return { status: r.status, port, done: end.done, refused };
+            return { port, done: end === null, refused };
             """) as! [String: Any]
-        XCTAssertEqual(n["status"] as? Int, 200)
         XCTAssertGreaterThan(n["port"] as? Int ?? 0, 0)
         XCTAssertEqual(n["done"] as? Bool, true)
         XCTAssertEqual(n["refused"] as? String, "cannot reach that address")

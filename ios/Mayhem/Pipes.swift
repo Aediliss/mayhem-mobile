@@ -1,11 +1,9 @@
 import Foundation
-import WebKit
 
 /// What the page may use of the network that a web page cannot: datagrams, and WebSockets to a Raspberry Pi with a
 /// certificate of its own. The app only carries bytes. What they mean is the page's business (web/src/iosapp.ts, which
 /// also describes the messages), so a change there needs no new version of this app.
-final class Pipes: NSObject, WKURLSchemeHandler {
-    static let scheme = "mayhem-pipe"
+final class Pipes {
     var askToTrust: ((String, @escaping (Bool) -> Void) -> Void)?
 
     private var open: [Int: Pipe] = [:]
@@ -28,11 +26,14 @@ final class Pipes: NSObject, WKURLSchemeHandler {
         case "send":
             if let t = m["text"] as? String { open[id]?.send(t) } else if let b = m["b64"] as? String, let d = Data(base64Encoded: b) { open[id]?.send(d) }
             reply(true, nil)
-        case "ack":
-            open[id]?.read(m["bytes"] as? Int ?? 0)
-            reply(true, nil)
+        case "read":
+            guard let p = open[id] else { reply(NSNull(), nil); return }
+            p.read { [weak self] d in
+                if d == nil { self?.open[id] = nil }
+                reply(d?.base64EncodedString() ?? NSNull(), nil)
+            }
         case "close":
-            open.removeValue(forKey: id)?.close()
+            open[id]?.close()
             reply(true, nil)
         default:
             reply(nil, "this app does not know \(op)")
@@ -41,34 +42,17 @@ final class Pipes: NSObject, WKURLSchemeHandler {
 
     private func add(_ p: Pipe) -> Int { last += 1; open[last] = p; return last }
     func closeAll() { open.values.forEach { $0.close() }; open = [:] }
-
-    // The page reads a pipe as the body of a request that goes on for as long as the pipe does.
-    func webView(_ w: WKWebView, start t: WKURLSchemeTask) {
-        guard let u = t.request.url, let id = Int(u.lastPathComponent), let p = open[id],
-              let r = HTTPURLResponse(url: u, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [
-                "Access-Control-Allow-Origin": "\(Site.url.scheme!)://\(Site.url.host!)" + (Site.url.port.map { ":\($0)" } ?? ""),
-                "Content-Type": "application/octet-stream", "Cache-Control": "no-store"]) else {
-            t.didFailWithError(URLError(.badURL)); return
-        }
-        t.didReceive(r)
-        p.start(t)
-    }
-
-    func webView(_ w: WKWebView, stop t: WKURLSchemeTask) {
-        for (id, p) in open where p.reader === t { p.reader = nil; p.close(); open[id] = nil }
-    }
 }
 
-/// One way in and out. Its records are gathered here until the page reads them. Main thread, but for `put`.
+/// One way in and out. Its records are gathered here until the page asks for them. Main thread, but for `put` and `full`.
 class Pipe {
     enum Kind: UInt8 { case data = 0, text, open, close }
-    /// Bytes on their way to the page before anything is held back.
-    static let ahead = 12 << 20
+    /// Bytes kept for a page that is late, and the most it is given at once.
+    static let keep = 12 << 20, atOnce = 2 << 20
 
-    var reader: WKURLSchemeTask?
     private let lock = NSLock()
     private var waiting = Data()
-    private var unread = 0
+    private var asked: ((Data?) -> Void)?
     private var due = false
     private var over = false
 
@@ -79,34 +63,41 @@ class Pipe {
     }
 
     /// Whether the page has fallen behind.
-    var full: Bool { lock.lock(); defer { lock.unlock() }; return unread > Pipe.ahead }
+    var full: Bool { lock.lock(); defer { lock.unlock() }; return waiting.count > Pipe.keep }
 
     /// Records, already framed. Any thread.
     func put(_ framed: Data) {
         lock.lock()
         waiting.append(framed)
-        unread += framed.count
         let go = !due
         due = true
         lock.unlock()
-        if go { DispatchQueue.main.async { self.pour() } }
+        if go { DispatchQueue.main.async { self.give() } }
     }
 
-    private func pour() {
-        guard let r = reader else { lock.lock(); due = false; lock.unlock(); return }
+    /// Answers with what is there, or when there is something; with nil at the end.
+    func read(_ done: @escaping (Data?) -> Void) {
+        asked?(Data())          // two at once: the first gets nothing rather than waiting for ever
+        asked = done
+        give()
+    }
+
+    private func give() {
         lock.lock()
-        let d = waiting
-        waiting = Data()
         due = false
+        guard let done = asked, !waiting.isEmpty || over else { lock.unlock(); return }
+        let d = waiting.isEmpty ? nil : Data(waiting.prefix(Pipe.atOnce))
+        if let d { waiting = d.count == waiting.count ? Data() : Data(waiting.dropFirst(d.count)) }
         lock.unlock()
-        if !d.isEmpty { r.didReceive(d) }
-        if over { reader = nil; r.didFinish() }
+        asked = nil
+        done(d)
+        eased()
     }
 
-    func start(_ t: WKURLSchemeTask) { reader = t; pour() }
-    func read(_ n: Int) { lock.lock(); unread = max(0, unread - n); lock.unlock() }
     /// The end, after what is still waiting.
-    func finish() { over = true; if reader != nil { pour() } }
+    func finish() { over = true; give() }
+    /// The page has taken something.
+    func eased() {}
     func send(_ t: String) {}
     func send(_ d: Data) {}
     func close() { finish() }
@@ -218,7 +209,7 @@ final class WsPipe: Pipe {
         }
     }
 
-    override func read(_ n: Int) { super.read(n); if held && !full { held = false; next() } }
+    override func eased() { if held && !full { held = false; next() } }
     override func send(_ t: String) { task.send(.string(t)) { _ in } }
     override func send(_ d: Data) { task.send(.data(d)) { _ in } }
 
