@@ -102,9 +102,9 @@ Copy how `btle`, `ais` or `pager` are wired:
 4. **Licenses:** check the reference project's LICENSE and file headers yourself before porting; GPL-2.0-only is
    NOT compatible. Record it in `docs/ROADMAP.md`. Unclear → implement from the spec. Every port gets a line in
    `src/credits.ts` (project, authors, license).
-5. **Transmit is allowed** (Jamie lifted the receive-only rule on 2026-12-24: the app may carry upstream's TX, e.g.
+5. **Transmit is allowed** (the maintainer lifted the receive-only rule on 2026-12-24: the app may carry upstream's TX, e.g.
    ProtoPirate EMULATE, the Evil Crow flasher). Still never decode voice marked encrypted; DECT / cellular stay
-   identity and metadata only. (Testing on Jamie's own radio is still receive-only: don't actually transmit.)
+   identity and metadata only. (Testing on the maintainer's own radio is still receive-only: don't actually transmit.)
 6. Every decoder: a test in `web/test/` (synthetic round trip and/or a redistributable recording).
 7. One roadmap item per commit / small branch. Tick it in `docs/ROADMAP.md` with a verification note and the
    real-hardware test to run.
