@@ -3,7 +3,7 @@
 // give nothing.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NrfReceiver, crc16Bits, nrfBits, nrfIq, type NrfFrame } from '../src/dsp/nrf24.js';
+import { NrfConfirm, NrfProcessor, NrfReceiver, crc16Bits, nrfBits, nrfIq, type NrfFrame } from '../src/dsp/nrf24.js';
 
 function run(frames: { bits: number[]; rate: number }[], fs: number, opts: { off?: number; snr?: number; legacy?: boolean; offHz?: number } = {}): NrfFrame[] {
   const parts: Float32Array[] = [];
@@ -45,4 +45,25 @@ test('legacy ShockBurst (no control field) when asked for; a corrupted frame and
   const x = new Float32Array(2 * 8e6 * 0.25); let s = 5; for (let k = 0; k < x.length; k++) { s = (s * 1664525 + 1013904223) >>> 0; x[k] = (s / 2 ** 32 - 0.5); }
   rx.push(x); assert.equal(n, 0);
   assert.equal(crc16Bits([0, 0, 1, 1, 0, 0, 0, 1], 8), 0xC782);   // CRC-16/CCITT-FALSE of '1' (0x31)
+});
+
+test('an address counts from its second packet on: chance CRC-8 matches on a busy channel list no device', () => {
+  // Wi-Fi-like traffic: 2 Mbit/s bursts of random bits, each behind a preamble (the live test: 40 made-up devices in 6 s)
+  const msgs: Record<string, unknown>[] = [], p = new NrfProcessor(m => msgs.push(m)); p.rx.offsetHz = 1e6; p.reset(8e6);
+  let s = 9; const r = () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  const feed = (bits: number[]) => {
+    const x = nrfIq(bits, 2e6, 320e3, 8e6, 1e6, 60), gap = 4000, q = new Int8Array(4 * gap + x.length);
+    for (let k = 0; k < q.length; k++) q[k] = Math.round((x[k - 2 * gap] ?? 0) + 6 * (r() - 0.5));
+    p.onIq(q);
+  };
+  for (let n = 0; n < 1500; n++) { const a = r() < 0.5 ? 1 : 0; feed([a, 1 - a, a, 1 - a, a, 1 - a, a, 1 - a, a, ...Array.from({ length: 330 }, () => r() < 0.5 ? 0 : 1)]); }
+  assert.ok(msgs.filter(m => m.type === 'nrfMaybe').length >= 3, 'the chance matches are there');
+  assert.equal(msgs.filter(m => m.type === 'nrf' || m.type === 'packet').length, 0);
+  msgs.length = 0;
+  for (let k = 0; k < 3; k++) { if (k === 1) p.reset(8e6); feed(nrfBits(KB, [k, 2, 3], 1, { pid: k, noAck: false })); }   // a retune between them
+  assert.deepEqual(msgs.map(m => m.type), ['nrfMaybe', 'nrf', 'packet', 'nrf', 'packet']);
+  // a bare tone or an idle carrier repeats, but is no address; and two packets an hour apart are no pair
+  const f = (address: string, atS: number) => ({ esb: true, address, addrBytes: address.length / 2, pid: 0, noAck: false, payload: [], crcBytes: 1 as const, rateBps: 2e6, atS });
+  const c = new NrfConfirm(); for (const a of ['AAAAAAAAAA', '555555', 'FFFFFFFF', '55AA55']) for (let k = 0; k < 4; k++) assert.equal(c.add(f(a, k)), false, a);
+  assert.deepEqual([c.add(f('E7E7E7E7', 1)), c.add(f('E7E7E7E7', 2)), c.add(f('123456', 1)), c.add(f('123456', 3601)), c.add(f('123456', 3602))], [false, true, false, false, true]);
 });

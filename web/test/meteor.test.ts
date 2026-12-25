@@ -60,3 +60,22 @@ test('noise: no frame, no line', () => {
   const rx = new HrptRx(3e6); let lines = 0; rx.onLine = () => lines++; rx.push(iq);
   assert.equal(lines, 0); assert.equal(rx.lines, 0);
 });
+
+test('noise bits: no frame out of any stream; the first real frame is kept, once the next marker confirms it', () => {
+  const r = rng(8), d = new CaduDeframer(); const got: Uint8Array[] = []; d.onCadu = c => got.push(c);
+  for (let i = 0; i < 6_000_000; i++) d.bit(r() < 0.5 ? 0 : 1);   // about 2 s of the four streams (before: about 15 frames)
+  assert.equal(got.length, 0);
+  const cs = cadus(frames(3)), e = new CaduDeframer(); e.onCadu = c => got.push(c);
+  for (const c of cs) for (let i = 0; i < CADU * 8; i++) e.bit((c[i >> 3] >> (7 - (i & 7))) & 1);
+  assert.deepEqual([...got[0]], [...cs[0]]); assert.equal(got.length, cs.length);
+});
+
+test('opened before the pass: the radio\'s own DC and a far spur are no carrier, and the satellite is found when it comes up', () => {
+  const g = gauss(rng(12)), sig = hrptIq(cadus(frames(5)), 3e6, { hz: 21_000 }), lead = 3e6 * 1.3, iq = new Float32Array(2 * lead + sig.length);
+  iq.set(sig, 2 * lead);
+  for (let k = 0; k < iq.length / 2; k++) { const a = 2 * Math.PI * 0.3 * k; iq[2 * k] += 0.2 * g() + 0.3 + 0.2 * Math.cos(a); iq[2 * k + 1] += 0.2 * g() + 0.2 * Math.sin(a); }
+  const rx = new HrptRx(3e6), log: string[] = []; rx.onLog = l => log.push(l);
+  rx.push(iq.subarray(0, 2 * lead)); assert.deepEqual(log, []); assert.equal(rx.stats().cadus, 0);
+  rx.push(iq.subarray(2 * lead)); rx.push(sig); rx.push(sig);
+  assert.ok(rx.lines >= 3, `${rx.lines} lines`); assert.ok(log.some(l => l.startsWith('HRPT carrier at 2')), log.join());
+});

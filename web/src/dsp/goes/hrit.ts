@@ -129,10 +129,12 @@ export class HritDecoder {
       }
       if (this.start < 0) return;
     }
-    if (this.n < this.start + FS + LOOK) return;
+    if (this.n < this.start + (this.tentative ? 2 : 1) * FS + LOOK) return;
     // the next marker where it should be (±2 symbols): keeps the frame grid, or after misses drops the lock
     let best = 0, bd = 0; for (let d = -2; d <= 2; d++) { const sc = Math.abs(this.score(this.start + FS + d)); if (sc > best) { best = sc; bd = d; } }
-    if (this.tentative && best <= 0.4) { this.start = -1; this.tentative = false; return; }   // a false start: search on from just past it
+    // noise passes one such look now and then: a start needs two markers behind it, both as clear as the first
+    if (this.tentative) { let b2 = 0; for (let d = -4; d <= 4; d++) b2 = Math.max(b2, Math.abs(this.score(this.start + 2 * FS + d))); best = Math.min(best, b2 > 0.6 ? 1 : 0); }
+    if (this.tentative && best <= 0.6) { this.start = -1; this.tentative = false; return; }   // a false start: search on from just past it
     if (this.tentative) { this.tentative = false; this.st.lock = true; this.onLog('HRIT sync'); }
     this.frame(this.start);
     if (best > 0.4) { this.start += FS + bd; this.miss = 0; }

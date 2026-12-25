@@ -62,6 +62,7 @@ export class NrfReceiver {
   // the burst's discriminator samples (searched when it ends, or when it is long enough)
   private disc: number[] = [];
   private samples = 0;
+  /** Seconds received since the last reset. */ get seconds(): number { return this.rate ? this.samples / this.rate : 0; }
   reset(rate: number): void {
     this.rate = rate; this.sps = Math.max(2, Math.round(rate / this.rateBps));
     const w = -2 * Math.PI * this.offsetHz / rate; this.dr = Math.cos(w); this.di = Math.sin(w); this.cr = 1; this.ci = 0;
@@ -112,15 +113,41 @@ export class NrfReceiver {
   }
 }
 
+/** Addresses Nordic says not to use, and what a bare tone or an idle carrier gives: every byte the same, or only 55s and AAs. */
+const blank = (hex: string) => /^(..)\1+$/.test(hex) && /^(00|FF|55|AA)/.test(hex) || /^(55|AA)+$/.test(hex);
+/**
+ * Which addresses are real. No address is known beforehand, so on a busy channel (Wi-Fi, Bluetooth) dozens of address
+ * widths, preamble places and sample phases are tried on every burst, and an 8-bit CRC lets one try in 256 through:
+ * 40 made-up devices in 6 s of a real recording, never the same address twice. So an address counts from its second
+ * frame on. Real devices send several a second.
+ */
+export class NrfConfirm {
+  private seen = new Map<string, number>(); private good = new Set<string>();
+  /** How long a first frame waits for its second (s). */ static readonly WAIT_S = 60;
+  /** True when the frame's address has been heard before. */
+  add(f: NrfFrame): boolean {
+    if (blank(f.address)) return false;
+    if (this.good.has(f.address)) return true;
+    const at = this.seen.get(f.address);
+    if (at !== undefined && f.atS - at <= NrfConfirm.WAIT_S) { this.good.add(f.address); this.seen.delete(f.address); return true; }
+    this.seen.delete(f.address); this.seen.set(f.address, f.atS);
+    if (this.seen.size > 2000) this.seen.delete(this.seen.keys().next().value!);
+    return false;
+  }
+}
+
 export class NrfProcessor implements IqProcessor {
   readonly rx = new NrfReceiver();
+  private readonly confirm = new NrfConfirm(); private clock = 0;
   constructor(private readonly emit: Emit) {
     this.rx.onFrame = f => {
+      f = { ...f, atS: this.clock + f.atS };   // the receiver's own clock restarts with every retune
+      if (!this.confirm.add(f)) { this.emit({ type: 'nrfMaybe' }); return; }
       this.emit({ type: 'nrf', f });
       this.emit({ type: 'packet', line: `NRF24 ${f.esb ? 'ESB' : 'SB'} ${f.address} ${f.esb ? `PID ${f.pid}${f.noAck ? ' no-ack' : ''} ` : ''}${f.payload.length} B${f.payload.length ? ' ' + f.payload.map(x => x.toString(16).padStart(2, '0')).join('') : ''} · CRC-${f.crcBytes * 8} · ${f.rateBps / 1e6} Mbit/s` });
     };
   }
-  reset(rate: number): void { this.rx.reset(rate); }
+  reset(rate: number): void { this.clock += this.rx.seconds; this.rx.reset(rate); }
   onIq(iq: Int8Array): void { this.rx.push(iq, iq.length >> 1); }
 }
 

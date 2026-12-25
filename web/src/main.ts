@@ -5715,7 +5715,7 @@ function refreshFox(): void {
 
 // FORK: --------------------------------------------------------------------------------------------- nRF24 (dsp/nrf24.ts)
 interface NrfDev { address: string; esb: boolean; ch: number; rate: number; count: number; first: number; last: number; payload: number[]; crc: number }
-const nrfUi = { ch: 76, rate: 2e6, legacy: false, scan: true, devs: new Map<string, NrfDev>(), timer: 0, holdUntil: 0 };
+const nrfUi = { ch: 76, rate: 2e6, legacy: false, scan: true, devs: new Map<string, NrfDev>(), timer: 0, holdUntil: 0, maybe: 0 };
 function nrfTune(): void {
   const u = nrfUi, fs = u.rate >= 2e6 ? 8e6 : 4e6;
   configure('NONE', 2_400_000_000 + u.ch * 1e6 + 1e6, fs, 32, 40, true, 'nrf', { nrfRate: u.rate, nrfOffset: -1e6, nrfLegacy: u.legacy });
@@ -5737,7 +5737,7 @@ function renderNrf(view: HTMLElement): void {
       <div id="nrf-stats" class="caption"></div>
       <div id="nrf-cards"></div>
       <div id="nrf-log">${logHtml('nrf', 'listening…')}</div>
-      <div class="note about">nRF24L01+ packets, receive only, written from Nordic's product specification: Enhanced ShockBurst frames (and legacy ShockBurst with LEGACY) on 2400-2525 MHz at 2 Mbit/s, 1 Mbit/s or 250 kbit/s. The address is not known, so every address width and frame shape is tried after each preamble and the CRC decides (promiscuous sniffing). Only the start of each burst is searched, which keeps noise from making frames. SCAN steps through the 126 channels and stays 5 s where packets turn up. Payloads are shown as sent: many keyboards and mice encrypt them (Logitech Unifying, Microsoft); nothing here tries to break that. Needs a HackRF (2.4 GHz; 8 MS/s for 2 Mbit/s).</div>
+      <div class="note about">nRF24L01+ packets, receive only, written from Nordic's product specification: Enhanced ShockBurst frames (and legacy ShockBurst with LEGACY) on 2400-2525 MHz at 2 Mbit/s, 1 Mbit/s or 250 kbit/s. The address is not known, so every address width and frame shape is tried after each preamble and the CRC decides (promiscuous sniffing). Wi-Fi and Bluetooth pass that check by chance now and then, so a device is listed from its second packet on. Only the start of each burst is searched, which keeps noise from making frames. SCAN steps through the 126 channels and stays 5 s where packets turn up. Payloads are shown as sent: many keyboards and mice encrypt them (Logitech Unifying, Microsoft); nothing here tries to break that. Needs a HackRF (2.4 GHz; 8 MS/s for 2 Mbit/s).</div>
     </section>`;
   scope = attach(new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }));
   const ch = $('nrf-ch') as HTMLInputElement; ch.onchange = () => { const v = Math.round(Number(ch.value)); if (v >= 0 && v <= 125) { u.ch = v; u.scan = false; nrfTune(); render('nrf'); } };
@@ -5749,7 +5749,7 @@ function renderNrf(view: HTMLElement): void {
 function refreshNrf(): void {
   if (state.app !== 'nrf') return;
   const u = nrfUi, now = Date.now(), list = [...u.devs.values()].sort((a, b) => b.last - a.last);
-  const st = q('#nrf-stats'); if (st) st.textContent = `${u.scan ? 'SCANNING · ' : ''}CH ${u.ch} (${2400 + u.ch} MHz) · ${u.rate >= 1e6 ? `${u.rate / 1e6}M` : '250K'} · ${list.length} ADDRESS${list.length === 1 ? '' : 'ES'}`;
+  const st = q('#nrf-stats'); if (st) st.textContent = `${u.scan ? 'SCANNING · ' : ''}CH ${u.ch} (${2400 + u.ch} MHz) · ${u.rate >= 1e6 ? `${u.rate / 1e6}M` : '250K'} · ${list.length} ADDRESS${list.length === 1 ? '' : 'ES'}${u.maybe ? ` · ${u.maybe} SINGLE PACKET${u.maybe === 1 ? '' : 'S'} NOT SHOWN` : ''}`;
   const cards = q('#nrf-cards');
   if (cards) cards.innerHTML = list.length ? list.slice(0, 60).map(d => `<div class="mt-card ${now - d.last < 60_000 ? '' : 'dim'}"><div class="mt-h"><span class="mt-id">${esc(d.address)}</span><span class="mt-k"><b>${d.esb ? 'ESB' : 'SHOCKBURST'}</b><small>ch ${d.ch} · ${2400 + d.ch} MHz · ${d.rate >= 1e6 ? `${d.rate / 1e6} Mbit/s` : '250 kbit/s'} · CRC-${d.crc * 8}</small></span><span class="mt-live ${now - d.last < 5000 ? 'on' : ''}"><i></i>${bleAgo(now - d.last)}</span></div><div class="mt-clk"><b>${d.count}</b><small>${d.payload.length} B · ${esc(d.payload.map(x => x.toString(16).padStart(2, '0')).join(' ') || '(empty: an ACK)')}</small></div></div>`).join('') : '';   // the log under it says what to expect
 }
@@ -14872,7 +14872,7 @@ function clearApp(id: string): void {
   if (id === 'fpv') { fpvUi.seen.clear(); refreshFpv(); }   // FORK: analog FPV video
   if (id === 'navtex') { navtexUi.msgs = []; refreshNavtex(); }   // FORK: NAVTEX
   if (id === 'beacons') { beaconUi.seen.clear(); beaconUi.sel = ''; refreshBeacons(); }   // FORK: distress beacons
-  if (id === 'nrf') { nrfUi.devs.clear(); refreshNrf(); }   // FORK: nRF24
+  if (id === 'nrf') { nrfUi.devs.clear(); nrfUi.maybe = 0; refreshNrf(); }   // FORK: nRF24
   if (id === 'fox') { foxUi.plot.clear(); foxUi.peak = -200; refreshFox(); }   // FORK: Fox Hunt
   if (id === 'survey') { surveyUi.site.clearAlerts(); surveyUi.lastGone = []; refreshSurvey(); }   // FORK: Site Survey (the baseline stays: NEW SITE starts another)
   if (id === 'gps') { gpsUi.result = null; gpsUi.history = []; refreshGps(); }   // FORK: GPS L1 monitor (the worker searches wide again)
@@ -15627,6 +15627,7 @@ function ensureWorker(): Worker {
       case 'surveyPass': onSurveyPass(m.pass as SurveyPass); break;   // FORK: Site Survey
       case 'fox': onFox(m.levelDb as number, m.snrDb as number); break;   // FORK: Fox Hunt
       case 'nrf': onNrf(m.f as NrfFrame); break;   // FORK: nRF24
+      case 'nrfMaybe': nrfUi.maybe++; nrfUi.holdUntil = Math.max(nrfUi.holdUntil, Date.now() + 1000); break;   // FORK: an address heard once (Wi-Fi and Bluetooth pass the check by chance)
       case 'atvLook': onAtvLook(m); break;   // FORK: analog TV
       case 'dabEnsemble': case 'dabSignal': case 'dabAudio': onDab(m); break;   // FORK: DAB
       case 'drmFac': case 'drmStatus': onDrm(m); break;   // FORK: DRM
