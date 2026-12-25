@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What the app's tests talk to: the web app over https, a HackRF with NetRF, and a Raspberry Pi with a radio.
 
-usage: stand_ins.py <web folder> <certificate folder>   (run.sh starts it, and gives this Mac the two addresses used)
+usage: stand_ins.py <web folder> <certificate folder>   (run.sh starts it; all of it is on this Mac's own 127.0.0.1)
 """
 import asyncio
 import http.server
@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'pi'))
 import mayhem_pi as pi  # noqa: E402
 
 WEB, CERTS = Path(sys.argv[1]), Path(sys.argv[2])
-NETRF, PI = '10.77.0.1', '192.168.77.1'
+NETRF = PI = '127.0.0.1'
 
 
 def site():
@@ -111,7 +111,7 @@ class NetRf:
 
 async def raspberry():
     pi.addresses = lambda: [PI]
-    await pi.main(Namespace(site=str(WEB), state=str(CERTS / 'pi'), port=8443, http_port=8081, bind=None, host='mayhem', fake=True))
+    await pi.main(Namespace(site=str(WEB), state=str(CERTS / 'pi'), port=8443, http_port=8081, bind=PI, host='mayhem', fake=True))
 
 
 if __name__ == '__main__':

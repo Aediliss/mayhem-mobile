@@ -2,6 +2,14 @@ import Foundation
 import Network
 
 enum Local {
+    /// Where an address leads: there, but for the tests, whose HackRF is a program on the Mac.
+    static func place(_ host: String) -> String {
+        #if DEBUG
+        if host == "10.77.0.1", let h = ProcessInfo.processInfo.environment["MAYHEM_NETRF"] { return h }
+        #endif
+        return host
+    }
+
     /// Whether a host is on the network at hand (or on this device) and not out on the internet.
     static func isLocal(_ host: String) -> Bool {
         let h = host.lowercased()

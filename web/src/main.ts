@@ -209,6 +209,7 @@ import { decodeDownlink, type UatTarget } from './dsp/uat/traffic.js';
 import { mmsiInfo, shipTypeName, navStatusName, atonTypeName } from './ais-info.js';
 import { BANDS, NON_HAM, bandOf, segmentOf, repeaterInput, serviceTitle } from './bands.js';
 import { ftxContact } from './ftx-line.js';   // FORK
+import { bandNote, bandMark, bandShadeInit, bandStamp, shadeBands } from './ui/band-shade.js';   // FORK: the band report
 import { HOP_DRAIN_MS, HOP_LOOK_MS, bandHops, bandPick, channelScore, dialStays, fmGridParity, hopMiddles, recordView, viewScores } from './band-look.js';
 import { BANDS as LORA_BANDS, localeRegion /* FORK: FM */, stepDown as loraStepDown, MESHCORE as LORA_MESHCORE } from './dsp/lora/plan.js';
 import { LoraLocal } from './dsp/lora/local.js';
@@ -2601,6 +2602,7 @@ function render(app: AppId | null): void {
   // every app shares this one scroller; a new app opens at its top, not where the last one was left (a redraw of
   // the same app keeps its place)
   if (app) { tidy(view, app); if (app === 'sat') geo?.invalidate(); }   // FORK: setup rows behind one button on a wide screen (ui/tidy.ts)
+  shadeBands(view);   // FORK: the band report
   if (app !== renderedApp) view.scrollTop = 0;
   renderedApp = app;
 }
@@ -3114,7 +3116,7 @@ function digiSend(): void {
   if (ftp) {
     const cap = ftp.querySelector('.caption'); if (cap?.firstChild) cap.firstChild.textContent = `${ftLabel(g.mode)} · `;
     const tiles = ftp.querySelector('.tiles'); const want = ftDialsFor(g.mode);
-    if (tiles && (tiles as HTMLElement).dataset.dials !== want) { (tiles as HTMLElement).dataset.dials = want; tiles.innerHTML = ftDialHtml(want); bindFtDials(ftp as HTMLElement); }
+    if (tiles && (tiles as HTMLElement).dataset.dials !== want) { (tiles as HTMLElement).dataset.dials = want; tiles.innerHTML = ftDialHtml(want); bindFtDials(ftp as HTMLElement); shadeBands(ftp); }
   }
   // FORK: end
   const ftc = q('#ft8-clock'); if (ftc) ftc.textContent = '';
@@ -3312,7 +3314,7 @@ function refreshHamUi(): void {
   const band = bandOf(h.freq);
   qa('[data-band]').forEach(b => b.classList.toggle('on', b.dataset.band === band?.id));
   const seg = q('#ham-seg'); if (seg) seg.textContent = segmentOf(h.freq) || 'outside the amateur bands';
-  const bp = q('#ham-bp'), bpKey = `${h.freq}|${h.tone}`; if (bp && bp.dataset.k !== bpKey) { bp.dataset.k = bpKey; bp.innerHTML = hamBandPlanHtml(h.freq); }
+  const bp = q('#ham-bp'), bpKey = `${h.freq}|${h.tone}|${bandStamp() /* FORK */}`; if (bp && bp.dataset.k !== bpKey) { bp.dataset.k = bpKey; bp.innerHTML = hamBandPlanHtml(h.freq); }
   const rep = q('#ham-rep'), rin = repeaterInput(h.freq);
   if (rep) { (rep as HTMLElement).hidden = (rin === null && !h.rev /* FORK: it has to stay, to get back */) || h.mode !== 'NFM'; rep.textContent = 'REV'; rep.title = h.rev ? `back to ${(h.back / 1e6).toFixed(4)} MHz` : rin !== null ? `input ${(rin / 1e6).toFixed(4)} MHz` : ''; rep.classList.toggle('on', h.rev); }
   const steps = q('#ham-steps'); if (steps) { const st = band?.step ?? (h.freq < 30e6 ? 500 : 12_500); steps.innerHTML = [[-st * 10], [-st], [st], [st * 10]].map(([s]) => `<button class="chip" data-step="${s}">${s > 0 ? '+' : '−'}${Math.abs(s) >= 1e6 ? `${Math.abs(s) / 1e6}M` : Math.abs(s) >= 1e3 ? `${Math.abs(s) / 1e3}k` : Math.abs(s)}</button>`).join(''); qa<HTMLButtonElement>('[data-step]', steps).forEach(b => b.onclick = () => tune(state.freq + Number(b.dataset.step))); }
@@ -3333,7 +3335,7 @@ function hamBandPlanHtml(hz: number): string {
   const rows = b.segments.map((s, i) => `<button class="bp-row${inSeg(s) ? ' on' : ''}" data-bpf="${s[0] === s[1] ? s[0] : s[0]}"><i class="s${i % 4}"></i><span>${s[0] === s[1] ? mhz(s[0]) : `${mhz(s[0])}–${mhz(s[1])}`}</span><b>${esc(s[2])}</b></button>`).join('');
   const rin = repeaterInput(hz);
   const rep = rin !== null ? `<div class="bp-rep">REPEATER PAIR · out ${(hz / 1e6).toFixed(4)} · in ${(rin / 1e6).toFixed(4)} · ${rin > hz ? '+' : '−'}${Math.abs(rin - hz) / 1e6 >= 1 ? `${Math.abs(rin - hz) / 1e6} MHz` : `${Math.abs(rin - hz) / 1e3} kHz`}${state.ham.tone ? ` · tone ${state.ham.tone.toFixed(1)}` : ''}</div>` : '';
-  return `<div class="bp-head"><b>${esc(b.name)}</b><span>${mhz(b.lo)}–${mhz(b.hi)} MHz · ${b.mode}${b.offset ? ` · repeaters ${b.offset > 0 ? '+' : '−'}${Math.abs(b.offset) >= 1e6 ? `${Math.abs(b.offset) / 1e6} MHz` : `${Math.abs(b.offset) / 1e3} kHz`}` : ''}</span></div><div class="bp-bar">${bar}</div>${rep}<div class="bp-rows">${rows}</div>`;
+  return `<div class="bp-head"><b>${esc(b.name)}</b><span>${mhz(b.lo)}–${mhz(b.hi)} MHz · ${b.mode}${b.offset ? ` · repeaters ${b.offset > 0 ? '+' : '−'}${Math.abs(b.offset) >= 1e6 ? `${Math.abs(b.offset) / 1e6} MHz` : `${Math.abs(b.offset) / 1e3} kHz`}` : ''}</span></div>${bandNote(hz) /* FORK */}<div class="bp-bar">${bar}</div>${rep}<div class="bp-rows">${rows}</div>`;
 }
 /** HAM's bands as tiles with their ranges. */
 function hamBandTiles(): string {
@@ -8536,7 +8538,7 @@ function refreshMilitary(force = false): void {
   const hfOk = milUi.on.hfgcs && !why.hfgcs, aleOk = milUi.on.ale && !why.ale, uhfOk = milUi.on.uhf && !why.uhf;
   show('ml-sec-hfgcs', hfOk); show('ml-sec-ale', aleOk); show('ml-sec-uhf', uhfOk);
   if (hfOk) {
-    set('ml-hfc', hfgcsChipsHtml(milUi.hf, milHfPlan().watching, onHf));
+    set('ml-hfc', hfgcsChipsHtml(milUi.hf, milHfPlan().watching, onHf, bandMark /* FORK: the band report */));
     const rows = airRows(milUi.snapHf as unknown as AirSnap | null, milHfPlan().watching.map(hz => ({ hz, name: 'HFGCS' })), false).map(r => ({ ...r, name: 'HFGCS', label: milLabel(r.hz) }));
     set('ml-hfrows', airRowsHtml(rows, now, milUi.mute, '', milUi.snapHf?.playing ?? [], '', '<div class="fl-dim">no HFGCS frequency in this span</div>'));
     set('ml-hftx', milTxHtml(milUi.snapHf, 'hf', milLabel, 'every HFGCS transmission heard is kept here with its time, frequency and length, a tap on PLAY plays it'));
@@ -15017,6 +15019,7 @@ let aprsGround: typeof state.aprsStations = [], aprsSat: typeof state.aprsStatio
 const isSpotId = (id: string) => /^(ft8|js8|dv):/.test(id);   // FORK: + dv
 /** Where distances are measured from: your position, else the grid in Settings. */
 const hamHome = (): { lat: number; lon: number } | null => state.home ?? (myGrid() ? gridToLatLon(myGrid()) : null);
+bandShadeInit(() => homeOr(hamHome()), () => { if (state.app === 'ham') refreshHamUi(); });   // FORK: the band report
 const snrText = (n: number) => Number.isFinite(n) ? `${n > 0 ? '+' : ''}${n} dB` : '';   // FORK: a DV position has none
 hamSpots.subscribe(() => { if (state.app === 'aprs') { refreshList('aprs'); refreshAprs(); } });
 

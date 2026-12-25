@@ -13,7 +13,7 @@ final class Pipes {
         let id = m["id"] as? Int ?? 0
         switch op {
         case "udp":
-            guard let host = m["host"] as? String, let port = UInt16(exactly: m["port"] as? Int ?? 0), Local.isLocal(host), let p = UdpPipe(host, port) else {
+            guard let host = m["host"] as? String, let port = UInt16(exactly: m["port"] as? Int ?? 0), Local.isLocal(host), let p = UdpPipe(Local.place(host), port) else {
                 reply(nil, "cannot reach that address"); return
             }
             reply(["id": add(p), "port": Int(p.port)], nil)

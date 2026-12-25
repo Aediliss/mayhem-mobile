@@ -99,8 +99,8 @@ final class MayhemTests: XCTestCase {
         try XCTSkipUnless(local, "needs ios/test/run.sh")
         var asked = 0
         page.pipes.askToTrust = { _, done in asked += 1; done(true) }
-        UserDefaults.standard.removeObject(forKey: "trusted.192.168.77.1")
-        try await start(with: "[{kind:'pi',host:'192.168.77.1:8443'}]")
+        UserDefaults.standard.removeObject(forKey: "trusted.127.0.0.1")
+        try await start(with: "[{kind:'pi',host:'127.0.0.1:8443'}]")
         try await listens("pi")
         XCTAssertEqual(asked, 1)
     }
