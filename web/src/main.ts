@@ -12874,7 +12874,7 @@ function loraWaiting(snap: LoraSnap | null): string {
   const net = loraUi.net === 'all' ? '' : `${loraUi.net} `;
   return `<div class="lr-wait"><b>LISTENING FOR ${esc(net.toUpperCase())}NODES</b>`
     + `<p>${always.length ? `On ${always.length} channel${always.length === 1 ? '' : 's'} all the time: ${always.map(c => `${esc(c.name.replace(/^(Meshtastic|LoRaWAN) /, ''))} ${(c.hz / 1e6).toFixed(3)}`).join(' · ')}` : 'No channel of this area is in the span: the cog changes the area or the band.'}</p>`
-    + `<p>${snap ? `${snap.bursts} LoRa bursts caught, ${snap.frames} frames decoded so far.` : 'Waiting for the radio.'}</p>`
+    + `<p>${snap ? `${snap.bursts} signals that could be LoRa checked (electric meters share the band), ${snap.frames} frames decoded so far.` : 'Waiting for the radio.'}</p>`   // FORK: wording
     + `<p>Nodes appear as they speak: Meshtastic beacons its name and position about every 15 minutes, MeshCore when it adverts, LoRaWAN devices with each uplink. CHANNELS shows every channel watched; the cog sets the area, band and span.</p></div>`;
 }
 /** A node's field by name ('' when it never said). */
@@ -13075,7 +13075,7 @@ function refreshLora(force = false): void {
     loraUi.note ? [loraUi.note.toUpperCase(), 'the radio lost samples at the wider rate, so the span was made narrower'] : null].filter((x): x is string[] => x !== null);
   const lo = (state.freq - state.rate / 2) / 1e6, hi = (state.freq + state.rate / 2) / 1e6;
   if (ch) ch.innerHTML = `<span class="lr-span">${lo.toFixed(1)}–${hi.toFixed(1)} MHz</span><span class="lr-heard">${heard.length ? 'HEARD ON ' + heard.map(c => { const hot = now - lastFrame(c) < 5000; return `<b class="${hot ? 'hot' : ''}" title="${esc(c.name)} · ${(c.hz / 1e6).toFixed(4)} MHz">${hot ? '<i></i>' : ''}${esc(short(c.name))} ${c.frames}</b>`; }).join(' · ') : (() => { const last = loraHist.nodes.reduce((m, n) => Math.max(m, n.lastMs), 0); return last ? `LISTENING · LAST FRAME ${loraAgo(last, now).toUpperCase()} AGO` : 'LISTENING · NOTHING DECODED YET'; })()}</span>`
-    + (snap ? `<span class="lr-bf" title="LoRa bursts the scanner caught, and the frames it decoded from them">${snap.bursts} BURSTS · ${snap.frames} FRAMES</span>` : '')
+    + (snap ? `<span class="lr-bf" title="Signals wide and long enough to be LoRa that were checked, and the frames decoded from them">${snap.bursts} CHECKED · ${snap.frames} FRAMES</span>` : '')
     + trouble.map(([label, why]) => `<span class="warn" title="${esc(why)}">${esc(label)}</span>`).join('')
     + (watched.length ? `<button class="lr-watch" data-lrwatch title="every channel being listened to">WATCHING ${watched.length}</button>` : '');
   scope?.setSignals(loraScopeLabels());

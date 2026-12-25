@@ -82,7 +82,9 @@ export class ModeAcTracks {
     if (this.hits.size > 2000) for (const [c, v] of this.hits) if (!v.length || now - v[v.length - 1] > 10_000) this.hits.delete(c);
     const t = this.tracks.get(r.code13);
     if (t) { t.count++; t.lastMs = now; return; }
-    if (h.length >= 3) this.tracks.set(r.code13, { squawk: acSquawk(r.code13), alt: acAltitude(r.code13), count: h.length, firstMs: h[0], lastMs: now, icao: '' });
+    // over 60 000 ft no airliner flies: the code is a squawk alone (heard live: squawks offered as 126 500 ft)
+    const ft = acAltitude(r.code13), alt = ft !== undefined && ft <= 60_000 ? ft : undefined;
+    if (h.length >= 3) this.tracks.set(r.code13, { squawk: acSquawk(r.code13), alt, count: h.length, firstMs: h[0], lastMs: now, icao: '' });
   }
   /** Ties each track to a Mode-S aircraft if one reports that squawk or that altitude; drops tracks quiet for a minute. */
   associate(aircraft: { icao: string; squawk?: string; alt?: number }[], now: number): AcTrack[] {
