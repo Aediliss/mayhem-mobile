@@ -335,14 +335,20 @@ object EspFlash {
                 // marginal cable or a hub shows up right here). If we were running fast, fall back to the ROM default
                 // 115200, re-attach the flash and erase once more before giving up. The writes below then run at
                 // whatever baud we settled on, so a slower-but-reliable link still finishes the flash.
-                if (!fastBaud) throw FlashError("Erase failed. Try again.")
-                Diag.log("esp flasher: erase failed at 460800 (${e.message}), retrying at 115200")
+                if (!fastBaud) {
+                    Diag.log("esp flasher: erase failed at 115200 (${e.javaClass.simpleName}: ${e.message})")
+                    throw FlashError("Erase failed. Try again.")
+                }
+                Diag.log("esp flasher: erase failed at 460800 (${e.javaClass.simpleName}: ${e.message}), retrying at 115200")
                 try {
                     dropToSlowBaud()
                     spiSetup()
                     checked(0x10, words(eraseSize, blocks, BLOCK, at), timeoutMs = eraseMs)
                 } catch (e2: FlashError) { throw e2
-                } catch (e2: Exception) { throw FlashError("Erase failed. Try again.") }
+                } catch (e2: Exception) {
+                    Diag.log("esp flasher: erase failed again at 115200 (${e2.javaClass.simpleName}: ${e2.message})")
+                    throw FlashError("Erase failed. Try again.")
+                }
             }
 
             Diag.log("esp flasher: writing ${image.size} bytes at 0x0 (${comp.size} compressed, $blocks blocks)")
