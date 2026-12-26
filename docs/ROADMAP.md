@@ -1906,3 +1906,9 @@ for "or later" first.
   Not done: fields the logbook has no place for (QSL dates, contest numbers) are still left out of an export, so keep the original file. Still to try: a real log.
 - **JS8 hears weaker signals** (`web/src/dsp/js8/decoder.ts`, `web/test/js8-weak.test.ts`): a candidate that does not decode is lined up again between the grid's steps, by its sync tones, and tried once more. Made-up signals at -20 dB: 18 of 60 read, before 5;
   noise alone still decodes to nothing. JS8Call's own test recordings (its repository, not copied here): 27 of the 33 messages it lists, before 25. A decoder that also guesses the least certain bits (OSD) read one more, and made up messages from noise, so it was left out.
+- **Ham Radio on the air, 26 December 2026, afternoon** (HackRF Pro, an 88 cm whip by a window). FT8 decoded on 20, 15, 40, 17 and 30 m and FT4 on 20 m; JS8 its first messages off the air, on 40 m. WWV's carrier came in on 10 MHz, too weak for the time
+  code. WSPR, packet on 144.390 and HFDL heard nothing. Automatic gain with the amp on read as much as any setting tried. **Mended** (`web/src/ftx-row.ts`, `callsign.ts`, `main.ts`; `web/test/ftx-row.test.ts`):
+  - W1AW on tour (W1AW/2NJ, W1AW/4SC) had no country, or a wrong one (4S is Sri Lanka): a US call with its call area and state after the slash is the United States, and each state is its own contact.
+  - A line whose first callsign is still a hash (`<...> KW8CW EM75`) names its sender.
+  - The list outlives a change of mode or band, and a decode tapped later went to the logbook with the mode and band on by then. Each decode now keeps its own mode, dial and time, and a line in the list says where they change.
+    With WSPR on, older FT8 lines had shown the station called instead of the one sending.
