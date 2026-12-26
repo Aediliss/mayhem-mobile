@@ -986,9 +986,10 @@ function configure(mode: Mode, freq: number, rate: number, lna: number, vga: num
   // is one, no app starts below 32 on either stage; each app's own amplifier choice still stands.
   const pref = currentGainPref();
   if (pref) { lna = pref.lna; vga = pref.vga; amp = pref.amp; state.agc = pref.agc; }
-  // Before the user has touched gain: floor both stages at 32 and leave the front-end amp OFF. The +14 dB amp
-  // overloads easily on a strong local signal, so it stays off until asked for; tap AMP and the choice is saved
-  // and honored everywhere (per board). The AGC (on by default) still trims the stages if a signal would clip.
+  // Before the user has touched gain: floor both stages at 32 and leave the front-end amp at the app's own preset
+  // (off for most apps, on for the broadcast FM receiver). The +14 dB amp overloads easily on a strong local signal,
+  // so it stays off unless the app or the user asks for it; tap AMP and the choice is saved and honored everywhere
+  // (per board). The AGC (on by default) still trims the stages if a signal would clip.
   else { lna = Math.max(lna, 32); vga = Math.max(vga, 32); }
   setGains(lna, vga, amp);
   worker?.postMessage({ type: 'config', mode, rate, offsetHz: freq - lo });
@@ -1221,7 +1222,7 @@ function open(app: AppId | null): void {
         const known = bandBest.get(state.launchBand);
         if (known) f = known; else { audioPick = true; pick.viewed = false; pickArm(); }
       }
-      configure(state.radioMode, f, RX_RATE, 24, 24, false, 'none');
+      configure(state.radioMode, f, RX_RATE, 24, 24, true, 'none');
       // the dial Audio opens on (a favorite, the shared dial, another app's hand-off) is heard clear of the spike
       dialPlace();
       // and the view opens as wide as the radio shows cleanly, from the start, not only once a station hunt begins
