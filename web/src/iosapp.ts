@@ -136,7 +136,7 @@ export type PiDevice = USBDevice & { piHost: string };
 
 /** The speed found for each HackRF on this phone. The number is raised when measuring again is worth it. */
 const speedStore = (model: NetRfModel): SpeedStore => {
-  const key = `mayhem.netrf.speed.1.${model}`;
+  const key = `mayhem.netrf.speed.2.${model}`;
   return {
     load: () => { try { const s = JSON.parse(localStorage.getItem(key) ?? 'null') as NetRfSpeed | null; return s && s.rate >= 1e6 && s.rate <= 20e6 && s.payload >= 64 && s.payload <= 1400 ? s : null; } catch { return null; } },
     save: s => { try { localStorage.setItem(key, JSON.stringify(s)); } catch { /* measured again next time */ } },

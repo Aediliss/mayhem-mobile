@@ -40,7 +40,7 @@ final class MayhemTests: XCTestCase {
     /// Opens the page afresh with these radios known to it.
     private func start(with radios: String) async throws {
         try await home()
-        _ = try await js("localStorage.setItem('mayhem.ios.radios', JSON.stringify(\(radios))); localStorage.removeItem('mm.radio.pref'); localStorage.removeItem('mayhem.netrf.speed.1.pro'); window.old = 1; setTimeout(() => location.reload(), 50); return 1")
+        _ = try await js("localStorage.setItem('mayhem.ios.radios', JSON.stringify(\(radios))); localStorage.removeItem('mm.radio.pref'); localStorage.removeItem('mayhem.netrf.speed.2.pro'); window.old = 1; setTimeout(() => location.reload(), 50); return 1")
         try await until("!window.old")
         try await home()
     }

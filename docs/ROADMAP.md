@@ -1882,3 +1882,9 @@ for "or later" first.
   link, MEASURE does it again. Wi-Fi and DroneID, whose frames are short, run at their full rate even on a slower link, and say that they listen in stretches; apps that need every sample do not. Wi-Fi's
   channels, tabs and buttons no longer run over each other on a phone. Verified: a simulated link of 13 Msps in unit tests and in the whole page. Hardware, not yet run: the rate a real HackRF
   One and Pro reach on an iPhone and an iPad (the log has a line for each rate tried), and Wi-Fi heard at 20 Msps with holes, near a router.
+- **HackRF on an iPhone: it no longer drops off a full link, and it says what limits the rate** (2026-12-26, from the maintainer's iPhone: 10 Msps measured, and drops that a
+  reconnect cured). NetRF leaves out its answer to a command when both of its USB buffers are full of samples, though it does what was asked; the page took four missing answers for a radio that
+  had gone. Now the stream pauses for an answer from the second try on, a radio that answers but sends nothing is started again, and one that really went is looked for and connected again. The
+  USB-C link line now says why the next rate failed (left out by the HackRF, lost after it, or late) and what the cable and phone carry without the radio (NetRF's test pattern).
+  Verified: `test/netrf.test.ts` with a radio that never answers while it streams, and a link of limited speed. **Hardware test:** on an iPhone at 10 Msps, retune and change gain for five
+  minutes with no drop; then Radio, USB-C link, and note the whole line.

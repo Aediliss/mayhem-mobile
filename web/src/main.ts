@@ -16846,7 +16846,7 @@ function drawRadioPanel(): void {
   bindRadioPanel(view);
   const lb = q<HTMLButtonElement>('#rp-link', view);   // FORK
   if (link && lb) lb.onclick = async () => {
-    lb.disabled = true; $('rp-link-v').textContent = 'Measuring, about 5 seconds…';
+    lb.disabled = true; $('rp-link-v').textContent = 'Measuring, up to 10 seconds…';
     let s = null;
     try { s = await link.measure(); link.tries.forEach(l => log(l)); } catch (e) { log(`HackRF link: ${(e as Error).message}`); }
     if (radio && !canSample(radio.limits, state.rate) && !inBursts(state.app ? APP_NEEDS[state.app] : undefined, radio.limits)) setRate(state.rate);
@@ -16858,7 +16858,7 @@ function drawRadioPanel(): void {
   view.scrollTop = top;
 }
 /** FORK: what the link of a HackRF on an iPhone carries. */
-const linkText = (l: { speed: { rate: number } | null }): string => l.speed ? `Carries ${l.speed.rate / 1e6} Msps with nothing lost, of the HackRF's 20` : 'Not measured yet';
+const linkText = (l: { speed: { rate: number; note?: string } | null }): string => l.speed ? `Carries ${l.speed.rate / 1e6} Msps with nothing lost, of the HackRF's 20.${l.speed.note ? ' ' + l.speed.note : ''}` : 'Not measured yet';
 /** The Pluto's gain line: its own AGC, or the figure running, inside the range the chip allows at this frequency. */
 function plutoGainText(): string {
   const pl = plutoRadio(); if (!pl) return '';
