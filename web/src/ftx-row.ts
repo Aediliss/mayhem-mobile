@@ -3,7 +3,7 @@
  * far and which way, and whether the logbook has it. The country comes from the callsign's prefix, the distance from the
  * grid square it sent, now or earlier; a line without a callsign gets neither.
  */
-import { bandOfHz, distanceBearing, gridToLatLon, offlineInfo, parseCall, type Qso } from './callsign.js';
+import { bandOfHz, distanceBearing, gridToLatLon, offlineInfo, parseCall, stationKey, type Qso } from './callsign.js';
 import { cleanCall } from './ham-spots.js';
 import { ftxContact } from './ftx-line.js';
 import { qsoBand } from './logbook.js';
@@ -15,17 +15,16 @@ export interface Worked { empty: boolean; calls: Set<string>; countries: Set<str
 export function workedIn(log: Qso[]): Worked {
   const calls = new Set<string>(), countries = new Set<string>();
   // countries by prefix on both sides: a file's own names ("UNITED STATES OF AMERICA") would never match
-  for (const q of log) { calls.add(`${parseCall(q.call).base}|${qsoBand(q)}`); const c = offlineInfo(q.call).country; if (c) countries.add(c); }
+  for (const q of log) { calls.add(`${stationKey(q.call)}|${qsoBand(q)}`); const c = offlineInfo(q.call).country; if (c) countries.add(c); }
   return { empty: !log.length, calls, countries };
 }
 export interface Who { call: string; country: string; km: number | null; deg: number; note: '' | 'worked' | 'new country' }
 export function whoIs(r: Ft8Row, o: { beacon: boolean; dial: number; me: { lat: number; lon: number } | null; worked: Worked; gridOf: (call: string) => string }): Who | null {
-  if (/<\.\.\.>/.test(r.text)) return null;   // a callsign sent as a hash nobody has spelled out yet: which one is missing is not told apart
-  const x = ftxContact(r.text, r.snr, o.beacon), call = cleanCall(x.call), p = parseCall(call);
+  const x = ftxContact(r.text, r.snr, o.beacon), call = cleanCall(x.call), p = parseCall(call);   // <...>, a hash nobody has spelled out yet, is no call: the sender's place in the line decides
   if (!call || !/^[A-Z0-9]{1,3}\d[A-Z]{1,4}$/.test(p.base)) return null;
   const country = offlineInfo(call).country ?? '', there = gridToLatLon(x.grid || o.gridOf(call));
   const d = o.me && there ? distanceBearing(o.me.lat, o.me.lon, there.lat, there.lon) : null;
-  const note = o.worked.empty ? '' : o.worked.calls.has(`${p.base}|${bandOfHz(o.dial)}`) ? 'worked' : country && !o.worked.countries.has(country) ? 'new country' : '';
+  const note = o.worked.empty ? '' : o.worked.calls.has(`${stationKey(call)}|${bandOfHz(o.dial)}`) ? 'worked' : country && !o.worked.countries.has(country) ? 'new country' : '';
   return { call, country, km: d ? d.km : null, deg: d ? d.deg : 0, note };
 }
 const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
