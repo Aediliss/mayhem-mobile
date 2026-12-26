@@ -15,6 +15,8 @@ import { unpackFrame, type Js8Frame } from './message.js';
 const IN_RATE = 48_000;
 const TIME_OSR = 4, FREQ_OSR = 4;
 const F_LO = 100, F_HI = 3100;
+/** FORK: how many of a pass's best candidates get a second, finely lined-up try. */
+const FINE_CANDS = 25;
 
 export interface Js8Decode {
   mode: Js8Speed;
@@ -80,12 +82,20 @@ const max4 = (a: number, b: number, c: number, d: number) => Math.max(a > b ? a 
 /** A data frame carries at least one character and ends with its 0 and 1s; anything else decoded is taken as is. */
 function plausible(f: Frame): boolean { const u = unpackFrame(f); return u.kind !== 'data' || !!u.text; }
 
+/** The three soft bits of data symbol [k] from its eight tones. */
+function softBits(v: Float64Array, llr: Float32Array, k: number): void {
+  llr[3 * k] = max4(v[4], v[5], v[6], v[7]) - max4(v[0], v[1], v[2], v[3]);
+  llr[3 * k + 1] = max4(v[2], v[3], v[6], v[7]) - max4(v[0], v[1], v[4], v[5]);
+  llr[3 * k + 2] = max4(v[1], v[3], v[5], v[7]) - max4(v[0], v[2], v[4], v[6]);
+}
+
 /** One speed's grid and search, on a buffer at the mode's working rate whose sample 0 is `t0` seconds into the slot. */
 export class ModeDecoder {
   static LLR_SCALE = 24; static MIN_SCORE = 1.6;
   readonly sym: number; readonly nfft: number; readonly step: number;
   readonly binHz: number; readonly bin0: number; readonly nBins: number;
   private win: Float32Array; private re: Float32Array; private im: Float32Array;
+  private buf = new Float32Array(0);   // FORK: the slot being decoded, for fineCand
   private grid = new Float32Array(0); private lin = new Float32Array(0); private nSteps = 0;
   constructor(readonly mode: Js8Mode) {
     this.sym = symSamples(mode); this.nfft = this.sym * FREQ_OSR; this.step = this.sym / TIME_OSR;
@@ -97,14 +107,14 @@ export class ModeDecoder {
 
   /** Decode a buffer whose sample 0 sits `t0` s after the slot boundary (t0 = delay + early edge of the DT search). */
   decode(buf: Float32Array, t0: number, slotMs: number, maxCands = 160): Js8Decode[] {
-    this.buildGrid(buf);
+    this.buildGrid(buf); this.buf = buf;
     const out: Js8Decode[] = [];
     const seen = new Set<string>();
     for (let pass = 0; pass < 2; pass++) {
       const cands = this.search(maxCands, pass ? ModeDecoder.MIN_SCORE * 0.75 : ModeDecoder.MIN_SCORE);
       let found = 0;
-      for (const c of cands) {
-        const r = this.tryCand(c, t0, slotMs);
+      for (const [i, c] of cands.entries()) {
+        const r = this.tryCand(c, t0, slotMs) ?? (i < FINE_CANDS ? this.fineCand(c, t0, slotMs) : null);   // FORK
         if (!r) continue;
         const key = `${r.raw}|${r.flags}|${Math.round(r.hz / (this.mode.spacing * 2))}`;
         if (seen.has(key) || out.some(o => o.raw === r.raw && o.flags === r.flags && Math.abs(o.hz - r.hz) < this.mode.spacing * 3)) continue;
@@ -176,18 +186,49 @@ export class ModeDecoder {
         const s = c.t + dataSym(k) * TIME_OSR;
         const v = this.v8;
         for (let j = 0; j < 8; j++) { const x = this.at(s, c.f + j * FREQ_OSR); v[j] = Number.isNaN(x) ? 0 : x; }
-        llr[3 * k] = max4(v[4], v[5], v[6], v[7]) - max4(v[0], v[1], v[2], v[3]);
-        llr[3 * k + 1] = max4(v[2], v[3], v[6], v[7]) - max4(v[0], v[1], v[4], v[5]);
-        llr[3 * k + 2] = max4(v[1], v[3], v[5], v[7]) - max4(v[0], v[2], v[4], v[6]);
+        softBits(v, llr, k);
       }
-      let s1 = 0, s2 = 0; for (let i = 0; i < 174; i++) { s1 += llr[i]; s2 += llr[i] * llr[i]; }
-      const varr = s2 / 174 - (s1 / 174) ** 2; if (varr <= 0) continue;
-      const norm = Math.sqrt(ModeDecoder.LLR_SCALE / varr); for (let i = 0; i < 174; i++) llr[i] *= norm;
-      const cw = ldpcDecode(llr, 40);
-      if (!cw) continue;
-      const frame = checkInfo(cw.subarray(87));
-      if (!frame || !plausible(frame)) continue;
+      const frame = this.frameOf(llr);
+      if (!frame) continue;
       return this.result(c, frame, t0, slotMs);
+    }
+    return null;
+  }
+
+  /** Soft bits → a frame that passes the parity checks, the CRC and [plausible], or null. */
+  private frameOf(llr: Float32Array): Frame | null {
+    let s1 = 0, s2 = 0; for (let i = 0; i < 174; i++) { s1 += llr[i]; s2 += llr[i] * llr[i]; }
+    const varr = s2 / 174 - (s1 / 174) ** 2; if (varr <= 0) return null;
+    const norm = Math.sqrt(ModeDecoder.LLR_SCALE / varr); for (let i = 0; i < 174; i++) llr[i] *= norm;
+    const cw = ldpcDecode(llr, 40), frame = cw && checkInfo(cw.subarray(87));
+    return frame && plausible(frame) ? frame : null;
+  }
+
+  /** FORK: power at [hz] over the one symbol that starts at sample [at]. */
+  private power(at: number, hz: number): number {
+    const b = this.buf, n = this.sym, w = 2 * Math.PI * hz / this.mode.fs, cw = Math.cos(w), sw = Math.sin(w);
+    if (at < 0 || at + n > b.length) return 0;
+    let c = 1, s = 0, re = 0, im = 0;
+    for (let i = 0; i < n; i++) { const v = b[at + i]; re += v * c; im += v * s; const t = c * cw - s * sw; s = s * cw + c * sw; c = t; }
+    return re * re + im * im;
+  }
+  /**
+   * FORK: a candidate the grid could not decode, tried again between the grid's steps. The grid is a quarter symbol by a
+   * quarter tone, so a signal can sit an eighth off both ways and leak into its neighbors: enough to lose one at the edge.
+   * The sync tones say where it really starts and sits; its soft bits are taken there, from amplitudes and then from dB.
+   */
+  private fineCand(c: Cand, t0: number, slotMs: number): Js8Decode | null {
+    const m = this.mode, hz0 = (this.bin0 + c.f) * this.binHz, at0 = c.t * this.step;
+    const sync = (dt: number, df: number) => { let e = 0; for (let blk = 0; blk < 3; blk++) for (let k = 0; k < 7; k++) e += this.power(at0 + dt + (36 * blk + k) * this.sym, hz0 + df + m.costas[blk][k] * m.spacing); return e; };
+    let best = -1, bt = 0, bf = 0;
+    for (let i = -3; i <= 3; i++) { const dt = Math.round(i * this.step / 2), e = sync(dt, 0); if (e > best) { best = e; bt = dt; } }
+    for (const i of [-3, -2, -1, 1, 2, 3]) { const df = i * this.binHz / 4, e = sync(bt, df); if (e > best) { best = e; bf = df; } }
+    const p = new Float64Array(58 * 8), llr = new Float32Array(174), v = this.v8;
+    for (let k = 0; k < 58; k++) for (let j = 0; j < 8; j++) p[k * 8 + j] = this.power(at0 + bt + dataSym(k) * this.sym, hz0 + bf + j * m.spacing);
+    for (const db of [false, true]) {
+      for (let k = 0; k < 58; k++) { for (let j = 0; j < 8; j++) { const x = p[k * 8 + j]; v[j] = db ? 10 * Math.log10(x + 1e-12) : Math.sqrt(x); } softBits(v, llr, k); }
+      const frame = this.frameOf(llr);
+      if (frame) return this.result({ ...c, t: Math.max(0, c.t + Math.round(bt / this.step)) }, frame, t0, slotMs);
     }
     return null;
   }
