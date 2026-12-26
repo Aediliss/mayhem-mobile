@@ -710,7 +710,7 @@ object Apps {
                 SdrEngine.plain() -> SdrEngine.setMode(SdrEngine.radioMode, silent = true)
                 // another app had the radio (ADS-B, AIS...): back on the dial, and onto the strongest station in view
                 else -> {
-                    SdrEngine.configure(SdrEngine.radioMode, SdrEngine.radioFreqHz, SdrEngine.RX_RATE, 24, 24, false, null); SdrEngine.placeDial()
+                    SdrEngine.configure(SdrEngine.radioMode, SdrEngine.radioFreqHz, SdrEngine.RX_RATE, 24, 24, true, null); SdrEngine.placeDial()
                     // the view opens as wide as the radio shows cleanly from the start, not only once the hunt begins
                     if (Radio.kind.value != Radio.Kind.NONE) AutoPick.viewWholeBand?.invoke(false)
                     AutoPick.armBand()
@@ -885,7 +885,7 @@ object Apps {
         // Back from an app that moved the radio (ADS-B, AIS...): the launcher listens again, and lands on the
         // strongest station in view rather than the old dial. The pick is silent, so it never becomes the dial,
         // and anything the user tunes first cancels it.
-        if (!SdrEngine.listening()) { SdrEngine.configure(SdrEngine.radioMode, SdrEngine.radioFreqHz, SdrEngine.RX_RATE, 24, 24, false, null); AutoPick.armBand() }
+        if (!SdrEngine.listening()) { SdrEngine.configure(SdrEngine.radioMode, SdrEngine.radioFreqHz, SdrEngine.RX_RATE, 24, 24, true, null); AutoPick.armBand() }
         // the launcher has no gain controls of its own, so it rides the AGC unless the gain has been set by hand
         SdrEngine.rideAgc()
     }
