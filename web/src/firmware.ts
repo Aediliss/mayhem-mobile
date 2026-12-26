@@ -45,6 +45,8 @@ export const PRO_FPGA_OFFSET = 0x380000;
 export const NETRF_ONE_ENABLED = true; // bench-verified 2026-12-10 on a HackRF One R10 (H4M): boots, stock HackRF to a PC, 9.7 Msps
 /** The NetRF HRF1 chunk for each board, under assets/firmware/. */
 export const NETRF_CHUNK: Readonly<Record<BoardKind, string>> = { pro: 'netrf_hrf1_pro.chunk', one: 'netrf_hrf1_one.chunk' };
+/** FORK: the same with samples sent straight from the ring (tools/netrf-fast), a trial for the Pro. */
+export const NETRF_FAST = 'netrf_hrf1_pro_fast.chunk';
 export const netrfOffered = (kind: BoardKind): boolean => kind === 'pro' || (kind === 'one' && NETRF_ONE_ENABLED);
 
 // ---- control transfers with a timeout ------------------------------------------------------------------------------
