@@ -45,6 +45,13 @@ const SPECIAL: [RegExp, string, string][] = [
 ];
 const US_AREAS: Record<string, string> = { '1': 'New England', '2': 'New York / New Jersey', '3': 'Pennsylvania / Delaware / Maryland / DC', '4': 'Southeast', '5': 'South Central', '6': 'California', '7': 'Northwest / Mountain', '8': 'Michigan / Ohio / West Virginia', '9': 'Illinois / Indiana / Wisconsin', '0': 'Midwest' };
 
+/** FORK: "W1AW/2NJ": a US call signing its call area and state together, as the ARRL's W1AW does on tour. Read as a prefix,
+ *  /4SC would be Sri Lanka (4S) and /2MD Scotland (2M). */
+const US_CALL = /^(A[A-L]|[KNW][A-Z]?)\d[A-Z]{1,3}$/;
+const AREA_STATE = /^\d(A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])$/;
+/** FORK: the station as the log tells it apart: the home call, and the state when it signs one. */
+export function stationKey(raw: string): string { const p = parseCall(raw); return AREA_STATE.test(p.portable) ? `${p.base}/${p.portable}` : p.base; }
+
 /** Split "VE3/W1AW/P" into the home call, the DX prefix it is operating under and the portable designator. */
 export function parseCall(raw: string): { call: string; base: string; prefix: string; portable: string } {
   const call = raw.trim().toUpperCase().replace(/[^A-Z0-9/]/g, '');
@@ -52,6 +59,7 @@ export function parseCall(raw: string): { call: string; base: string; prefix: st
   if (!parts.length) return { call: '', base: '', prefix: '', portable: '' };
   const portables: string[] = [];
   while (parts.length > 1 && /^(P|M|MM|AM|QRP|A|R|B|J|LH|\d)$/.test(parts[parts.length - 1])) portables.unshift(parts.pop()!);
+  if (parts.length === 2 && US_CALL.test(parts[0]) && AREA_STATE.test(parts[1])) portables.unshift(parts.pop()!);   // FORK
   const looksLikeCall = (s: string) => /^[A-Z0-9]{1,3}\d[A-Z]{1,4}$/.test(s) || /^\d[A-Z]\d[A-Z]{1,4}$/.test(s);
   let base = parts[0], prefix = '';
   if (parts.length >= 2) {
@@ -74,7 +82,7 @@ export function offlineInfo(raw: string): CallInfo {
   const info: CallInfo = { call: p.call, base: p.base, prefix: p.prefix, source: 'prefix table' };
   if (hit) {
     info.country = hit[1]; info.continent = hit[2];
-    if (hit[1] === 'United States') { const d = p.base.match(/\d/)?.[0]; if (d && US_AREAS[d]) info.qth = `call area ${d} · ${US_AREAS[d]}`; }
+    if (hit[1] === 'United States') { const d = /^\d/.exec(p.portable)?.[0] /* FORK: the area it signs, not the home one */ ?? p.base.match(/\d/)?.[0]; if (d && US_AREAS[d]) info.qth = `call area ${d} · ${US_AREAS[d]}`; }
   }
   if (p.portable) info.qth = `${info.qth ? info.qth + ' · ' : ''}/${p.portable}`;
   return info;

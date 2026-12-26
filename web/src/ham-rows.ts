@@ -2,7 +2,7 @@ import type { SlotStatus } from './dsp/ham/dmr.js';
 import type { Qso } from './callsign.js';
 import { escapeHtml as esc, escapeAttr } from './util/html.js';
 
-export interface Ft8Row { utc: string; snr: number; dt: number; hz: number; text: string }
+export interface Ft8Row { utc: string; snr: number; dt: number; hz: number; text: string; mode?: string; dial?: number; ts?: number /* FORK: what it was heard with, where and when (ftx-row.ts heardWith) */ }
 
 export function dmrSlotHtml(n: number, sl: SlotStatus, locked: boolean, audioSlot: number): string {
   const who = sl.tg || sl.src ? `${sl.group ? 'TG' : 'ID'} ${sl.tg} ← ${sl.src}${sl.alias ? ` “${sl.alias}”` : ''}` : 'no call seen';

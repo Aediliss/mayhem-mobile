@@ -5230,6 +5230,7 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
   .view.td .fx b { font-weight: 600; }
   .view.td .fx > span { color: color-mix(in srgb, var(--ink) 72%, transparent); }
   .view.td .fx .fx-who { text-align: right; }
+  .view.td .list .li.fx-on { padding-top: 8px; font-size: 11px; color: var(--muted); }   /* heard with another mode or band than the one on */
   .view.td .fx .fx-who i { font-style: normal; margin-right: 6px; color: var(--ok); }
   .view.td .fx .fx-who i.old { color: var(--muted); }
   .view.td .list .li.fx-head { position: sticky; top: -4px; z-index: 1; background: var(--surface); }
