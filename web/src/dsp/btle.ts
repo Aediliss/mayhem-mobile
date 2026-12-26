@@ -19,7 +19,7 @@ export class BtleDecoder implements IqProcessor {
   private readonly pdu = new Uint8Array(260);   // FORK: an extended advertising PDU can be 255 bytes
   private byteIdx = 0; private bitIdx = 0; private need = 2;
   private lfsr = 0; private crcA = 0; private crcB = 0;
-  private pktMaxMag = 0; private bufMaxMag = 0;
+  private pktPow = 0; private pktN = 0;   // FORK: the packet's own power, not the loudest sample of the buffer it came in
 
   /** FORK: the LE Coded PHY receiver, fed the same samples. */
   readonly coded = new BleCodedRx();
@@ -36,12 +36,10 @@ export class BtleDecoder implements IqProcessor {
   onIq(iq: Int8Array): void {
     this.coded.channel = this.channel; this.coded.push(iq);   // FORK: LE Coded
     const nSamp = iq.length >> 1;
-    let sI = 0, sQ = 0; this.bufMaxMag = 0;
+    let sI = 0, sQ = 0;
     for (let i = 0; i < nSamp; i++) {
       const a = iq[2 * i], b = iq[2 * i + 1];
       sI += a; sQ += b;
-      const mm = Math.max(Math.abs(a), Math.abs(b));
-      if (mm > this.bufMaxMag) this.bufMaxMag = mm;
     }
     this.dcI += 0.2 * (sI / nSamp - this.dcI); this.dcQ += 0.2 * (sQ / nSamp - this.dcQ);
     for (let i = 0; i < nSamp; i++) {
@@ -57,12 +55,12 @@ export class BtleDecoder implements IqProcessor {
           this.pdu.fill(0);
           this.lfsr = 0x40 | this.channel;
           this.crcA = 0x555555; this.crcB = 0xAAAAAA;
-          this.pktMaxMag = this.bufMaxMag;
+          this.pktPow = 0; this.pktN = 0;   // FORK
           this.regs.fill(0);
         }
         this.dIdx = this.dIdx + 1 >= this.sps ? 0 : this.dIdx + 1;
       } else {
-        this.acc += d;
+        this.acc += d; this.pktPow += iv * iv + qv * qv; this.pktN++;   // FORK
         if (++this.sampCount >= this.sps) {
           this.sampCount = 0;
           const raw = this.acc > 0 ? 1 : 0;
@@ -106,7 +104,7 @@ export class BtleDecoder implements IqProcessor {
     const p = this.pdu;
     const type = p[0] & 0x0F, txAdd = (p[0] & 0x40) !== 0;
     const mac = [7, 6, 5, 4, 3, 2].map(i => p[i].toString(16).padStart(2, '0').toUpperCase()).join(':');
-    const db = 20 * Math.log10(this.pktMaxMag / 128 + 1e-6);
+    const db = 10 * Math.log10(this.pktPow / Math.max(1, this.pktN) / 16384 + 1e-12);   // FORK: dB below full scale, averaged over the packet
     // FORK: an extended advertising PDU has no address in the fixed place: its header says what it carries
     if (type === 7) { const h = parseExtHeader(p.subarray(0, 2 + payloadLen)); this.emit({ type: 'packet', line: `${'ADV_EXT_IND'.padEnd(15)} ${h ? extLine(h) : 'header does not fit'} ${db.toFixed(0).padStart(4)}dB · 1M` }); this.emit({ type: 'ble', pdu: Array.from(p.subarray(0, 2 + payloadLen)), db, ch: this.channel, phy: '1M' }); return; }
     let s = `${(PDU_TYPES[type] ?? `PDU${type}`).padEnd(15)} ${mac} ${txAdd ? 'rnd' : 'pub'} ${db.toFixed(0).padStart(4)}dB`;

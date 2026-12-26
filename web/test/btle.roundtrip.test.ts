@@ -43,3 +43,15 @@ test('BLE: noise alone decodes nothing', () => {
   d.reset(RATE); feed(d, toInt8(awgn(silence(400_000), 0, 11), 40), RATE);
   assert.deepEqual(lines, []);
 });
+
+test('BLE: a packet gives its own strength, not that of a louder one beside it', () => {
+  const db: number[] = [], d = new BtleDecoder(m => { if (m.type === 'ble') db.push(m.db as number); });
+  d.channel = 37; d.reset(RATE);
+  const pkt = (a: number) => toInt8(fsk(advBits(PDU, 37), 1e6, RATE, 250_000, { bt: 0.5 }), a), gap = new Int8Array(4000);
+  const parts = [gap, pkt(110), gap, pkt(11), gap], all = new Int8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0; for (const p of parts) { all.set(p, at); at += p.length; }
+  d.onIq(all);                                                       // both in the same buffer
+  assert.equal(db.length, 2);
+  assert.ok(Math.abs(db[0] - 20 * Math.log10(110 / 128)) < 1, `loud ${db[0]}`);
+  assert.ok(Math.abs(db[0] - db[1] - 20) < 1.5, `${db[0]} and ${db[1]}`);
+});
