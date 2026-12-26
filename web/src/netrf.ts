@@ -30,8 +30,10 @@ const PAYLOADS = [1294, PAYLOAD];
 export const SPEED_RATES = [10_000_000, 12_500_000, 15_360_000, 16_000_000, 18_000_000, 20_000_000];
 const LOSS_OK = 0.002, PACE_OK = 0.95;
 /** What this phone and this radio were found to carry whole: samples a second, and the packet size that did it. */
-export interface NetRfSpeed { rate: number; payload: number }
+export interface NetRfSpeed { rate: number; payload: number; /** What stopped it there, in a sentence or two. */ note?: string }
 export interface SpeedStore { load(): NetRfSpeed | null; save(s: NetRfSpeed): void }
+/** What one try saw: the shares the HackRF left out and that went missing after it, and how much came in the time it took. */
+interface Result { packets: number; radio: number; way: number; pace: number }
 interface Trial { t0: number; t1: number; packets: number; bytes: number; first: number; last: number; short0: number; short1: number }
 /** As many lost packets in a row are filled with zeros, so everything after them stays in time. More is a real gap. */
 const FILL_MAX = 64;
@@ -42,6 +44,15 @@ export const netRfOf = (d: unknown): NetRfDevice | null => d instanceof NetRfDev
 const u32 = (b: Uint8Array, p: number) => ((b[p] << 24) | (b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3]) >>> 0;
 const be = (...v: number[]): Uint8Array => { const d = new DataView(new ArrayBuffer(4 * v.length)); v.forEach((x, i) => d.setUint32(4 * i, x)); return new Uint8Array(d.buffer); };
 const tag = (b: Uint8Array, s: string) => b.length >= s.length && [...s].every((c, i) => b[i] === c.charCodeAt(0));
+
+const pct = (x: number): string => `${(x * 100).toFixed(1)}%`;
+/** Where the samples went at the rate that failed. */
+function stoppedBy(rate: number, r: Result): string {
+  const at = `At ${rate / 1e6} Msps`;
+  if (r.radio >= r.way && r.radio > LOSS_OK) return `${at} the HackRF could not send ${pct(r.radio)} of it.`;
+  if (r.way > LOSS_OK) return `${at} ${pct(r.way)} was sent but never reached the app.`;
+  return `${at} only ${(r.pace * 100).toFixed(0)}% arrived in time.`;
+}
 
 export class NetRfDevice {
   readonly vendorId = 0x1d50; readonly productId = 0x6089;
@@ -55,6 +66,8 @@ export class NetRfDevice {
   tries: string[] = [];
   opened = false;
   readonly configuration = { interfaces: [{ alternate: { endpoints: [{ type: 'bulk', direction: 'in', endpointNumber: 1 }] } }] };
+  /** Times the stream had to be paused for an answer, since opening. */
+  pauses = 0;
   /** Packets that never arrived, since opening. */
   lost = 0;
   /** Waits, ms: for an answer before asking again, and without samples before asking if it is still there. */
@@ -65,6 +78,7 @@ export class NetRfDevice {
   private payload = PAYLOAD;
   private trial: Trial | null = null;
   private arrived = false;
+  private flood: { t0: number; t1: number; packets: number; bytes: number } | null = null;
   /** The measuring under way: the driver's own commands wait for it. */
   private measuring: Promise<unknown> | null = null;
   private lastRate: Uint8Array | null = null;
@@ -101,7 +115,7 @@ export class NetRfDevice {
 
   async open(): Promise<void> {
     if (this.opened) return;
-    this.lost = 0; this.clear();
+    this.lost = this.pauses = 0; this.clear();
     this.net = await this.dial(NETRF_HOST, NETRF_PORT);
     this.net.onPacket = b => this.packet(b);
     this.opened = true;
@@ -134,30 +148,50 @@ export class NetRfDevice {
   private command(c: string, body: Uint8Array = new Uint8Array(0)): Uint8Array {
     const m = new Uint8Array(4 + body.length); m.set([0x4e, 0x52, 1, c.charCodeAt(0)]); m.set(body, 4); return m;
   }
-  /** One command at a time, asked again when an answer is late: either way of a datagram can be lost. */
+  /**
+   * One command at a time, asked again when an answer is late: either way of a datagram can be lost. While samples stream
+   * close to what the link carries, the firmware has no room for an answer and leaves it out, though it did what was asked.
+   * So from the second time on the stream is paused first, which makes room, and goes on afterwards.
+   */
   private ask(c: string, body?: Uint8Array): Promise<Uint8Array> {
     const turn = this.line.then(async () => {
-      const id = c.charCodeAt(0) | 0x80;
-      for (let i = 0; i < 4; i++) {
-        const net = this.net; if (!net) break;
-        const r = await new Promise<Uint8Array | null>(done => {
-          const t = setTimeout(done, this.answerMs, null);
-          this.waiting.set(id, b => { clearTimeout(t); done(b); });
-          net.send(this.command(c, body));
-        });
-        this.waiting.delete(id);
-        if (r) return r;
+      const live = this.streaming;
+      let paused = false, r: Uint8Array | null = null;
+      for (let i = 0; i < (live ? 6 : 4) && !r && this.net; i++) {
+        if (live && i) { paused = true; this.net.send(this.command('M', this.modeArgs(0))); }
+        r = await this.once(c, body);
       }
+      if (paused && this.net) {
+        this.pauses++;
+        let on: Uint8Array | null = null;
+        this.next = -1;
+        for (let i = 0; r && i < 4 && !on && this.net; i++) on = await this.once('M', this.modeArgs(1));
+        if (!on) r = null;
+      }
+      if (r) return r;
+      // it was receiving and is silent now: it has gone, and is looked for again
+      if (live && this.opened) { this.shut(); this.onGone(); }
       throw new Error(NETRF_SILENT);
     });
     this.line = turn.catch(() => undefined);
     return turn;
   }
+  private modeArgs(m: number): Uint8Array { const port = this.net?.port ?? 0; return new Uint8Array([m, port >> 8, port & 255, this.payload >> 8, this.payload & 255]); }
+  /** Sends a command and waits for its answer, or null. */
+  private async once(c: string, body?: Uint8Array): Promise<Uint8Array | null> {
+    const id = c.charCodeAt(0) | 0x80, net = this.net; if (!net) return null;
+    const r = await new Promise<Uint8Array | null>(done => {
+      const t = setTimeout(done, this.answerMs, null);
+      this.waiting.set(id, b => { clearTimeout(t); done(b); });
+      net.send(this.command(c, body));
+    });
+    this.waiting.delete(id);
+    return r;
+  }
   private async mode(m: number): Promise<void> {
     this.streaming = false; clearTimeout(this.quiet);
     if (m) this.clear();
-    const port = this.net?.port ?? 0;
-    await this.ask('M', new Uint8Array([m, port >> 8, port & 255, this.payload >> 8, this.payload & 255]));
+    await this.ask('M', this.modeArgs(m));
     this.streaming = m === 1;
     if (this.streaming) this.listen();
   }
@@ -175,7 +209,7 @@ export class NetRfDevice {
     const run = (async () => {
       const was = this.streaming;
       this.tries = [];
-      let best: NetRfSpeed | null = null, heard = false, size = PAYLOADS[0];
+      let best: NetRfSpeed | null = null, heard = false, size = PAYLOADS[0], fell: { rate: number; r: Result } | null = null;
       try {
         for (const rate of SPEED_RATES) {
           let ok = false;
@@ -183,14 +217,21 @@ export class NetRfDevice {
             const t = await this.tryRate(rate, p);
             heard ||= t.packets > 0;
             if (!heard) break;
-            this.tries.push(`HackRF link: ${rate / 1e6} Msps in packets of ${p}: ${(t.lost * 100).toFixed(1)}% lost, ${(t.pace * 100).toFixed(0)}% on time`);
-            if (t.lost <= LOSS_OK && t.pace >= PACE_OK) { ok = true; size = p; best = { rate, payload: p }; break; }
+            this.tries.push(`HackRF link: ${rate / 1e6} Msps in packets of ${p}: ${pct(t.radio)} left out by the HackRF, ${pct(t.way)} lost after it, ${(t.pace * 100).toFixed(0)}% on time`);
+            if (t.radio + t.way <= LOSS_OK && t.pace >= PACE_OK) { ok = true; size = p; best = { rate, payload: p }; break; }
+            fell = { rate, r: t };
           }
           if (!ok) break;
+          fell = null;
         }
       } finally {
         this.trial = null;
         this.payload = this.speed?.payload ?? PAYLOAD;
+      }
+      if (heard && fell) {
+        const note = [stoppedBy(fell.rate, fell.r), await this.linkAlone().catch(() => '')].filter(Boolean).join(' ');
+        this.tries.push(`HackRF link: ${note}`);
+        if (best) best = { ...(best as NetRfSpeed), note };
       }
       // not even the slowest: too poor a result to keep, so the next connection measures again
       if (best) this.speeds?.save(best); else if (heard) best = { rate: NETRF_LIMITS.cleanRate!, payload: PAYLOAD };
@@ -202,7 +243,7 @@ export class NetRfDevice {
     this.measuring = run.catch(() => undefined).finally(() => { this.measuring = null; });
     return run;
   }
-  private async tryRate(rate: number, payload: number): Promise<{ packets: number; lost: number; pace: number }> {
+  private async tryRate(rate: number, payload: number): Promise<Result> {
     this.payload = payload;
     await this.mode(0);
     this.arrived = false;
@@ -210,17 +251,38 @@ export class NetRfDevice {
     await this.mode(1);
     // up to two tries' time for its first packet, then a moment to settle
     for (let i = 0; i < 40 && !this.arrived; i++) await new Promise(r => setTimeout(r, this.trialMs / 20));
-    if (!this.arrived) { await this.mode(0); return { packets: 0, lost: 1, pace: 0 }; }
+    if (!this.arrived) { await this.mode(0); return { packets: 0, radio: 1, way: 0, pace: 0 }; }
     await new Promise(r => setTimeout(r, this.trialMs / 6));
     const t: Trial = { t0: 0, t1: 0, packets: 0, bytes: 0, first: 0, last: 0, short0: 0, short1: 0 };
     this.trial = t;
     await new Promise(r => setTimeout(r, this.trialMs));
     this.trial = null;
     await this.mode(0);
-    if (t.packets < 2) return { packets: t.packets, lost: 1, pace: 0 };
+    if (t.packets < 2) return { packets: t.packets, radio: 1, way: 0, pace: 0 };
     // left out on the way (the sequence numbers), and by the radio itself, which counts what it could not send
-    const missed = Math.max(0, t.last - t.first + 1 - t.packets) * payload + Math.max(0, t.short1 - t.short0);
-    return { packets: t.packets, lost: missed / (t.bytes + missed), pace: Math.min(1, t.bytes / (rate * 2 * (t.t1 - t.t0) / 1000)) };
+    const way = Math.max(0, t.last - t.first + 1 - t.packets) * payload, radio = Math.max(0, t.short1 - t.short0), all = t.bytes + way + radio;
+    return { packets: t.packets, radio: radio / all, way: way / all, pace: Math.min(1, t.bytes / (rate * 2 * (t.t1 - t.t0) / 1000)) };
+  }
+
+  /** The cable and the phone without the radio: the firmware sends a test pattern as fast as it can. And its own counters. */
+  private async linkAlone(): Promise<string> {
+    const before = await this.counters(), port = this.net?.port ?? 0, size = 1298;   // three to a block, as 1294 with its longer header
+    this.flood = { t0: 0, t1: 0, packets: 0, bytes: 0 };
+    try {
+      await this.ask('S', new Uint8Array([port >> 8, port & 255, size >> 8, size & 255, 0, 0, 0, 0]));
+      await new Promise(r => setTimeout(r, this.trialMs));
+    } finally { await this.ask('X').catch(() => undefined); }
+    const f = this.flood, after = await this.counters();
+    this.flood = null;
+    const out: string[] = [];
+    if (f && f.packets > 1) out.push(`Without the radio, the cable and this device carry ${(f.bytes / 2 / (f.t1 - f.t0) / 1000).toFixed(1)} Msps.`);
+    if (before && after && after[3] > before[3]) out.push(`Blocks of ${after[7] || 4096} bytes, ${((after[4] - before[4]) / (after[3] - before[3])).toFixed(1)} packets in each.`);
+    return out.join(' ');
+  }
+  /** netrf_stats and the rest, as command T gives them: [3] blocks sent, [4] packets sent, [7] the block size the phone asked for. */
+  private async counters(): Promise<number[] | null> {
+    const b = await this.ask('T');
+    return b.length >= 64 ? Array.from({ length: 16 }, (_, i) => u32(b, 4 * i)) : null;
   }
 
   async controlTransferOut(s: USBControlTransferParameters, data?: BufferSource): Promise<USBOutTransferResult> {
@@ -254,7 +316,10 @@ export class NetRfDevice {
   // ---- samples ----------------------------------------------------------------------------------------------------
   private packet(b: Uint8Array): void {
     if (tag(b, 'NRD1') && b.length > HEAD) this.samples(u32(b, 4), u32(b, 8), b.subarray(HEAD));
-    else if (tag(b, 'NR\x01') && b.length >= 4) this.waiting.get(b[3])?.(b.slice(4));
+    else if (tag(b, 'NRD0')) {
+      const f = this.flood; if (!f) return;
+      f.t1 = performance.now(); if (!f.packets++) f.t0 = f.t1; else f.bytes += b.length - 8;
+    } else if (tag(b, 'NR\x01') && b.length >= 4) this.waiting.get(b[3])?.(b.slice(4));
   }
   private samples(seq: number, short: number, iq: Uint8Array): void {
     if (!this.streaming) return;
@@ -304,7 +369,11 @@ export class NetRfDevice {
     clearTimeout(this.quiet);
     this.quiet = setTimeout(() => {
       if (!this.streaming) return;
-      this.ask('H').then(() => { if (this.streaming) this.listen(); }, () => { if (this.opened) { this.shut(); this.onGone(); } });
+      this.arrived = false;
+      this.ask('H').then(() => {
+        if (!this.streaming) return;
+        if (this.arrived) this.listen(); else return this.mode(1);   // there, but not sending: started again
+      }).catch(() => { if (this.opened) { this.shut(); this.onGone(); } });
     }, this.quietMs);
   }
 }
