@@ -19,10 +19,14 @@ import {
   princetonEncode, keeloqEncode, keeloqLearnedKey, secplusV1Encode, secplusV2Encode, reverse32, toBase3,
   kiaV0Encode, kiaV1Encode, kiaV2Encode, kiaV3V4Encode, kiaV5Encode, kiaV6Encode, kiaV7Encode,
   subaruEncode, mazdaV0Encode, fordV0Encode, fordV1Encode, fordV2Encode, hondaStaticEncode, fiatV0Encode,
-  hondaV1Encode, hondaV2Encode, renaultV0Encode, fiatV1Encode, renaultV1Encode, starLineEncode, psaEncode, type PPTx,
+  hondaV1Encode, hondaV2Encode, fiatV1Encode, renaultV1Encode, starLineEncode, psaEncode, type PPTx,
 } from './dsp/ism/pirate/pp-encode.js';
 import { mfcodes } from './dsp/ism/keeloq-keystore.js';
 import { brandLogo } from './brand-logos.js';
+import { CrowLink, hasWebSerial } from './crowlink.js';
+
+/** Decoders with no real integrity check, gated like the SDR path (matches R433Processor): shown only on a repeat. */
+const PP_WEAK_KEYS = new Set(['Honda Static']);
 
 /** What the map host must offer ProtoPirate; main.ts backs it with the shared GeoMap. */
 export interface PPMapItem { id: string; lat: number; lon: number; label: string; kind: Kind; saved: boolean; logo?: { path: string; hex: string } }
@@ -216,14 +220,12 @@ const CAR_ENCODERS: Record<string, CarProto> = {
   'Ford V0': { encode: fordV0Encode, buttons: { lock: 0x2, unlock: 0x4, trunk: 0x8, panic: 0x1 } },
   'Ford V1': { encode: fordV1Encode, buttons: { lock: 0x1, unlock: 0x2, trunk: 0x4, panic: 0x8 } },
   'Ford V2': { encode: fordV2Encode, buttons: { lock: 0x10, unlock: 0x11, trunk: 0x13, panic: 0x14 } },
-  'Honda Static': { encode: hondaStaticEncode, buttons: { lock: 0x1, unlock: 0x2, trunk: 0x4, panic: 0x8 } },
+  // Panic (0x8) is left out: a press built with it does not decode as Honda Static again, so it is not offered.
+  'Honda Static': { encode: hondaStaticEncode, buttons: { lock: 0x1, unlock: 0x2, trunk: 0x4 } },
   'Honda V1': { encode: hondaV1Encode, buttons: { lock: 0x08, unlock: 0x00, trunk: 0x09, panic: 0x0A } },
-  // Honda V2 carries only Lock and Unlock (a 24-bit command signature); Land Rover (ProtoPirate "Land Rover V0")
-  // emulates as Honda V2, so its captures reach the same encoder here.
+  // Honda V2 carries only Lock and Unlock (a 24-bit command signature). ProtoPirate's "Land Rover V0" is this same
+  // protocol. "Land Rover FSK" is a different key (encrypted 64-bit hop, button inside it) and has no encoder.
   'Honda V2': { encode: hondaV2Encode, buttons: { lock: 0x02, unlock: 0x04 } },
-  'Land Rover FSK': { encode: hondaV2Encode, buttons: { lock: 0x02, unlock: 0x04 } },
-  // Renault V0's checksum gate (C1) depends on the serial, so a real capture's own serial re-encodes cleanly.
-  'Renault V0': { encode: renaultV0Encode, buttons: { lock: 0x06, unlock: 0x0A, trunk: 0x05 } },
   // Fiat V1 (BCM Hitag2): emulation resolves the fob's known key from the captured authenticator in a dedicated
   // buildPress branch; this generic entry (for the button picker) uses the first known key as a fallback.
   'Fiat V1': { encode: (s, b, c) => fiatV1Encode(s, b, c), buttons: { lock: 0x4, unlock: 0x8, trunk: 0x2, panic: 0x1 } },
@@ -238,6 +240,9 @@ function carDisabledReason(model: string): string {
   if (/vag/i.test(model)) return 'this VAG fob needs the AUT64 keys, which are not in the keystore yet';
   if (/chrysler/i.test(model)) return 'Chrysler V0 sends two serial blocks and a 6-bit seed, not a plain counter, and a single capture does not retain both decrypted blocks needed to build the next press';
   if (/hyundai|fiat v2|scher/i.test(model)) return 'this car-key protocol has no encoder (receive only)';
+  if (/land rover fsk/i.test(model)) return 'this Land Rover key sends an encrypted 64-bit hop with the button inside it, so a new press cannot be built (receive only)';
+  // the Renault V0 encoder builds the parity bits but not the checksum the key carries, so its presses fail it
+  if (/renault v0/i.test(model)) return 'a press built for this Renault key does not pass its checksum, so it would not be accepted (receive only)';
   return 'this car-key rolling code has no re-encoder yet, so a stepped press cannot be built';
 }
 
@@ -261,6 +266,15 @@ export class ProtoPirateUi {
   private drawnDetail = '';
   private hold = false;
   private emu: { key: string } | null = null;
+  // An Evil Crow RF V2 on the USB port is a sub-GHz receiver in its own right: ProtoPirate can listen through it with
+  // no SDR. Its CrowLink captures (OOK on radio A, FSK on radio B) feed straight into this same list, gated like the
+  // SDR path so a weak decoder's misreads do not pile up as phantom remotes.
+  private crow: CrowLink | null = null;
+  private crowListen = false;
+  private crowBand = 1;       // index into PP_BANDS; 433.92 by default
+  private crowInfo = '';
+  private readonly liveUnconfirmed = new Map<string, { press: string; at: number }>();
+  private readonly livePresses = new Map<string, { press: string; at: number }>();
 
   constructor(private host: Host) { this.loadSaved(); }
 
@@ -368,9 +382,14 @@ export class ProtoPirateUi {
       + `<button id="pp-open" class="chip pp-open" title="open a .sub or a recording">OPEN FILE</button>`
       + `<button id="pp-export" class="chip pp-open" title="export the saved remotes as Flipper .sub files">EXPORT</button>`
       + `<input id="pp-file" type="file" accept=".sub,.cu8,.cs8,.c8,.iq,.raw,.u8" hidden multiple></div>`;
+    // An Evil Crow RF V2 (two CC1101 radios) listens for fobs with no SDR: pick a band and LISTEN, OOK and FSK at once.
+    const crow = hasWebSerial() ? `<div class="ctlrow pp-crow" id="pp-crow"><span class="rl">EVIL CROW</span>`
+      + `<div class="seg pp-crowband">${PP_BANDS.map(([l], i) => `<button data-ppcrowband="${i}" class="${this.crowBand === i ? 'on' : ''}">${esc(l.split(' · ')[0])}</button>`).join('')}</div>`
+      + `<button id="pp-crowrx" class="chip primary">${this.crowListen ? '&#9632; STOP EVIL CROW' : '&#9654; LISTEN VIA EVIL CROW'}</button>`
+      + `<span class="pp-crowinfo" id="pp-crowinfo">${esc(this.crowInfo)}</span></div>` : '';
     const corners = `<button class="pp-corner pp-corner-map" id="pp-map" title="map" aria-label="show the map">${CORNER_MAP}</button>`
       + `<button class="pp-corner" id="pp-full" title="full screen" aria-label="full screen">${CORNER_FULL}</button>`;
-    return `<div class="ctlrow pp-tabs"><span class="row">${extra}</span></div>${filters}`
+    return `<div class="ctlrow pp-tabs"><span class="row">${extra}</span></div>${filters}${crow}`
       + `<div class="pp-stage" id="pp-stage">${corners}`
       + `<div class="pp-list" id="pp-list"></div><div class="pp-detail" id="pp-detail" hidden></div><div class="pp-map" id="pp-mapwrap" hidden></div>`
       + `<div class="pp-emu" id="pp-emu" hidden></div></div>`
@@ -397,6 +416,13 @@ export class ProtoPirateUi {
     view.querySelector<HTMLButtonElement>('#pp-open')!.onclick = () => file.click();
     file.onchange = () => { const fs2 = file.files; if (fs2) for (const f of Array.from(fs2)) void this.openFile(f); file.value = ''; };
     view.querySelector<HTMLButtonElement>('#pp-export')!.onclick = () => this.exportSaved();
+    const crowRx = view.querySelector<HTMLButtonElement>('#pp-crowrx');
+    if (crowRx) crowRx.onclick = () => void this.toggleCrow();
+    view.querySelectorAll<HTMLButtonElement>('[data-ppcrowband]').forEach(b => b.onclick = () => {
+      this.crowBand = Number(b.dataset.ppcrowband);
+      if (this.crowListen) this.crow?.startRx(PP_BANDS[this.crowBand][1]);
+      this.updateCrowUi();
+    });
 
     const list = view.querySelector<HTMLElement>('#pp-list')!;
     list.onclick = (e) => {
@@ -429,9 +455,76 @@ export class ProtoPirateUi {
     this.setFull(this.full);
     if (this.mapOn && this.host.makeMap) this.setMap(true);
     clearInterval(this.timer);
-    this.timer = window.setInterval(() => { if (!this.host.showing()) { clearInterval(this.timer); return; } this.draw(); }, 1000);
+    this.timer = window.setInterval(() => { if (!this.host.showing()) { clearInterval(this.timer); this.teardownCrow(); return; } this.draw(); }, 1000);
     this.runHop();
     this.draw(true);
+  }
+
+  // ---- Evil Crow listen ----------------------------------------------------
+
+  /** Connect the Crow (first press), then start/stop its OOK+FSK receive feeding this list. */
+  private async toggleCrow(): Promise<void> {
+    if (this.crowListen) { this.crow?.stopRx(); this.crowListen = false; this.updateCrowUi(); return; }
+    if (!this.crow) {
+      if (!hasWebSerial()) { this.host.log('ProtoPirate: this browser has no Web Serial. Use Chrome or Edge on a computer, or Chrome on Android.'); return; }
+      const cl = new CrowLink({ log: s => this.host.log(s) });
+      try {
+        await cl.connect();
+        const info = await cl.ping();
+        if (!info) { this.host.log('No reply from the Evil Crow. Unplug and replug it, pick its CH340 port, and flash CrowLink in the Firmware tool.'); await cl.close(); return; }
+        cl.onStatus = s => { this.crowInfo = s; this.updateCrowUi(); };
+        cl.onBurst = (r, edges, fsk) => this.crowBurst(r, edges, fsk);
+        this.crow = cl;
+        this.crowInfo = `CrowLink ${info.fw} connected`;
+      } catch (e) {
+        const err = e as Error;
+        this.host.log(err.name === 'NotFoundError' ? 'No serial port picked.' : `Evil Crow connect failed: ${err.message}`);
+        try { await cl.close(); } catch { /* going away */ }
+        return;
+      }
+    }
+    this.crow.startRx(PP_BANDS[this.crowBand][1]);
+    this.crowListen = true;
+    this.updateCrowUi();
+  }
+
+  /** A burst off the Crow (OOK on radio A, FSK on radio B): decode it into the list, gated like a live receiver. */
+  private crowBurst(_radio: number, edges: number[], fsk: boolean): void {
+    const pulses = edges.filter(n => n !== 0);
+    if (pulses.length < 8) return;
+    this.decodePulses(pulses, fsk, PP_BANDS[this.crowBand][1], 'Evil Crow', true);
+  }
+
+  /** Stop and release the Crow (on leaving the screen). */
+  private teardownCrow(): void {
+    const c = this.crow; this.crow = null; this.crowListen = false; this.crowInfo = '';
+    if (c) { try { c.stopRx(); } catch { /* going away */ } void c.close(); }
+  }
+
+  private updateCrowUi(): void {
+    const v = this.root; if (!v) return;
+    const btn = v.querySelector<HTMLButtonElement>('#pp-crowrx');
+    if (btn) { btn.innerHTML = this.crowListen ? '&#9632; STOP EVIL CROW' : '&#9654; LISTEN VIA EVIL CROW'; btn.classList.toggle('on', this.crowListen); }
+    const info = v.querySelector<HTMLElement>('#pp-crowinfo'); if (info) info.textContent = this.crowInfo;
+    v.querySelectorAll<HTMLButtonElement>('[data-ppcrowband]').forEach(b => b.classList.toggle('on', Number(b.dataset.ppcrowband) === this.crowBand));
+  }
+
+  /** The live-receiver gate, mirrored from R433Processor.reportKey so the Crow path drops the same misreads. */
+  private livePass(r: KeyReading): boolean {
+    const field = (n: string) => r.fields.find(([k]) => k === n)?.[1] ?? '';
+    const id = r.id || field('FIXED');
+    const press = field('HOP') || field('COUNTER') || r.raw;
+    const key = `${r.family}/${r.model}/${id || r.raw}`;
+    const now = Date.now();
+    if (r.family === 'remote' || PP_WEAK_KEYS.has(r.model)) {
+      const seen = this.liveUnconfirmed.get(key);
+      if (!seen || seen.press !== press || now - seen.at > 1500) { this.liveUnconfirmed.set(key, { press, at: now }); if (this.liveUnconfirmed.size > 500) this.liveUnconfirmed.clear(); return false; }
+    }
+    const last = this.livePresses.get(key);
+    if (last && last.press === press && now - last.at < 1200) return false;
+    this.livePresses.set(key, { press, at: now });
+    if (this.livePresses.size > 500) this.livePresses.clear();
+    return true;
   }
 
   private action(act: string, key: string): void {
@@ -677,8 +770,19 @@ export class ProtoPirateUi {
   /** Build the next press for a remote and button, or say why it cannot. Counter is stepped on by the caller. */
   private buildPress(f: Fob, button: number, counter: number): { protocol: string; tx: PPTx } | { error: string } {
     const serial = parseInt(String(f.id || '0').replace(/^0x/i, ''), 16) || 0;
-    // fixed-code remotes (Princeton and the EV1527 family): sent as heard
-    if (/princeton|pt2262|smc5326|holtek|came\b|nice flo\b|linear\b|\bfaac\b|doorbell|gate tx|clemsa/i.test(f.model)) {
+    // A PT2262 reading names its code as tri-state symbols (0, 1, F), 8 for the address and 4 for the data pins.
+    // Each symbol is two bits on air (0 = 00, 1 = 11, F = 01), so the code is rebuilt from the symbols, never read
+    // as hex. Its data pins are sent as heard.
+    if (/pt2262/i.test(f.model)) {
+      const tri = (String(f.id ?? '').trim() + String(f.data.button ?? f.presses[f.presses.length - 1]?.button ?? '').trim());
+      if (!/^[01Ff]{12}$/.test(tri)) return { error: 'this PT2262 capture does not hold a full 12-symbol code' };
+      let d = 0; for (const ch of tri) d = (d << 2) | (ch === '0' ? 0 : ch === '1' ? 3 : 1);
+      return { protocol: 'Princeton', tx: princetonEncode(d >>> 4, d & 0xF) };
+    }
+    // Only the Princeton (EV1527-style) code goes out as Princeton. Came, Nice Flo, Linear, Faac, Holtek, SMC5326,
+    // Clemsa, Gate TX and the doorbells each have their own frame, so sending them as Princeton would not be the same
+    // remote; they stay receive only until each has its own encoder.
+    if (/princeton/i.test(f.model)) {
       return { protocol: 'Princeton', tx: princetonEncode(serial & 0xFFFFF, button & 0xF) };
     }
     // KeeLoq: re-encrypt the hop with the manufacturer key (only when the capture named a known manufacturer)
@@ -902,13 +1006,15 @@ export class ProtoPirateUi {
     } catch (e) { this.host.log(`ProtoPirate: could not open ${file.name}: ${(e as Error).message}`); }
   }
 
-  /** RAW `.sub` pulses through the app's own key/remote decoders, each hit listed like one off the air. */
-  private decodePulses(pulses: number[], fsk: boolean, freqHz: number, name: string): void {
+  /**
+   * RAW `.sub` pulses through the app's own key/remote decoders, each hit listed like one off the air. [live] marks a
+   * burst straight off a receiver (the Evil Crow), which goes through the same gate the SDR path applies.
+   */
+  private decodePulses(pulses: number[], fsk: boolean, freqHz: number, name: string, live = false): void {
     let n = 0;
-    const kd = new KeyDecoders((r: KeyReading) => { this.ingestReading(r, freqHz, name); n++; });
+    const kd = new KeyDecoders((r: KeyReading) => { if (!live || this.livePass(r)) { this.ingestReading(r, freqHz, name); n++; } });
     kd.feedPulses(pulses, fsk);
-    this.host.log(`ProtoPirate: ${name} decoded ${n} reading${n === 1 ? '' : 's'}`);
-    this.draw(true);
+    if (!live) { this.host.log(`ProtoPirate: ${name} decoded ${n} reading${n === 1 ? '' : 's'}`); this.draw(true); }
   }
 
   private ingestReading(r: KeyReading, hz: number, name: string): void {

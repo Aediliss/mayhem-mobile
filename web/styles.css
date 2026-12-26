@@ -1208,7 +1208,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .radiocard .rc-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .radiocard .rc-badge { font-size: 9px; letter-spacing: 1px; color: var(--muted); border: 1px solid var(--line); border-radius: var(--r); padding: 3px 6px; white-space: nowrap; }
 .radiocard .rc-badge.hot { color: var(--accent2); border-color: var(--accent2); }
-.set-jumps { margin: 8px 0 4px; }
+/* Essential radio controls kept at the top of Settings for quick access (gain, amp, bias). */
+.set-gain { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin: 8px 0 4px; }
+.set-gain > .tog { flex: none; }
+.set-gain > .stepper { flex: 1 1 120px; min-width: 110px; }
 .pill { flex: none; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r); padding: 6px 12px; font-size: 10px; letter-spacing: 1.5px; font-weight: 700; cursor: pointer; }
 .sset { margin-top: 14px; scroll-margin-top: 8px; }
 .sset-h { color: var(--accent); font-weight: 900; letter-spacing: 3px; font-size: 11px; margin: 0 2px 6px; }
@@ -2085,6 +2088,15 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .an-bytes { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; font-family: ui-monospace, monospace; font-size: 12px; }
 .an-bytes b { font-family: inherit; font-size: 9px; letter-spacing: 1px; color: var(--muted); width: 100%; }
 .an-bytes span.f { color: var(--ink); } .an-bytes span.c { color: var(--accent2); }
+.an-reads { display: flex; flex-direction: column; gap: 2px; overflow-x: auto; font-family: ui-monospace, monospace; font-size: 12px; padding-bottom: 2px; }
+.an-reads > div, .an-reads .rhead { display: flex; gap: 10px; white-space: nowrap; align-items: baseline; }
+.an-reads b { width: 30px; flex: none; text-align: right; color: var(--muted); font-weight: 400; }
+.an-reads .rhead b { color: var(--muted); }
+.an-reads .rhead span { flex: none; min-width: 56px; font-size: 9px; letter-spacing: 1px; font-weight: 700; }
+.an-reads .rv { flex: none; min-width: 56px; color: var(--ink); }
+.an-reads .rv i { font-style: normal; color: var(--muted); font-size: 10px; margin-left: 3px; }
+.an-reads .rv.rc b { width: auto; text-align: left; font-weight: 700; }
+.an-reads em.ok { font-style: normal; color: var(--ok); } .an-reads em.no { font-style: normal; color: #ff5d5d; }
 .an-fchips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .an-fchip { padding: 4px 8px !important; font-size: 10px !important; display: inline-flex; gap: 5px; align-items: center; }
 .an-fchip i { width: 9px; height: 9px; border-radius: var(--r); display: inline-block; }
@@ -2397,13 +2409,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 /* ---- Settings at desktop widths: a wider card, the section list down the left, the sections beside it ---- */
 @media (min-width: 1100px) {
   #setmodal .setcard { width: min(1280px, 100%); }
-  #setview .settings-page { max-width: none; display: grid; grid-template-columns: 210px minmax(0, 1fr); column-gap: 20px; align-items: start; }
-  #setview .settings-page > * { grid-column: 2; }
-  #setview .settings-page > .set-jumps { grid-column: 1; grid-row: 1 / span 40; position: sticky; top: 0; margin: 0; }
-  #setview .set-jumps .hs::before, #setview .set-jumps .hs::after { display: none; }
-  #setview .set-jumps .hs-in { overflow: visible; }
-  #setview .set-jumps .tiles { display: flex; flex-direction: column; gap: 6px; }
-  #setview .set-jumps .pill { text-align: left; padding: 11px 14px; border-radius: var(--r); font-size: 11px; }
+  #setview .settings-page { max-width: 1040px; margin: 0 auto; }
   /* rows two to a line inside an open section, so a wide window is not one long thin list */
   #setview .sset-in { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px; align-content: start; }
   #setview .sset-in > :not(.srow) { grid-column: 1 / -1; }
@@ -5523,6 +5529,12 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 .pp-ftog.on { background: var(--pp); color: #0b0d12; }
 .pp-open { flex: none; }
 .pp-emunote { font-size: 11px; color: color-mix(in srgb, var(--ink) 55%, transparent); align-self: center; }
+.pp-crow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.pp-crow > .pp-crowband { flex: none; }   /* size to the band chips, not an equal share of the row */
+.pp-crowband > button { flex: 0 0 auto; min-width: max-content; overflow: visible; text-overflow: clip; padding: 6px 9px; }
+.pp-crowband > button.on { background: var(--pp); color: #0b0d12; box-shadow: 0 0 12px color-mix(in srgb, var(--pp) 40%, transparent); }
+#pp-crowrx.on { background: var(--pp); color: #0b0d12; }
+.pp-crowinfo { font-size: 11px; color: color-mix(in srgb, var(--ink) 60%, transparent); align-self: center; }
 
 /* the kind outline on the tag (car / garage / gate) */
 .pp-kind { position: absolute; top: 7px; left: 9px; width: 16px; height: 16px; opacity: .42; z-index: 2; pointer-events: none; }
