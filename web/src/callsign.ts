@@ -3,6 +3,7 @@
  * areas, portable / DX-prefix parsing, Maidenhead grid squares with distance and bearing, and online lookups
  * (HamQTH's open DXCC service for entity and zones, hamdb.org and callook.info for name, QTH and grid).
  */
+import { adifMode, adifRecords, modeFrom } from './adif.js';   // FORK
 import { FORK_NAME } from './fork.js';   // FORK: this build's name
 
 export interface CallInfo {
@@ -174,30 +175,26 @@ export function bandOfHz(hz: number): string {
   for (const [lo, hi, b] of t) if (m >= lo && m <= hi) return b;
   return '';
 }
-export interface Qso { id: string; call: string; ts: number; freq: number; mode: string; rstS: string; rstR: string; name: string; qth: string; grid: string; notes: string; country?: string; band?: string /* FORK: from a file that gives no frequency on a band of ours */ }
-const ADIF_MODES: Record<string, [string, string]> = { NFM: ['FM', ''], FM: ['FM', ''], USB: ['SSB', 'USB'], LSB: ['SSB', 'LSB'], SSB: ['SSB', ''], CW: ['CW', ''], AM: ['AM', ''], FT8: ['FT8', ''], PSK31: ['PSK', 'PSK31'], RTTY: ['RTTY', ''], SSTV: ['SSTV', ''], DMR: ['DIGITALVOICE', 'DMR'], DSTAR: ['DIGITALVOICE', 'DSTAR'], C4FM: ['DIGITALVOICE', 'C4FM'], M17: ['DIGITALVOICE', 'M17'] /* FORK: the LOG buttons write these */, APRS: ['PKT', ''] };
+export interface Qso { id: string; call: string; ts: number; freq: number; mode: string; rstS: string; rstR: string; name: string; qth: string; grid: string; notes: string; country?: string; band?: string /* FORK: from a file that gives no frequency on a band of ours */; stn?: string; stnGrid?: string /* FORK: whose contact an imported file said it was, and from where */ }
 export function toAdif(qsos: Qso[], myCall: string, myGrid: string): string {
   const f = (k: string, v: string | number | undefined) => v === undefined || v === '' ? '' : `<${k}:${String(v).length}>${v}`;
   const head = `${FORK_NAME} logbook\n${f('ADIF_VER', '3.1.4')}${f('PROGRAMID', FORK_NAME)}<EOH>\n`;
   return head + qsos.map(q => {
     const d = new Date(q.ts), date = d.toISOString().slice(0, 10).replace(/-/g, ''), time = d.toISOString().slice(11, 19).replace(/:/g, '');   // FORK: with the seconds: 6 digits, as ADIF allows
-    const [mode, sub] = ADIF_MODES[q.mode.toUpperCase()] ?? [q.mode.toUpperCase(), ''];
-    return f('CALL', q.call) + f('QSO_DATE', date) + f('TIME_ON', time) + f('BAND', bandOfHz(q.freq) || q.band) + f('FREQ', q.freq ? (q.freq / 1e6).toFixed(6) : '') /* FORK: never 0 MHz */ + f('MODE', mode) + f('SUBMODE', sub) + f('RST_SENT', q.rstS) + f('RST_RCVD', q.rstR) + f('NAME', q.name) + f('QTH', q.qth) + f('GRIDSQUARE', q.grid) + f('COUNTRY', q.country) + f('COMMENT', q.notes) + f('STATION_CALLSIGN', myCall) + f('MY_GRIDSQUARE', myGrid) + '<EOR>';
+    const [mode, sub] = adifMode(q.mode);   // FORK: adif.ts
+    return f('CALL', q.call) + f('QSO_DATE', date) + f('TIME_ON', time) + f('BAND', bandOfHz(q.freq) || q.band) + f('FREQ', q.freq ? (q.freq / 1e6).toFixed(6) : '') /* FORK: never 0 MHz */ + f('MODE', mode) + f('SUBMODE', sub) + f('RST_SENT', q.rstS) + f('RST_RCVD', q.rstR) + f('NAME', q.name) + f('QTH', q.qth) + f('GRIDSQUARE', q.grid) + f('COUNTRY', q.country) + f('COMMENT', q.notes) + f('STATION_CALLSIGN', q.stn ?? myCall) + f('MY_GRIDSQUARE', q.stnGrid ?? (q.stn && q.stn !== myCall ? '' : myGrid)) /* FORK: an imported contact keeps the station that made it */ + '<EOR>';
   }).join('\n') + '\n';
 }
 export function fromAdif(text: string): Qso[] {
-  const body = text.includes('<EOH>') ? text.slice(text.indexOf('<EOH>') + 5) : text;
   const out: Qso[] = [];
-  for (const rec of body.split(/<EOR>/i)) {
-    const fields: Record<string, string> = {};
-    const re = /<([A-Za-z_]+):(\d+)(?::[^>]*)?>/g; let m: RegExpExecArray | null;
-    while ((m = re.exec(rec))) { const k = m[1].toUpperCase(), n = Number(m[2]); fields[k] = rec.substr(m.index + m[0].length, n); }
+  for (const fields of adifRecords(text)) {   // FORK: adif.ts
     if (!fields.CALL) continue;
     const date = fields.QSO_DATE ?? '19700101', time = (fields.TIME_ON ?? '0000').padEnd(6, '0');
     const ts = Date.UTC(Number(date.slice(0, 4)), Number(date.slice(4, 6)) - 1, Number(date.slice(6, 8)), Number(time.slice(0, 2)), Number(time.slice(2, 4)), Number(time.slice(4, 6)));
-    const mode = fields.SUBMODE || fields.MODE || '';
-    const hz = Math.round(Number(fields.FREQ) * 1e6), freq = hz > 0 ? hz : 0, band = bandOfHz(freq) ? undefined : (fields.BAND ?? '').trim().toLowerCase() || undefined;   // FORK
-    out.push({ id: `${ts}-${fields.CALL}`, call: fields.CALL.toUpperCase(), ts: ts || 0 /* FORK: a date nobody can read */, freq, band, mode: mode === 'SSB' ? 'USB' : mode /* FORK: FM stays FM, as LOG IT writes it */, rstS: fields.RST_SENT ?? '', rstR: fields.RST_RCVD ?? '', name: fields.NAME ?? '', qth: fields.QTH ?? '', grid: fields.GRIDSQUARE ?? '', notes: fields.COMMENT ?? fields.NOTES ?? '', country: fields.COUNTRY });
+    const mode = modeFrom(fields.MODE, fields.SUBMODE);   // FORK: adif.ts
+    const hz = Math.round(Number((fields.FREQ ?? '').trim().replace(',', '.')) * 1e6), freq = hz > 0 ? hz : 0, band = bandOfHz(freq) ? undefined : (fields.BAND ?? '').trim().toLowerCase() || undefined;   // FORK
+    out.push({ id: `${ts}-${fields.CALL.trim()}`, call: fields.CALL.trim().toUpperCase(), ts: ts || 0 /* FORK: a date nobody can read */, freq, band, mode /* FORK: as the file has it: FM stays FM, SSB stays SSB */, rstS: fields.RST_SENT ?? '', rstR: fields.RST_RCVD ?? '', name: (fields.NAME ?? '').trim(), qth: (fields.QTH ?? '').trim(), grid: (fields.GRIDSQUARE ?? '').trim(), notes: fields.COMMENT ?? fields.NOTES ?? '', country: fields.COUNTRY,
+      ...(fields.STATION_CALLSIGN?.trim() ? { stn: fields.STATION_CALLSIGN.trim().toUpperCase() } : {}), ...(fields.MY_GRIDSQUARE?.trim() ? { stnGrid: fields.MY_GRIDSQUARE.trim() } : {}) /* FORK */ });
   }
   return out;
 }

@@ -1897,3 +1897,10 @@ for "or later" first.
   a crash or a lost sample: meters, Bluetooth, Wi-Fi, LTE cells, PTC, DECT and HD Radio station information decoded; 5G NR, HFDL and JS8 heard nothing. **Mended: Bluetooth levels** (`web/src/dsp/btle.ts`;
   `web/test/btle.roundtrip.test.ts`): a device's level was the loudest sample of the whole buffer its packet came in, so nearly every device read 0 dB; it is now the packet's own average power. Still open:
   Dispatch listed six DMR calls of one to two seconds with no talkgroup around 468 MHz; a recording has to show whether they were calls.
+- **Ham Radio: what was heard comes first** (`web/src/ui/digi-groups.ts`, `ui/tidy.ts`, `ftx-row.ts`; `web/test/digi-groups.test.ts`, `ftx-row.test.ts`): on a wide screen DIGITAL showed forty mode buttons and every mode's options, with the
+  decodes 800 px further down. The modes are now behind one button that names the one picked, only its own options show, and the decodes take the rest of the column. A decode says the sender's country, distance and direction (its
+  grid, now or from an earlier line) and whether the logbook has it: worked on this band, or a new country. Phones keep their layout. Verified: real FT8 recordings (ft8_lib, MIT) played through the whole page.
+- **Logbook: files from other programs** (`web/src/adif.ts`, `callsign.ts`, `logbook.ts`; `web/test/adif.test.ts`, `logbook.test.ts`): plain SSB was imported as USB, so every such 40 and 80 m contact went out again on the wrong sideband; FT4, JS8,
+  Q65 and the PSK modes went out under names ADIF does not list as modes (now ADIF 3.1.6: MFSK / FT4, PSK / PSK63). Lengths counted in bytes, lowercase tags and tags inside comments are read right, and an imported contact keeps the
+  callsign and grid it was made with. A contact's time, frequency and mode can be typed or corrected (CHANGE, or tap a contact). The map is beside the list on a wide screen. Verified: made-up files in the shapes of WSJT-X, LoTW and QRZ.
+  Not done: fields the logbook has no place for (QSL dates, contest numbers) are still left out of an export, so keep the original file. Still to try: a real log.

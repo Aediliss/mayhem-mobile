@@ -35,7 +35,7 @@ import { antennaFor, loadAntennas, addComet, STARTER_ANTENNAS, type MyAntenna } 
 import { drawWhip, whipLine, WHIP_MINI, WHIP_BOX } from './ui/whip-picture.js';   // FORK: your antenna, drawn at the length to set it to
 import { startHereHtml, wireStartHere, setStartHere, tickStartHere } from './ui/start-here.js';   // FORK: Start here card on Home
 import { launcherHtml, mountLauncher } from './ui/launcher-view.js';   // FORK: the grouped Home
-import { digiGroupsHtml, digiRxMode } from './ui/digi-groups.js';   // FORK: Ham Radio → DIGITAL under headings
+import { digiGroupsHtml, digiRxMode, digiMark } from './ui/digi-groups.js';   // FORK: Ham Radio → DIGITAL under headings
 import { Scope, WF_ICON, centredLabels, rangeLabels, rowToSpec, setWaterfallLut } from './scope.js';
 import { btleChannelFreq } from './dsp/btle.js';
 import { WIDE_CENTRE, WIDE_RATE } from './dsp/blewide.js';   // FORK: BLE long range
@@ -69,7 +69,7 @@ import { FileRadio, speedLabel } from './fileradio.js';   // FORK: play recordin
 import { NETRF_SILENT } from './netrf.js';   // FORK: a HackRF on an iPhone's USB-C port
 import { PiRadio, isPiDevice, piDevice, piHost, piNameOf } from './piradio.js';   // FORK: a radio on a Raspberry Pi (pi/)
 import { openIqSource } from './filesrc/open.js';   // FORK
-import { LOG_KEY, LOG_PAGE, qsoBand, qsoFreq, storeLog, saveFailText, mergeUnsaved, uniqueIds, importContacts, searchLog, type SaveFail } from './logbook.js';   // FORK
+import { LOG_KEY, LOG_PAGE, qsoBand, qsoFreq, storeLog, saveFailText, mergeUnsaved, uniqueIds, importContacts, searchLog, whenText, readTyped, type Typed, type SaveFail } from './logbook.js';   // FORK
 import { AudioRadio, type AudioSource } from './audioradio.js';   // FORK: audio in (Phase 1)
 import { VoiceRecorder } from './voice/recorder.js';   // FORK: voice recording (Phase 1)
 import { bindVoiceSettings, voiceSettingsHtml } from './voice/ui.js';   // FORK
@@ -211,6 +211,7 @@ import { decodeDownlink, type UatTarget } from './dsp/uat/traffic.js';
 import { mmsiInfo, shipTypeName, navStatusName, atonTypeName } from './ais-info.js';
 import { BANDS, NON_HAM, bandOf, segmentOf, repeaterInput, serviceTitle } from './bands.js';
 import { ftxContact } from './ftx-line.js';   // FORK
+import { FTX_HEAD, ftxRowHtml, whoIs, workedIn } from './ftx-row.js';   // FORK
 import { bandNote, bandMark, bandShadeInit, bandStamp, shadeBands } from './ui/band-shade.js';   // FORK: the band report
 import { HOP_DRAIN_MS, HOP_LOOK_MS, bandHops, bandPick, channelScore, dialStays, fmGridParity, hopMiddles, recordView, viewScores } from './band-look.js';
 import { BANDS as LORA_BANDS, localeRegion /* FORK: FM */, stepDown as loraStepDown, MESHCORE as LORA_MESHCORE } from './dsp/lora/plan.js';
@@ -2606,7 +2607,7 @@ function render(app: AppId | null): void {
   window.scrollTo(0, 0);
   // every app shares this one scroller; a new app opens at its top, not where the last one was left (a redraw of
   // the same app keeps its place)
-  if (app) { tidy(view, app); if (app === 'sat') geo?.invalidate(); }   // FORK: setup rows behind one button on a wide screen (ui/tidy.ts)
+  if (app) { tidy(view, app); if (app === 'sat' || app === 'ham') geo?.invalidate(); }   // FORK: setup rows behind one button on a wide screen (ui/tidy.ts)
   shadeBands(view);   // FORK: the band report
   if (app !== renderedApp) view.scrollTop = 0;
   renderedApp = app;
@@ -3125,6 +3126,7 @@ function digiSend(): void {
   }
   // FORK: end
   const ftc = q('#ft8-clock'); if (ftc) ftc.textContent = '';
+  digiMark($('view'), g.mode);   // FORK: a wide screen shows only what this mode uses
 }
 /** The DMR panel: what the decoder is locked to and who is talking on each time slot. */
 function refreshDmr(): void {
@@ -3152,9 +3154,15 @@ function refreshP25(): void {
   call.classList.toggle('voice', !stale && (s.duid === 0x5 || s.duid === 0xa));
   call.innerHTML = `<b>${esc(s.frame || '—')}${s.encrypted ? ' · 🔒 ENCRYPTED' : ''}</b><span>${esc(who)}</span><span class="dim">${stale ? 'idle' : 'receiving'}${s.lcf ? ` · LCF ${s.lcf.toString(16)}` : ''}</span>`;
 }
+/** FORK: the decodes with where each station is and whether the logbook has it, where there is room (ftx-row.ts). */
+function ftxRows(rows: typeof state.ham.digi.ft8): string {
+  if (!matchMedia(TIDY_WIDE).matches) return rows.map(ft8RowHtml).join('');
+  const h = state.ham, m = h.digi.mode, o = { beacon: m === 'wspr' || m === 'fst4w', dial: h.freq, me: myLatLon(), worked: workedIn(h.log.entries), gridOf: (c: string) => hamSpots.get(`ft8:${c}`)?.grid ?? '' };
+  return FTX_HEAD + rows.map((r, i) => ftxRowHtml(r, i, whoIs(r, o), U.fmtDist)).join('');
+}
 function refreshFt8(): void {
   const g = state.ham.digi, el = q('#ft8-list'); if (!el) return;
-  el.innerHTML = g.ft8.length ? g.ft8.slice(0, 60).map(ft8RowHtml).join('') : g.mode === 'msk144' ? '<div class="empty">MSK144 decodes each meteor ping (a fraction of a second of signal) as it comes — tune a calling frequency below in USB (1500 Hz audio) · 6 m and 2 m suit a HackRF or an RTL-SDR with a vertical or a small Yagi; pings are best around dawn and during showers · tap a decode to log the station</div>' /* FORK: MSK144 */ : g.mode === 'q65' ? '<div class="empty">Q65 decodes after each T/R period, signals 200-3000 Hz (echoes up to 5.5 s late for EME) · set the period and submode the band uses · tap a decode to log the station</div>' /* FORK: Q65 */ : g.mode === 'jt9' ? '<div class="empty">JT9 decodes 53 s into each minute, signals 200-2700 Hz (on WSJT-X\'s shared JT65 / JT9 dials JT9 usually sits above JT65) · tap a decode to log the station</div>' /* FORK: JT9 */ : g.mode === 'jt65' ? '<div class="empty">JT65 decodes 52 s into each minute, signals 200-2700 Hz · tune a JT65 dial below in USB (most HF activity is JT65A) · tap a decode to log the station</div>' /* FORK: JT65 */ : g.mode === 'fst4' ? '<div class="empty">FST4 decodes at the end of each period (choose it above: 15 s to 30 min) within 100 Hz of the Rx frequency · mostly on 2200 m and 630 m, where the long periods dig signals out far below the noise · tap a decode to log the station</div>' /* FORK: FST4 */ : g.mode === 'fst4w' ? '<div class="empty">FST4W beacons decode at the end of each period (120 s to 30 min, chosen above), a few dB below WSPR\'s floor — tune a WSPR dial below (USB; 1400-1600 Hz up) · each line is call, grid, transmit power in dBm (a hashed call has none) · HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter</div>' /* FORK: FST4W */ : g.mode === 'wspr' ? '<div class="empty">WSPR beacons decode 115 s into each even UTC minute — tune a WSPR dial below (USB; the beacons are 1400-1600 Hz up) · each line is call, grid, transmit power in dBm · HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter</div>' /* FORK: WSPR */ : g.mode === 'ft4' ? '<div class="empty">FT4 decodes appear every 7.5 s — tune a band\'s FT4 frequency in USB (the buttons below) · tap a decode to log the station</div>' /* FORK: FT4 */ : '<div class="empty">FT8 decodes appear every 15 s — tune a band\'s FT8 frequency in USB (the FT8 chip does that) · tap a decode to log the station</div>';
+  el.innerHTML = g.ft8.length ? ftxRows(g.ft8.slice(0, 60)) /* FORK: was ft8RowHtml, which phones keep */ : g.mode === 'msk144' ? '<div class="empty">MSK144 decodes each meteor ping (a fraction of a second of signal) as it comes — tune a calling frequency below in USB (1500 Hz audio) · 6 m and 2 m suit a HackRF or an RTL-SDR with a vertical or a small Yagi; pings are best around dawn and during showers · tap a decode to log the station</div>' /* FORK: MSK144 */ : g.mode === 'q65' ? '<div class="empty">Q65 decodes after each T/R period, signals 200-3000 Hz (echoes up to 5.5 s late for EME) · set the period and submode the band uses · tap a decode to log the station</div>' /* FORK: Q65 */ : g.mode === 'jt9' ? '<div class="empty">JT9 decodes 53 s into each minute, signals 200-2700 Hz (on WSJT-X\'s shared JT65 / JT9 dials JT9 usually sits above JT65) · tap a decode to log the station</div>' /* FORK: JT9 */ : g.mode === 'jt65' ? '<div class="empty">JT65 decodes 52 s into each minute, signals 200-2700 Hz · tune a JT65 dial below in USB (most HF activity is JT65A) · tap a decode to log the station</div>' /* FORK: JT65 */ : g.mode === 'fst4' ? '<div class="empty">FST4 decodes at the end of each period (choose it above: 15 s to 30 min) within 100 Hz of the Rx frequency · mostly on 2200 m and 630 m, where the long periods dig signals out far below the noise · tap a decode to log the station</div>' /* FORK: FST4 */ : g.mode === 'fst4w' ? '<div class="empty">FST4W beacons decode at the end of each period (120 s to 30 min, chosen above), a few dB below WSPR\'s floor — tune a WSPR dial below (USB; 1400-1600 Hz up) · each line is call, grid, transmit power in dBm (a hashed call has none) · HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter</div>' /* FORK: FST4W */ : g.mode === 'wspr' ? '<div class="empty">WSPR beacons decode 115 s into each even UTC minute — tune a WSPR dial below (USB; the beacons are 1400-1600 Hz up) · each line is call, grid, transmit power in dBm · HF needs a HackRF (1 MHz and up) or an RTL-SDR with direct sampling or an upconverter</div>' /* FORK: WSPR */ : g.mode === 'ft4' ? '<div class="empty">FT4 decodes appear every 7.5 s — tune a band\'s FT4 frequency in USB (the buttons below) · tap a decode to log the station</div>' /* FORK: FT4 */ : '<div class="empty">FT8 decodes appear every 15 s — tune a band\'s FT8 frequency in USB (the FT8 chip does that) · tap a decode to log the station</div>';
   qa<HTMLElement>('[data-ft8i]', el).forEach(row => row.onclick = () => { const r = g.ft8[Number(row.dataset.ft8i)]; if (!r) return; const beacon = g.mode === 'wspr' || g.mode === 'fst4w'; logPrefill({ ...ftxContact(r.text, r.snr, beacon, state.ham.station.call.trim()) /* FORK: the call after CQ TEST, RR73 is no grid, your report is how strong you heard them */, mode: g.mode === 'auto' ? 'FT8' : g.mode.toUpperCase(), notes: r.text }); });
 }
 let ft8Timer = 0;
@@ -3364,7 +3372,7 @@ function renderHam(view: HTMLElement): void {
         <div class="hamline"><span id="digi-status" class="seg">${g.mode === 'off' ? 'pick a decoder' : g.mode.toUpperCase()}</span><span id="ham-tone" class="sq" hidden></span></div>
         <div id="scope" class="panel"></div></section>
       <section class="controls">${tabs}
-        ${digiGroupsHtml(DIGI_TILES, ([m, sub]) => `<button class="tl" data-digi="${m}"><b>${m.toUpperCase()}</b><small>${sub}</small></button>`) /* FORK: the modes under headings (ui/digi-groups.ts) */}
+        <div id="digi-modes">${digiGroupsHtml(DIGI_TILES, ([m, sub]) => `<button class="tl" data-digi="${m}"><b>${m.toUpperCase()}</b><small>${sub}</small></button>`) /* FORK: the modes under headings (ui/digi-groups.ts), in one box that a wide screen folds away */}</div>
         <div class="ctlrow"><span class="rl">MODE</span>${segHtml((['USB', 'LSB', 'CW', 'NFM'] as const).map(m => `<button data-hmode="${m}">${m}</button>`))}<button id="digi-log" class="tog" title="to the logbook, with the frequency, mode and time">LOG</button>${'' /* FORK */}<button id="digi-clear" class="ib" title="clear" aria-label="clear">${CLEAR_SVG}</button></div>
         <div id="p25-panel" hidden><div class="caption">P25 · <span id="p25-head">searching for sync</span></div>
           <div class="panel dmrslot" id="p25-call"></div></div>
@@ -3379,7 +3387,7 @@ function renderHam(view: HTMLElement): void {
         <div class="caption">TEXT</div><pre id="digi-text" class="panel digitext">${esc(g.text) /* FORK: text off the air is never markup */}</pre>
         ${wefaxTilesHtml() + hamdrmPanelHtml() + '<div id="ft-opts"></div>' /* FORK: WEFAX stations, digital SSTV, FST4 / Q65 / JT65 options */}
         <div id="sstv-panel" hidden>${imgPanelHtml()}${hsHtml(`<div class="tiles wide">${[['20m 14.230', 14_230_000, 'USB'], ['20m 14.233', 14_233_000, 'USB'], ['10m 28.680', 28_680_000, 'USB'], ['40m 7.171', 7_171_000, 'LSB'], ['ISS 145.800', 145_800_000, 'NFM']].map(([l, f, md]) => `<button class="tl" data-sstvf="${f}" data-sstvm="${md}"><b>${String(l).split(' ')[1]}</b><small>SSTV · ${String(l).split(' ')[0]} ${md}</small></button>`).join('')}</div>`)}</div>
-        <div id="ft8-panel"><div class="caption">FT8 · <span id="ft8-clock"></span> · UTC  SNR  DT  Hz  message</div><div id="ft8-list" class="panel list"></div>
+        <div id="ft8-panel"><div class="caption">FT8 · <span id="ft8-clock"></span><span class="ft8-cols"> · UTC  SNR  DT  Hz  message</span>${'' /* FORK: its own span: the wide list has headings */}</div><div id="ft8-list" class="panel list"></div>
           ${hsHtml(`<div class="tiles">${Object.entries(FT8_DIALS).map(([l, f]) => `<button class="tl" data-ft8f="${f}"><b>${l}</b><small>${(f / 1e6).toFixed(3)}</small></button>`).join('')}</div>`)}</div>
       </section>`;
     scope = attach(tunableScope('scope', 200));
@@ -3807,7 +3815,19 @@ function logWhen(): string {
   const h = state.ham, d = h.log.draft, hz = d.freq || h.freq, at = new Date(d.ts || Date.now()).toISOString(), day = at.slice(0, 10) === new Date().toISOString().slice(0, 10) ? '' : `${at.slice(0, 10)} `;
   return `${d.ts ? 'heard' : 'now'} · ${day}${at.slice(11, 16)}z · ${(hz / 1e6).toFixed(4)} MHz · ${d.mode || logModeNow()} · ${bandOfHz(hz) || 'out of band'}`;
 }
+/** FORK: the contact's own time, frequency and mode: a row that opens with CHANGE, and by itself for a contact already logged. */
+let logTyped: Typed = { when: '', mhz: '', mode: '' };
+const logBox = (id: string): string => (q(id) as HTMLInputElement | null)?.value ?? '';
+const logOwn = () => readTyped(logTyped, q('#q-own')?.hidden === false ? { when: logBox('#q-ts'), mhz: logBox('#q-mhz'), mode: logBox('#q-mode') } : logTyped);
+function logOwnShow(on: boolean): void {
+  const row = q('#q-own'), b = q('#q-more'); if (!row || !b) return;
+  const h = state.ham, d = h.log.draft, x = h.log.editing ? h.log.entries.find(e => e.id === h.log.editing) : undefined, hz = x ? x.freq : d.freq || h.freq;
+  row.hidden = !on; b.hidden = !!x; b.setAttribute('aria-expanded', String(on));
+  logTyped = { when: whenText(x ? x.ts : d.ts || Date.now()), mhz: hz ? String(hz / 1e6) : '', mode: x ? x.mode : d.mode || logModeNow() };
+  for (const [id, v] of [['#q-ts', logTyped.when], ['#q-mhz', logTyped.mhz], ['#q-mode', logTyped.mode]]) { const i = q(id) as HTMLInputElement | null; if (i) i.value = v; }
+}
 function logDraftFromForm(): void {
+  if (!state.ham.log.editing) Object.assign(state.ham.log.draft, logOwn().set);   // FORK
   const d = state.ham.log.draft, v = (id: string) => (q(id) as HTMLInputElement | null)?.value ?? '';
   const def = rstDefault(d.mode || logShown || logModeNow()), typed = (x: string) => x === def ? '' : x;   // FORK: an untouched default is not kept: another mode has another one
   d.call = v('#q-call').trim().toUpperCase(); d.rstS = typed(v('#q-rsts').trim()); d.rstR = typed(v('#q-rstr').trim()); d.name = v('#q-name').trim(); d.qth = v('#q-qth').trim(); d.grid = v('#q-grid').trim().toUpperCase(); d.notes = v('#q-notes').trim();
@@ -3816,11 +3836,14 @@ function logSave(): void {
   const h = state.ham; logDraftFromForm();
   const d = h.log.draft, call = parseCall(d.call).call;
   if (!call) { const el = q('#q-info'); if (el) el.innerHTML = '<span class="gold">a callsign, at least</span>'; return; }
+  const own = logOwn(); if (own.bad) { const el = q('#q-info'); if (el) el.innerHTML = `<span class="gold">${esc(own.bad)}</span>`; return; }   // FORK
   keepStorage();   // FORK
   const existing = h.log.editing ? h.log.entries.find(x => x.id === h.log.editing) : undefined;
   const qso: Qso = existing ?? { id: `${Date.now()}-${call}`, call, ts: d.ts || Date.now(), freq: d.freq || h.freq /* FORK */, mode: d.mode || logModeNow(), rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '' };
+  if (existing) { Object.assign(qso, own.set); if (own.set.freq) delete qso.band; }   // FORK
   Object.assign(qso, { call, rstS: d.rstS || rstDefault(qso.mode), rstR: d.rstR || rstDefault(qso.mode), name: d.name, qth: d.qth, grid: d.grid, notes: d.notes, country: h.log.info?.country ?? qso.country });
   if (!existing) h.log.entries.unshift(qso);
+  h.log.entries.sort((a, b) => b.ts - a.ts);   // FORK: a time typed by hand can put it anywhere
   const kept = saveLog(qso.id); if (!existing) { logFind = ''; const box = q('#log-find') as HTMLInputElement | null; if (box) box.value = ''; }   // FORK: the new one is in sight
   h.log.editing = ''; Object.assign(d, { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '', freq: 0, ts: 0 /* FORK */ }); h.log.info = null;
   renderLogForm(); logRefreshList();
@@ -3868,6 +3891,7 @@ function renderLogForm(): void {
   set('#q-call', d.call); set('#q-rsts', d.rstS || rstDefault(d.mode || logModeNow())); set('#q-rstr', d.rstR || rstDefault(d.mode || logModeNow())); set('#q-name', d.name); set('#q-qth', d.qth); set('#q-grid', d.grid); set('#q-notes', d.notes);
   const btn = q('#q-save'); if (btn) btn.textContent = h.log.editing ? 'SAVE CHANGES' : 'LOG IT';
   const when = q('#log-when'); if (when) when.textContent = h.log.editing ? 'editing an earlier contact' : logWhen() /* FORK */;
+  logOwnShow(!!h.log.editing);   // FORK
   logRefreshInfo();
 }
 function renderLog(view: HTMLElement, tabs: string): void {
@@ -3878,7 +3902,8 @@ function renderLog(view: HTMLElement, tabs: string): void {
       <div id="scope" class="panel"></div></section>
     <section class="controls">${tabs}
       <div class="caption">STATION · ${s.call ? `${esc(s.call)}${s.name ? ` · ${esc(s.name)}` : ''} · grid ${esc(myGrid() || '?')}` : 'set your callsign and grid in Settings'}${s.license ? ` · ${esc(s.license)}` : ''}</div>
-      <div class="caption">CONTACT · <span id="log-when"></span></div>
+      <div class="caption logwhen">CONTACT · <span id="log-when"></span>${'' /* FORK */}<button id="q-more" class="chip" aria-expanded="false" aria-controls="q-own">CHANGE</button></div>
+      <div id="q-own" class="row" hidden><input id="q-ts" class="txin" style="flex:1.6" aria-label="date and time, UTC" title="date and time, UTC" placeholder="2026-12-26 18:30" autocomplete="off" spellcheck="false"><input id="q-mhz" class="txin" aria-label="frequency, MHz" title="frequency, MHz" placeholder="MHz" inputmode="decimal" autocomplete="off"><input id="q-mode" class="txin" aria-label="mode" title="mode" placeholder="mode" autocapitalize="characters" autocomplete="off" spellcheck="false"></div>${'' /* FORK */}
       <div class="row"><input id="q-call" class="txin" style="flex:2" placeholder="CALLSIGN" autocapitalize="characters" spellcheck="false" autocomplete="off"><button id="q-lookup" class="tog">LOOKUP</button><button id="q-qrz" class="tog">QRZ ↗</button></div>
       <div id="q-info" class="panel about small"></div>
       <div class="row"><input id="q-rsts" class="txin" placeholder="RST sent"><input id="q-rstr" class="txin" placeholder="RST rcvd"><input id="q-name" class="txin" style="flex:2" placeholder="name"></div>
@@ -3901,6 +3926,7 @@ function renderLog(view: HTMLElement, tabs: string): void {
   callIn.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); void logLookup(); } };
   $('q-lookup').onclick = () => void logLookup();
   $('q-qrz').onclick = () => { const c = parseCall(callIn.value).base; if (c) window.open(`https://www.qrz.com/db/${c}`, '_blank', 'noopener'); };
+  $('q-more').onclick = () => logOwnShow($('q-own').hidden);   // FORK
   $('q-save').onclick = logSave;
   $('q-clear').onclick = () => { h.log.editing = ''; Object.assign(h.log.draft, { call: '', rstS: '', rstR: '', name: '', qth: '', grid: '', notes: '', mode: '', freq: 0, ts: 0 /* FORK */ }); h.log.info = null; renderLogForm(); logRefreshList(); };
   $('log-export').onclick = () => download(`mayhem-log-${new Date().toISOString().slice(0, 10)}.adi`, toAdif(h.log.entries, s.call, myGrid()));

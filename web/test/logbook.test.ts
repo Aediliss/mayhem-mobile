@@ -1,7 +1,7 @@
 // FORK: the logbook keeps what it says it kept, takes contacts that name only a band, and finds an old one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { storeLog, mergeUnsaved, uniqueIds, importContacts, searchLog, qsoBand, qsoFreq, LOG_KEY } from '../src/logbook.js';
+import { storeLog, mergeUnsaved, uniqueIds, importContacts, searchLog, qsoBand, qsoFreq, readTyped, whenText, LOG_KEY } from '../src/logbook.js';
 import { fromAdif, toAdif, type Qso } from '../src/callsign.js';
 
 const T = Date.UTC(2026, 11, 23, 6, 53, 23);
@@ -66,4 +66,13 @@ test('search: every word, anywhere in the contact, the oldest too', () => {
   for (const s of ['ja1', 'jose tokyo', '1999-05', 'PM95', '15m cw', 'japan', ' first  dx ']) assert.deepEqual(searchLog(log, s).map(q => q.id), ['z'], s);
   assert.equal(searchLog(log, 'ja1 40m').length, 0);
   assert.equal(searchLog(log, '  '), log);
+});
+test('a contact\'s time, frequency and mode typed by hand: only what changed, and only what can be read', () => {
+  const was = { when: whenText(T), mhz: '14.074', mode: 'FT8' }; assert.equal(was.when, '2026-12-23 06:53');
+  assert.deepEqual(readTyped(was, { ...was }), { set: {}, bad: '' });                       // the seconds of an untouched time stay
+  assert.deepEqual(readTyped(was, { when: '2026-12-24 1:05z', mhz: '7,185 MHz', mode: 'ssb' }).set, { ts: Date.UTC(2026, 11, 24, 1, 5), freq: 7_185_000, mode: 'SSB' });
+  assert.deepEqual(readTyped(was, { ...was, when: '2026-12-24 0105' }).set, { ts: Date.UTC(2026, 11, 24, 1, 5) });
+  for (const when of ['', 'yesterday', '2026-02-30 10:00', '2026-13-01 10:00', '2026-12-24 25:00', '2026-12-24 10:75']) assert.match(readTyped(was, { ...was, when }).bad, /UTC/, when);
+  for (const mhz of ['', '0', '-7', 'abc', '14.0.7']) assert.match(readTyped(was, { ...was, mhz }).bad, /MHz/, mhz);
+  assert.match(readTyped(was, { ...was, mode: ' ' }).bad, /mode/);
 });

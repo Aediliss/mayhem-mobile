@@ -13,6 +13,10 @@ export interface Page {
   label?: string;
   /** What it says while nothing in there is lit (a scan is stepping through). */
   or?: string;
+  /** A lit choice that means nothing is chosen yet: the button says [or], and the drop-down starts open. */
+  none?: string;
+  /** Choosing one of these closes the drop-down: what was chosen shows its results right away. */
+  picks?: string;
   /** What goes in the drop-down. A selector takes the whole row its match is in; '.row@1' is the second such row, '=' the match alone. */
   tuck?: string[];
   /** What stays beside the button, on its line. */
@@ -46,7 +50,8 @@ export const PAGES: Record<string, Page> = {
   sondes: { label: '@.ctlrow@2', tuck: ['.ctlrow@2', '#sd-about'], beside: ['#sd-sum'], map: true },
   sat: { label: 'Details', tuck: ['#sat-what', '#sat-how', '#sat-note', '[data-satsq]', '#sat-ptt', '#sat-rxonly'], beside: ['=#sat-track', '=#sat-log', '=#sat-refresh'], left: '#sat-map' },
   'ham-rx': { label: '@div@1', tuck: ['div@1'], beside: ['div@2'] },
-  'ham-digi': { label: 'Mode settings', tuck: ['[data-pskhz]', '[data-olivia]', '[data-ifk]', '[data-afsk]', '[data-rtty]'] },
+  'ham-digi': { label: '@#digi-modes', or: 'Pick a mode', none: 'OFF', picks: '[data-digi]', tuck: ['#digi-modes'], beside: ['[data-hmode]'] },
+  'ham-log': { left: '#log-map' },
   analyzer: { label: '@.hs@0', tuck: ['.hs@0', '.note@0'], beside: ['#an-stats'] },
   beacons: { map: true }, iridium: { map: true }, droneid: { map: true }, adsl: { map: true }, dsc: { map: true },
   // the rest
@@ -121,7 +126,11 @@ export function tidy(view: HTMLElement, app: string, wide = matchMedia(TIDY_WIDE
   view.classList.toggle('tdmap', !!p?.map);
   const div = (cls: string) => { const d = document.createElement('div'); d.className = cls; return d; };
   const under = p?.left && c.querySelector<HTMLElement>(p.left);
-  if (under) { move(under, () => v.append(under)); view.classList.add('tdleft'); }
+  if (under) {
+    const h = under.previousElementSibling as HTMLElement | null;   // its heading goes with it
+    if (h?.classList.contains('caption') && !h.id) move(h, () => v.append(h));
+    move(under, () => v.append(under)); view.classList.add('tdleft');
+  }
   if (p?.join) {
     const js = p.join.map(s => find(c, s)).filter((e): e is HTMLElement => !!e), one = div('td-join');
     if (js.length > 1) { js[0].before(one); js.forEach(e => move(e, () => one.append(e))); }
@@ -152,7 +161,7 @@ export function tidy(view: HTMLElement, app: string, wide = matchMedia(TIDY_WIDE
 
   const name = () => {
     let t = group ? labelOf((group.querySelector<HTMLElement>('.on > b') ?? group.querySelector<HTMLElement>('.on > span.on') ?? group.querySelector<HTMLElement>('.on'))?.textContent ?? '') : '';
-    if (!t) t = p.label!.startsWith('@') ? p.or ?? 'Setup' : p.label!;
+    if (!t || t === p.none) t = p.label!.startsWith('@') ? p.or ?? 'Setup' : p.label!;
     if (b.dataset.drawn !== t) { b.innerHTML = `<b></b>${CHEVRON}`; b.firstElementChild!.textContent = t; b.dataset.drawn = t; }
   };
   const show = (on: boolean) => {
@@ -162,7 +171,8 @@ export function tidy(view: HTMLElement, app: string, wide = matchMedia(TIDY_WIDE
   };
   b.onclick = () => show(panel.hidden);
   close = () => { if (!panel.hidden) { show(false); if (panel.contains(document.activeElement)) b.focus(); } };
-  name(); show(openFor === app);
+  if (p.picks) panel.addEventListener('click', e => { if ((e.target as HTMLElement).closest(p.picks!)) close?.(); });
+  name(); show(openFor === app || (!!p.none && labelOf(group?.querySelector('.on > b')?.textContent ?? '') === p.none));
   if (group) new MutationObserver(name).observe(group, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
   if (listening) return;
   listening = true;

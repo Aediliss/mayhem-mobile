@@ -67,3 +67,28 @@ export function searchLog(entries: Qso[], query: string): Qso[] {
     return words.every(w => text.includes(w));
   });
 }
+
+// ---- a contact's own time, frequency and mode, typed by hand -----------------------------------------------------------
+/** "2026-12-26 12:34" in UTC, the way logs are kept. */
+export const whenText = (ts: number): string => new Date(ts).toISOString().slice(0, 16).replace('T', ' ');
+export interface Typed { when: string; mhz: string; mode: string }
+/** What was changed in the three boxes since they were filled as [was], and the first thing in them nobody can read. */
+export function readTyped(was: Typed, now: Typed): { set: Partial<Pick<Qso, 'ts' | 'freq' | 'mode'>>; bad: string } {
+  const set: Partial<Pick<Qso, 'ts' | 'freq' | 'mode'>> = {}, same = (k: keyof Typed) => was[k].trim() === now[k].trim();
+  if (!same('when')) {
+    const m = /^(\d{4})-(\d\d?)-(\d\d?)[ T]+(\d\d?):?(\d\d)(?::?(\d\d))?\s*z?$/i.exec(now.when.trim());
+    const [y, mo, d, h, mi, s] = (m ?? []).slice(1).map(x => Number(x ?? 0)), ts = m ? Date.UTC(y, mo - 1, d, h, mi, s) : NaN, back = new Date(ts);
+    if (!m || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d || back.getUTCHours() !== h || mi > 59) return { set: {}, bad: 'time as 2026-12-26 18:30, in UTC' };
+    set.ts = ts;
+  }
+  if (!same('mhz')) {
+    const v = Number(now.mhz.trim().replace(',', '.').replace(/\s*mhz$/i, ''));
+    if (!(v > 0 && v < 300_000)) return { set: {}, bad: 'frequency in MHz, like 14.074' };
+    set.freq = Math.round(v * 1e6);
+  }
+  if (!same('mode')) {
+    const m = now.mode.trim().toUpperCase(); if (!m) return { set: {}, bad: 'a mode, like SSB or FT8' };
+    set.mode = m;
+  }
+  return { set, bad: '' };
+}
