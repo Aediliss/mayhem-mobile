@@ -1,7 +1,7 @@
 // FORK: what the wide FT8 list says about each station (ftx-row.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compass, ftxRowHtml, whoIs, workedIn } from '../src/ftx-row.js';
+import { compass, ftxListHtml, ftxRowHtml, heardWith, isBeacon, slotMs, whoIs, workedIn } from '../src/ftx-row.js';
 import { offlineInfo, type Qso } from '../src/callsign.js';
 
 const row = (text: string) => ({ utc: '121915', snr: -4, dt: 0.6, hz: 1291, text });
@@ -49,4 +49,16 @@ test('W1AW on tour: the call area and state after the slash is not a foreign pre
 
 test('text off the air is never markup', () => {
   assert.ok(!ftxRowHtml(row('<img src=x> A1A 73'), 0, null, String).includes('<img'));
+});
+
+test('a decode keeps the mode, band and time it was heard with', () => {
+  const now = Date.UTC(2026, 11, 27, 0, 1, 0);
+  assert.equal(slotMs('235945', now), Date.UTC(2026, 11, 26, 23, 59, 45)); assert.equal(slotMs('0000', now), Date.UTC(2026, 11, 27)); assert.equal(slotMs('', now), now);
+  const ft8 = heardWith([row('W0PIH KB9AVX 73')], 'FT8', 14_074_000, now)[0], wspr = heardWith([row('K1ABC FN42 37')], 'WSPR', 14_095_600, now)[0];
+  assert.equal(isBeacon(ft8), false); assert.equal(isBeacon(wspr), true);
+  const html = ftxListHtml([wspr, ft8], { mode: 'WSPR', dial: 14_095_600 }, { me: null, worked: workedIn([qso('KB9AVX', 14_074_000)]), gridOf: () => '' }, String);
+  assert.equal(html.match(/fx-on/g)?.length, 1); assert.match(html, /fx-on">FT8 · 20m</);   // named only where it changes
+  assert.match(html, /KB9AVX 73.*worked/);                                                  // the sender, though a beacon mode is on
+  const other = ftxListHtml([ft8], { mode: 'FT8', dial: 7_074_000 }, { me: null, worked: workedIn([]), gridOf: () => '' }, String);
+  assert.match(other, /fx-on">FT8 · 20m</);
 });
