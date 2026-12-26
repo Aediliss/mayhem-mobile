@@ -33,3 +33,22 @@ export function digiRxMode(digi: string, now: string): 'USB' | 'AM' | null {
   if (SIDEBAND.has(digi)) return now === 'USB' || now === 'LSB' ? null : 'USB';
   return null;
 }
+
+/** The modes whose decodes are rows in the slot list; none of them writes to the TEXT box. */
+export const LIST_MODES = new Set(['ft8', 'ft4', 'wspr', 'fst4w', 'fst4', 'jt65', 'jt9', 'q65', 'msk144']);
+/** Which option rows a mode uses. AUTO tries PSK31 and RTTY, so it keeps both. */
+const CENTRED = ['auto', 'psk31', 'psk63', 'psk125', 'qpsk31', 'olivia', 'contestia', 'mfsk16', 'mfsk32', 'dominoex', 'thor', 'hell'];
+const OPTION_ROWS: Record<string, string[]> = {
+  pskhz: CENTRED, olivia: ['olivia', 'contestia'], ifk: ['dominoex', 'thor'], afsk: ['afsk'], rtty: ['auto', 'rtty'],
+};
+/** Whether a wide screen shows a part of the page for a mode: an option row by its data attribute, or 'text'. */
+export function digiShows(part: string, mode: string): boolean {
+  if (part === 'text') return !LIST_MODES.has(mode);
+  return OPTION_ROWS[part]?.includes(mode) ?? true;
+}
+/** Marks what the mode has no use for. Only a tidied page (wide screen) hides it: .view.td .dg-off in styles.css. */
+export function digiMark(view: ParentNode, mode: string): void {
+  for (const part of Object.keys(OPTION_ROWS)) view.querySelector(`[data-${part}]`)?.closest('.ctlrow')?.classList.toggle('dg-off', !digiShows(part, mode));
+  const text = view.querySelector('#digi-text');
+  text?.classList.toggle('dg-off', !digiShows('text', mode)); text?.previousElementSibling?.classList.toggle('dg-off', !digiShows('text', mode));
+}

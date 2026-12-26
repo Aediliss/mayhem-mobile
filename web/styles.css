@@ -4247,6 +4247,7 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 .chipgrid > .chip small { color: var(--muted); font-size: 0.85em; font-weight: 400; }
 .chipgrid > .chip.on small { color: inherit; }
 /* FORK: Ham Radio → DIGITAL's group headings (ui/digi-groups.ts) */
+.logwhen > .chip { float: right; margin: -4px 0 0 8px; }
 .dgcap { margin: 12px 2px 5px; letter-spacing: 2px; }
 
 /* FORK: the antenna strip (antenna.ts): one line under the top bar, tap for the detail */
@@ -5210,6 +5211,24 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
    beside its map is about 773 x 601. The same query is TIDY_WIDE in ui/tidy.ts. */
 @media (min-width: 1000px), (min-width: 720px) and (max-height: 700px) {
   .view.td .face :is(.ftitle, .ftech, .funit, .lscale, .health) { display: none; }
+  /* Ham Radio, DIGITAL: only what the picked mode uses, and its results take the rest of the column */
+  .view.td .dg-off { display: none !important; }
+  .view.td.ham[data-tab="digi"] > .controls { display: flex; flex-direction: column; }
+  .view.td.ham[data-tab="digi"] > .controls > * { flex: none; }
+  .view.td.ham[data-tab="digi"] > .controls > #ft8-panel:not([hidden]) { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 260px; }
+  .view.td.ham[data-tab="digi"] #ft8-list { flex: 1 1 0; max-height: none; }
+  .view.td .ft8-cols { display: none; }
+  .view.td .list .li.fx { display: grid; grid-template-columns: 52px 30px 30px 40px minmax(130px, .75fr) minmax(0, 1.35fr); gap: 0 8px; align-items: baseline; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .view.td .fx > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .view.td .fx .n { text-align: right; }
+  .view.td .fx b { font-weight: 600; }
+  .view.td .fx > span { color: color-mix(in srgb, var(--ink) 72%, transparent); }
+  .view.td .fx .fx-who { text-align: right; }
+  .view.td .fx .fx-who i { font-style: normal; margin-right: 6px; color: var(--ok); }
+  .view.td .fx .fx-who i.old { color: var(--muted); }
+  .view.td .list .li.fx-head { position: sticky; top: -4px; z-index: 1; background: var(--surface); }
+  .view.td .fx-head > :is(b, span) { font-weight: 400; font-size: 10px; color: var(--muted); }
+  .view.td.ham[data-tab="digi"] > .controls:not(:has(> #ft8-panel:not([hidden]))) > #digi-text { flex: 1 1 0; max-height: none; min-height: 120px; }
   .view.td .face .readout { padding: 2px 0 0; }
   .view.td .face .freq { font-size: 40px !important; padding: 0.2em 0 0.05em; }
   .view.td .face .leds { height: 8px; margin-top: 4px; }
