@@ -1892,3 +1892,8 @@ for "or later" first.
   copies them twice into two of 4 KB, and replies have blocks of their own. The page measures the link afresh when the radio's firmware changes. Verified: the built image's own code in an emulated Cortex-M4,
   every block, header and sample checked: 20 Msps whole on a link of 42 MB/s, and the bytes left out counted exactly on one of 30. Not yet on a real HackRF. **Hardware test:** back up, TRY FASTER
   IPHONE SUPPORT, connect the iPhone, note the USB-C link line; then a computer still sees a HackRF, and ADD IPHONE SUPPORT puts the usual one back.
+- **Live tests, 26 December 2026** (HackRF Pro, upright base station antenna, late at night): FM gave call signs on 7 of 9 stations, stereo on 6 and a song with its artist by RadioText Plus on one; no
+  station clock came in the time given. Flights gave selected altitudes and headings, and autopilot modes from one aircraft, the first heard live; no advisory, real or false. Sixteen more receivers ran without
+  a crash or a lost sample: meters, Bluetooth, Wi-Fi, LTE cells, PTC, DECT and HD Radio station information decoded; 5G NR, HFDL and JS8 heard nothing. **Mended: Bluetooth levels** (`web/src/dsp/btle.ts`;
+  `web/test/btle.roundtrip.test.ts`): a device's level was the loudest sample of the whole buffer its packet came in, so nearly every device read 0 dB; it is now the packet's own average power. Still open:
+  Dispatch listed six DMR calls of one to two seconds with no talkgroup around 468 MHz; a recording has to show whether they were calls.
