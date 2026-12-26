@@ -30,7 +30,7 @@ const PAYLOADS = [1294, PAYLOAD];
 export const SPEED_RATES = [10_000_000, 12_500_000, 15_360_000, 16_000_000, 18_000_000, 20_000_000];
 const LOSS_OK = 0.002, PACE_OK = 0.95;
 /** What this phone and this radio were found to carry whole: samples a second, and the packet size that did it. */
-export interface NetRfSpeed { rate: number; payload: number; /** What stopped it there, in a sentence or two. */ note?: string }
+export interface NetRfSpeed { rate: number; payload: number; /** What stopped it there, in a sentence or two. */ note?: string; /** The firmware it was measured with, by its own name. */ fw?: string }
 export interface SpeedStore { load(): NetRfSpeed | null; save(s: NetRfSpeed): void }
 /** What one try saw: the shares the HackRF left out and that went missing after it, and how much came in the time it took. */
 interface Result { packets: number; radio: number; way: number; pace: number }
@@ -75,6 +75,8 @@ export class NetRfDevice {
   /** How long each rate is tried, ms. */
   trialMs = 600;
 
+  /** What its firmware calls itself. Another firmware is measured afresh. */
+  fw = '';
   private payload = PAYLOAD;
   private trial: Trial | null = null;
   private arrived = false;
@@ -120,9 +122,9 @@ export class NetRfDevice {
     this.net.onPacket = b => this.packet(b);
     this.opened = true;
     try {
-      await this.ask('H');
+      this.fw = new TextDecoder().decode(await this.ask('H'));
       const known = this.speeds?.load();
-      if (known) this.use(known); else if (this.speeds) await this.measure();
+      if (known && (known.fw === this.fw || (!known.fw && !/direct/.test(this.fw)))) this.use(known); else if (this.speeds) await this.measure();
     } catch (e) { this.shut(); throw e; }
   }
   async close(): Promise<void> {
@@ -233,6 +235,7 @@ export class NetRfDevice {
         this.tries.push(`HackRF link: ${note}`);
         if (best) best = { ...(best as NetRfSpeed), note };
       }
+      if (best) best = { ...(best as NetRfSpeed), fw: this.fw };
       // not even the slowest: too poor a result to keep, so the next connection measures again
       if (best) this.speeds?.save(best); else if (heard) best = { rate: NETRF_LIMITS.cleanRate!, payload: PAYLOAD };
       if (best) this.use(best);

@@ -11,7 +11,7 @@ const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
 /** NetRF's end, as netrf_net.c answers. */
 class Radio {
   /** Full: no room for an answer while it streams, as on a link at its limit. */
-  full = false;
+  full = false; name = 'NetRF';
   got: [string, number[]][] = []; deaf = 0; gone = false; seq = 0; on = false; port = 0; closed = 0;
   net: Datagrams | null = null;
   dial = async (host: string, port: number): Promise<Datagrams> => {
@@ -23,7 +23,7 @@ class Radio {
       this.got.push([c, body]);
       if (c === 'M') { this.on = body[0] === 1; this.port = body[1] << 8 | body[2]; if (this.on) this.seq = 0; }
       if (this.full && this.on && c !== 'M') return;
-      const r = c === 'T' ? this.counts() : c === 'H' ? [...new TextEncoder().encode('NetRF')] : c === 'M' ? [body[0]] : [1];
+      const r = c === 'T' ? this.counts() : c === 'H' ? [...new TextEncoder().encode(this.name)] : c === 'M' ? [body[0]] : [1];
       queueMicrotask(() => n.onPacket?.(new Uint8Array([0x4e, 0x52, 1, b[3] | 0x80, ...r])));
     } };
     return this.net = n;
@@ -175,6 +175,9 @@ test('the first connection finds the fastest rate the link carries whole, and ke
   await dev.close();
   const n = air.tried.length; await dev.open();
   assert.equal(air.tried.length, n);                     // known: not measured again
+  await dev.close();
+  air.name = 'NetRF, direct 1'; await dev.open();
+  assert.ok(air.tried.length > n);                       // other firmware: measured afresh
   await dev.close(); air.end();
 });
 

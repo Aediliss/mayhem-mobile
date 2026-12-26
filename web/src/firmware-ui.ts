@@ -6,7 +6,7 @@
 import { escapeHtml as esc } from './util/html.js';
 import { checkNetrfFpga, GOOD_FPGA, MENDED_TEXT, mendFpga, withDeaf } from './firmware-fpga.js';   // FORK
 import {
-  DFU_PID, DFU_VID, HACKRF_PID, HACKRF_VID, KIND_BOARD, MAYHEM_SERIAL_PID, NETRF_CHUNK, RELEASES_URL, WONT_BOOT_URL, ZADIG_URL,
+  DFU_PID, DFU_VID, HACKRF_PID, HACKRF_VID, KIND_BOARD, MAYHEM_SERIAL_PID, NETRF_CHUNK, NETRF_FAST /* FORK */, RELEASES_URL, WONT_BOOT_URL, ZADIG_URL,
   HackRfFlasher, checkImage, checkRestore, dfuDownload, fetchPackage, fetchVersions, identify, isTar, lpcHeaderOk, makeZip,
   netrfOffered, parseDfu, patchHrf1, unpackPpfw, versionLink, versionType, wordSum,
   type BoardKind, type Channel, type Identity, type LatestVersions, type Package,
@@ -149,6 +149,7 @@ export class FirmwareUi {
     return `${this.deviceHtml()}
       <div class="sset fw-netrf"><div class="sset-h">IPHONE SUPPORT (NETRF)</div><div class="sset-note">${netrfNote}</div><div class="fw-acts">
         ${act('netrf', 'ADD IPHONE SUPPORT', 'into the Mayhem already on this HackRF', netrf ? off : 'disabled', 'primary')}
+        ${b?.kind === 'pro' /* FORK */ ? act('netrf-fast', 'TRY FASTER IPHONE SUPPORT', 'a trial made for up to 20 Msps, not yet proven on a real HackRF. ADD IPHONE SUPPORT puts the usual one back') : ''}
         ${act('stable-netrf', `MAYHEM STABLE${v ? ' ' + esc(ver('stable')) : ''} + IPHONE SUPPORT`, b?.kind === 'one' ? 'a HackRF One has 1 MB, so stable with iPhone support may not fit, nightly does' : 'update Mayhem and add iPhone support in one write', netrf ? off || (v ? '' : 'disabled') : 'disabled')}
         ${act('nightly-netrf', `MAYHEM NIGHTLY${v ? ' ' + esc(ver('nightly')) : ''} + IPHONE SUPPORT`, 'newest Mayhem with iPhone support in one write', netrf ? off || (v ? '' : 'disabled') : 'disabled')}
       </div></div>
@@ -519,13 +520,13 @@ export class FirmwareUi {
     });
   }
 
-  private async installNetrf(): Promise<void> {
+  private async installNetrf(fast = false /* FORK */): Promise<void> {
     const n = this.need(); if (!n) return;
     await this.run(async () => {
-      const chunk = await asset(NETRF_CHUNK[n.dev.board.kind]);
+      const chunk = await asset(fast ? NETRF_FAST : NETRF_CHUNK[n.dev.board.kind]);   // FORK
       this.apps = null;
       const r = await runFlash(n.f, n.dev, {
-        label: 'your Mayhem with iPhone support', kind: 'mayhem',
+        label: fast ? 'your Mayhem with the faster iPhone support (a trial)' : 'your Mayhem with iPhone support', kind: 'mayhem',   // FORK
         build: async cur => {   // FORK: async; the FPGA file looked at first
           await checkNetrfFpga(cur); const m = await mendFpga(cur, () => asset(GOOD_FPGA)), p = patchHrf1(m.img, chunk);
           if (m.mended) this.log('The Mayhem on this HackRF Pro has an FPGA file that leaves it almost deaf: the one from June 2026 goes in its place');
@@ -698,6 +699,7 @@ export class FirmwareUi {
       case 'stable-netrf': await this.update('stable', true); break;
       case 'nightly-netrf': await this.update('nightly', true); break;
       case 'netrf': await this.installNetrf(); break;
+      case 'netrf-fast': await this.installNetrf(true); break;   // FORK
       case 'file': this.root.querySelector<HTMLInputElement>('#fw-file')?.click(); break;
       case 'backup': await this.backup(); break;
       case 'restore-view': this.view = 'restore'; this.stored = await listBackups(); this.draw(); break;

@@ -1888,3 +1888,7 @@ for "or later" first.
   USB-C link line now says why the next rate failed (left out by the HackRF, lost after it, or late) and what the cable and phone carry without the radio (NetRF's test pattern).
   Verified: `test/netrf.test.ts` with a radio that never answers while it streams, and a link of limited speed. **Hardware test:** on an iPhone at 10 Msps, retune and change gain for five
   minutes with no drop; then Radio, USB-C link, and note the whole line.
+- **A faster NetRF for the HackRF Pro, as a trial** (2026-12-26; `tools/netrf-fast/`, TRY FASTER IPHONE SUPPORT in the Firmware tool): the DMA writes samples straight into four 8 KB USB blocks, where NetRF
+  copies them twice into two of 4 KB, and replies have blocks of their own. The page measures the link afresh when the radio's firmware changes. Verified: the built image's own code in an emulated Cortex-M4,
+  every block, header and sample checked: 20 Msps whole on a link of 42 MB/s, and the bytes left out counted exactly on one of 30. Not yet on a real HackRF. **Hardware test:** back up, TRY FASTER
+  IPHONE SUPPORT, connect the iPhone, note the USB-C link line; then a computer still sees a HackRF, and ADD IPHONE SUPPORT puts the usual one back.
