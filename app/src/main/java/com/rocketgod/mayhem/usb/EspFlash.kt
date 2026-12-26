@@ -286,12 +286,19 @@ object EspFlash {
                 Diag.log("esp flasher: UART at 460800 baud")
             } catch (e: Exception) {
                 Diag.log("esp flasher: 460800 didn't hold (${e.message}) — staying at 115200")
-                l.setBaud(115_200); fastBaud = false
-                drainQuiet()
-                classicBootloaderReset(50L); drainQuiet()
-                for (i in 0 until 5) if (trySync()) break
-                readReg(CHIP_DETECT_MAGIC_REG)
+                dropToSlowBaud()
             }
+        }
+
+        /** Drop back to the ROM's default 115200 and re-sync in the bootloader. Used when 460800 syncs but a
+         *  longer transfer (the erase) drops bytes; the CH340 and a marginal cable are reliable at the slower rate. */
+        private fun dropToSlowBaud() {
+            val l = link ?: return
+            l.setBaud(115_200); fastBaud = false
+            drainQuiet()
+            classicBootloaderReset(50L); drainQuiet()
+            for (i in 0 until 5) if (trySync()) break
+            readReg(CHIP_DETECT_MAGIC_REG)
         }
 
         /**
@@ -308,10 +315,11 @@ object EspFlash {
             val comp = deflate(image)
             val blocks = (comp.size + BLOCK - 1) / BLOCK
             val eraseSize = (image.size + BLOCK - 1) / BLOCK * BLOCK
-            try {
+            fun spiSetup() {
                 checked(0x0D, words(0, 0))                                     // SPI_ATTACH
                 checked(0x0B, words(0, FLASH_SIZE, 0x10000, 0x1000, 0x100, 0xFFFF))   // SPI_SET_PARAMS
-            } catch (e: Exception) { throw FlashError("The board's flash didn't respond. Try again.") }
+            }
+            try { spiSetup() } catch (e: Exception) { throw FlashError("The board's flash didn't respond. Try again.") }
 
             onProgress(Stage.ERASING, null)
             // FLASH_DEFL_BEGIN erases the whole target region before it acks, and the classic ESP32 ROM loader (no
@@ -322,7 +330,20 @@ object EspFlash {
             try {
                 checked(0x10, words(eraseSize, blocks, BLOCK, at), timeoutMs = eraseMs)   // FLASH_DEFL_BEGIN, ESP32 takes 4 words
             } catch (e: FlashError) { throw e
-            } catch (e: Exception) { throw FlashError("Erase failed. Try again.") }
+            } catch (e: Exception) {
+                // A board often syncs cleanly at 460800 but drops bytes during the long, line-quiet ROM erase (a
+                // marginal cable or a hub shows up right here). If we were running fast, fall back to the ROM default
+                // 115200, re-attach the flash and erase once more before giving up. The writes below then run at
+                // whatever baud we settled on, so a slower-but-reliable link still finishes the flash.
+                if (!fastBaud) throw FlashError("Erase failed. Try again.")
+                Diag.log("esp flasher: erase failed at 460800 (${e.message}), retrying at 115200")
+                try {
+                    dropToSlowBaud()
+                    spiSetup()
+                    checked(0x10, words(eraseSize, blocks, BLOCK, at), timeoutMs = eraseMs)
+                } catch (e2: FlashError) { throw e2
+                } catch (e2: Exception) { throw FlashError("Erase failed. Try again.") }
+            }
 
             Diag.log("esp flasher: writing ${image.size} bytes at 0x0 (${comp.size} compressed, $blocks blocks)")
             val inflater = java.util.zip.Inflater()
