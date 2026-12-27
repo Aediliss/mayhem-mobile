@@ -58,7 +58,7 @@ export const TIPS: [string, string][] = [
   ['Mute', 'MUTE in the top bar silences Mayhem from any screen.'],
   ['Gain', 'AGC sets the gain for you. To set it by hand, tap the gain pill on any app\'s card, or RADIO in Settings: gain, bias tee and everything else the radio can do. A HackRF starts at LNA 24 / VGA 24 with the amp off (the amp overloads strong FM); ADS-B uses Mayhem\'s LNA 32 / VGA 32 with the amp on.'],
   ['Maps', 'ADS-B, AIS and APRS plot on OpenStreetMap; each map follows the traffic until you drag, and ⌖ re-arms it. Allow location so the map centers on you.'],
-  ['Squelch and scan', 'Squelch gates audio against a tracked noise floor; SCAN in Audio hops your FAVES and holds where the squelch opens.'],
+  ['Squelch and scan', 'Squelch gates audio against a tracked noise floor; SCAN in Audio goes through your FAVES or an imported list, every channel within the span at once, and stops where the squelch opens.'],
   ['Captures', 'Capture records signed 8-bit IQ with a .txt sidecar; download both for SDR#, GNU Radio or a drive.'],
   ['Windows', 'Bind the HackRF to the WinUSB driver (Zadig), the same step hackrf_transfer needs; libusbK and libusb-win32 bindings hide it from the browser.'],
   ['macOS', 'Nothing to install: just close any other SDR program that has the HackRF open.'],
