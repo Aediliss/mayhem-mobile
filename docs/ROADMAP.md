@@ -1917,3 +1917,10 @@ for "or later" first.
   radio's own spikes. Moments when a strong transmitter overloads the radio are counted, left out of the levels, and its frequency named when it is in a band visited. The gain steps down where a band clips and up
   where the radio's noise is under about one count. Verified: made-up signals, and whole runs in Chrome on a simulated HackRF (about 90 s), one of them 28 dB deaf. Not yet run on a real radio, and an RTL-SDR not
   even simulated in the browser. To try, receive only: a run on the usual antenna, one with none, one with a different antenna, and the same antenna twice (most bands should read "same").
+- **Names on the waterfall, and your own frequency lists** (`web/src/channels.ts` the stored lists, `channels-read.ts` the importers, `signal-names.ts` what is known where, `channels-ui.ts` Settings → CHANNELS AND NAMES; drawn by `scope.ts`;
+  `web/test/channels.test.ts`): every tunable waterfall names what is known to be in view, bright when a signal is on it; a tap on a name tunes to it. Your own lists, favorites and MY REPEATERS come first, then the Wichita-area data in `local/`
+  (only within 100 miles, or when the device has not said where it is), then common US channels. Imports CHIRP, PortaPack FREQMAN, SDR++, SDR#, Gqrx, RadioReference and any CSV with a frequency column. `scanLists()` is the one list other features read.
+  Verified: made-up files in each format, and made-up recordings of FM, airband and 2 m through the whole page on a phone and a wide screen. Not done: the sweep screens (Spectrum, Looking Glass) have no names.
+  **Hardware test:** in Audio, FM: the names sit on the stations; AIR: a tower lights up when it talks; import a real file from each program you use (RadioReference's own columns were not checked against a real download).
+- **JS8 map: the first heartbeat counts** (`web/src/js8-ui.ts`; `web/test/js8-station.test.ts`): a heartbeat is a whole message in one frame, and it was read before its station was on the list, so the grid of a station heard for the first time was lost and
+  the map stayed empty until it was heard again. Found live on 40 m, 26 December 2026.

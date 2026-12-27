@@ -9,6 +9,7 @@
  */
 
 import { wfLut } from './wf-palette.js';
+import { placeTags } from './signal-names.js';   // FORK: names on the waterfall
 
 export type AxisLabel = [number, string];
 
@@ -47,7 +48,13 @@ export interface ScopeOpts {
   labelAt?: (frac: number, zoom?: number) => string;
   /** Device pixels of waterfall height per pushed row (CSS px, scaled by dpr). Sweeps push one row per sweep, so they use ~3. */
   rowPx?: number;
+  /** FORK: the names to draw over the waterfall, as fractions of the full span. The same array until something changed. */
+  names?: () => readonly ScopeName[];
+  /** FORK: a name was tapped. */
+  onName?: (n: ScopeName) => void;
 }
+/** FORK: a name on the waterfall: where, how wide its signal is (both of the full span), and whose it is (0 the user's own; higher gives way first). */
+export interface ScopeName { frac: number; width: number; text: string; rank: number; hz: number; mode: string }
 
 /**
  * A box over the waterfall history: from `t0` to `t1` (performance.now() milliseconds, the clock the rows are stamped
@@ -103,6 +110,10 @@ export class Scope {
   private signals: { frac: number; val: number; text: string }[] | null = null;
   /** Boxes over the history (the Analyzer's captured bursts): when, where, and in what color. */
   private marks: ScopeMark[] = [];
+  /** FORK: the name tags as last laid out (canvas pixels), and what that layout was for. */
+  private tags: { n: ScopeName; x: number; left: number; w: number; row: number; live: boolean; text: string }[] = [];
+  private tagsFor: unknown[] = []; private tagsAt = 0; private tagTop = 0; private tagH = 0;
+  private readonly names?: () => readonly ScopeName[];
   private prefix = new Float64Array(0);
   private smooth = new Float32Array(0);
   private stamps: Float64Array;
@@ -159,6 +170,7 @@ export class Scope {
     this.peak = new Float32Array(this.cols);
     this.stamps = new Float64Array(this.rows);
     this.labelAt = opts.labelAt;
+    this.names = opts.names;   // FORK
     this.adjustable = !!opts.onChannel;
     // Floor, not round: at a fractional device ratio (1.5 on a 150% display or browser zoom) rounding 1×1.5 up
     // to 2 device pixels per row halved the waterfall's history and drew it chunky. Flooring keeps one device
@@ -225,6 +237,7 @@ export class Scope {
     // A two-finger drag on a view that is already showing everything: the host slides the span instead.
     let spanDrag = false, spanDelta = 0;
     let edge: 'lo' | 'hi' | null = null;
+    let onTag: ScopeName | null = null;   // FORK: the name tag pressed
     // which channel edge (if any) is under the pointer: within 8 css px of the shaded band's side
     const edgeHit = (clientX: number): 'lo' | 'hi' | null => {
       if (this.channel === null || !opts.onChannel) return null;
@@ -252,7 +265,9 @@ export class Scope {
       edge = edgeHit(ev.clientX);
       if (edge) return;                                                // dragging a filter edge, not tuning
       if (!opts.onTap) return;
-      active = true; show(dispFrac(ev.clientX));
+      active = true;
+      onTag = opts.onName ? this.nameAt(ev.clientX, ev.clientY) : null;   // FORK: pressing a name shows its frequency; sliding off it tunes as ever
+      show(onTag ? (onTag.frac - this.start) * this.zoom : dispFrac(ev.clientX));
     };
     const move = (ev: PointerEvent) => {
       if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, ev.clientX);
@@ -279,6 +294,8 @@ export class Scope {
         return;
       }
       if (pointers.size === 0) { const h = edgeHit(ev.clientX); (ev.currentTarget as HTMLElement).style.cursor = h ? 'ew-resize' : opts.onTap ? 'crosshair' : 'default'; }
+      if (active && onTag && this.nameAt(ev.clientX, ev.clientY) === onTag) return;   // FORK
+      onTag = null;   // FORK
       if (active) show(dispFrac(ev.clientX));
     };
     const up = (ev: PointerEvent) => {
@@ -288,6 +305,7 @@ export class Scope {
       if (panning) { if (pointers.size === 0) panning = false; return; }
       if (!active) return;
       const f = dispFrac(ev.clientX); cancel();
+      if (onTag) { const n = onTag; onTag = null; if (pointers.size === 0) opts.onName?.(n); return; }   // FORK
       if (pointers.size === 0) opts.onTap?.(this.start + f / this.zoom);
     };
     const lost = (ev: PointerEvent) => {
@@ -756,6 +774,53 @@ export class Scope {
         if (prevMark >= 0 && mark !== prevMark && mark > 0 && yy < lowest && (yy >= top || !this.hideBtn)) { g.fillRect(0, yy, 6 * dpr, 1); g.fillText(label(mark * ivl), 8 * dpr, yy); }
         prevMark = mark;
       }
+    }
+    this.drawNames(g);   // FORK
+  }
+
+  /** FORK: the names changed, or the span moved: draw them again without waiting for the next row. */
+  redrawNames(): void { if (this.names) { this.blit(); this.overlay(); } }
+  /** FORK: the name tag under a point on screen (client pixels), if any. */
+  private nameAt(clientX: number, clientY: number): ScopeName | null {
+    const r = this.wf.getBoundingClientRect(); if (!r.width || !r.height) return null;
+    const x = (clientX - r.left) / r.width * this.cols, y = (clientY - r.top) / r.height * this.rows, pad = 2 * this.ui();
+    return this.tags.find(t => x >= t.left - pad && x <= t.left + t.w + pad && y >= this.tagTop + t.row * this.tagH && y < this.tagTop + (t.row + 1) * this.tagH)?.n ?? null;
+  }
+  /**
+   * FORK: the names of what is known to be in view, in up to three rows just above the spectrum, each with a tick down to
+   * its frequency. One with a signal on it now is bright; the user's own have an amber edge. Where there is no room for
+   * all, the tuned one, the user's own and those on the air come first. Laid out once a second, so tags don't jump about.
+   */
+  private drawNames(g: CanvasRenderingContext2D): void {
+    const list = this.names?.() ?? [];
+    if (!list.length) { this.tags = []; this.tagsFor = []; return; }
+    const W = this.cols, dpr = this.ui(), wr = this.wf.getBoundingClientRect(), now = performance.now();
+    const under = wr.height > 0 ? this.sp.getBoundingClientRect().height / wr.height * this.rows : 0, edge = this.rows - under;
+    const lh = 13 * dpr, rows = Math.min(3, Math.floor(edge / lh / 3));
+    if (rows < 1) { this.tags = []; this.tagsFor = []; return; }          // a strip too short to cover any of
+    g.font = `600 ${Math.round(9 * dpr)}px ui-monospace, Menlo, Consolas, monospace`;
+    const key = [list, this.start, this.zoom, W, this.rows, under, dpr, this.channelAt];
+    if (now - this.tagsAt > 1000 || key.some((k, i) => k !== this.tagsFor[i])) {
+      this.tagsFor = key; this.tagsAt = now;
+      const most = W / dpr < 500 ? 16 : 24, on = 12 / this.rangeDb;       // the floor sits 4 dB up: 8 dB over it is a signal
+      const seen = list.map(n => ({ n, x: (n.frac - this.start) * this.zoom * W })).filter(t => t.x >= 0 && t.x <= W).map(t => {
+        const half = Math.max(1, t.n.width * this.zoom * W / 2), a = Math.max(0, Math.floor(t.x - half)), b = Math.min(this.peak.length, Math.ceil(t.x + half) + 1);
+        let live = false; for (let i = a; i < b && !live; i++) live = this.peak[i] > on;
+        const text = t.n.text.length > most ? `${t.n.text.slice(0, most - 1)}…` : t.n.text;
+        return { ...t, live, text, w: g.measureText(text).width + 8 * dpr, left: 0, row: 0 };
+      });
+      const tuned = this.channel !== null ? this.channelAt : -1;
+      const spots = placeTags(seen.map(t => ({ x: t.x, w: t.w, score: Math.abs(t.n.frac - tuned) <= t.n.width / 4 ? -1 : t.n.rank + (t.live ? 0 : 1.5) })), W, rows, 3 * dpr);
+      this.tags = seen.flatMap((t, i) => { const s = spots[i]; return s ? [{ ...t, row: rows - 1 - s[0], left: s[1] }] : []; });   // the first row is the lowest
+    }
+    this.tagH = lh; this.tagTop = edge - rows * lh - 2 * dpr;
+    g.textAlign = 'left'; g.textBaseline = 'middle';
+    const amber = css('--hold') || '#ffaf00', y0 = (row: number) => this.tagTop + row * lh;
+    for (const t of this.tags) { g.fillStyle = t.live ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.3)'; g.fillRect(Math.round(t.x - dpr / 2), y0(t.row) + lh - dpr, Math.max(1, dpr), edge - y0(t.row) - lh + dpr); }
+    for (const t of this.tags) {
+      g.fillStyle = 'rgba(0,0,0,0.78)'; g.fillRect(t.left, y0(t.row), t.w, lh - dpr);
+      if (t.n.rank === 0) { g.fillStyle = amber; g.fillRect(t.left, y0(t.row), 2 * dpr, lh - dpr); }
+      g.fillStyle = t.live ? '#ffffff' : 'rgba(255,255,255,0.62)'; g.fillText(t.text, t.left + 5 * dpr, y0(t.row) + lh / 2);
     }
   }
 
