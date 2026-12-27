@@ -13,6 +13,7 @@ import { Beacon406Decoder, HomingProcessor } from './dsp/beacon406/beacon406.js'
 import { JamProcessor } from './dsp/jam.js';   // FORK: jamming detection
 import { GpsProcessor } from './dsp/gps/acq.js';   // FORK: GPS L1 monitor
 import { SurveyProcessor } from './dsp/survey.js';   // FORK: Site Survey
+import { AntCheckProcessor } from './dsp/antcheck.js';   // FORK: Antenna Check
 import { FoxProcessor } from './dsp/foxhunt.js';   // FORK: Fox Hunt
 import { NrfProcessor } from './dsp/nrf24.js';   // FORK: nRF24
 import { AtvProcessor } from './dsp/atv.js';   // FORK: analog TV
@@ -206,6 +207,7 @@ const homing = new HomingProcessor(emit);   // FORK: 121.5 MHz homing
 const navtex = new NavtexDecoder(emit);   // FORK: NAVTEX (dsp/navtex.ts)
 const jam = new JamProcessor(emit);   // FORK: jamming detection (dsp/jam.ts)
 const gps = new GpsProcessor(emit);   // FORK: GPS L1 monitor (dsp/gps/acq.ts)
+const antCheck = new AntCheckProcessor(emit);   // FORK: Antenna Check (dsp/antcheck.ts)
 const survey = new SurveyProcessor(emit);   // FORK: Site Survey (dsp/survey.ts)
 const fox = new FoxProcessor(emit);   // FORK: Fox Hunt (dsp/foxhunt.ts)
 const nrf = new NrfProcessor(emit);   // FORK: nRF24 (dsp/nrf24.ts)
@@ -754,6 +756,7 @@ self.onmessage = (e: MessageEvent) => {
     // Every list screen's CLEAR: whichever decoder is running forgets its table, if it keeps one.
     case 'clear': (processor as { clear?: () => void } | null)?.clear?.(); break;
     // The radio has confirmed the frequency the sweep asked for (see ackTune in main).
+    case 'antStop': { const a = m.ask as { id: number; hz: number; blocks: number; settleS: number } | null; if (a) antCheck.begin(a.id, a.hz, a.blocks, a.settleS); else antCheck.stop(); break; }   // FORK: Antenna Check
     case 'tuned': (processor as { tuned?: () => void } | null)?.tuned?.(); break;
     case 'r433':
       if (m.cmd === 'clear') r433.clear();
@@ -860,6 +863,7 @@ function makeProcessor(app: string, m: Record<string, unknown>): IqProcessor | n
     case 'halow': halow.centerHz = centreHz; return halow;   // FORK: Wi-Fi HaLow
     case 'nrf': nrf.rx.rateBps = Number(m.nrfRate ?? 2e6); nrf.rx.offsetHz = Number(m.nrfOffset ?? -1e6); nrf.rx.legacy = !!m.nrfLegacy; return nrf;   // FORK: nRF24
     case 'fox': fox.meter.offsetHz = Number(m.foxOffsetHz ?? -250_000); fox.meter.bwHz = Number(m.foxBw ?? 25_000); return fox;   // FORK: Fox Hunt
+    case 'antcheck': antCheck.stop(); return antCheck;   // FORK: Antenna Check (each tuning is asked for with 'antStop')
     case 'survey': survey.begin(Number(m.surveyHz) || centreHz); return survey;   // FORK: Site Survey (each span's pass goes out on the next)
     case 'gps': if (typeof m.gpsClockHz === 'number') gps.setClock(m.gpsClockHz); return gps;   // FORK: GPS L1 monitor
     case 'jam': jam.retune(Number(m.jamHz) || centreHz, String(m.jamBand ?? '')); return jam;   // FORK: jamming detection (the band and its tuning come with the app)

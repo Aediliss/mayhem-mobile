@@ -1912,3 +1912,8 @@ for "or later" first.
   - A line whose first callsign is still a hash (`<...> KW8CW EM75`) names its sender.
   - The list outlives a change of mode or band, and a decode tapped later went to the logbook with the mode and band on by then. Each decode now keeps its own mode, dial and time, and a line in the list says where they change.
     With WSPR on, older FT8 lines had shown the station called instead of the one sending.
+- **Antenna Check** (`web/src/dsp/antcheck.ts`, `antcheck.ts`, `antcheck-ui.ts`; `web/test/antcheck.test.ts`; our own design, no outside code): one button visits 26 bands, receive only, and says which this
+  antenna hears well or poorly, saves the run and shows the change in dB against an earlier one. Silence counts against the antenna only where something is always on the air. A run with no antenna takes out the
+  radio's own spikes. Moments when a strong transmitter overloads the radio are counted, left out of the levels, and its frequency named when it is in a band visited. The gain steps down where a band clips and up
+  where the radio's noise is under about one count. Verified: made-up signals, and whole runs in Chrome on a simulated HackRF (about 90 s), one of them 28 dB deaf. Not yet run on a real radio, and an RTL-SDR not
+  even simulated in the browser. To try, receive only: a run on the usual antenna, one with none, one with a different antenna, and the same antenna twice (most bands should read "same").

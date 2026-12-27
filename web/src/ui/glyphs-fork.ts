@@ -63,6 +63,8 @@ export const FORK_GLYPHS: Record<string, G> = {
   gps: { d: 'M50 26 V40 M50 76 V92 M14 58 H28 M72 58 H86 M38 6 H62 M50 6 V16', circles: [[50, 58, 24]], dot: [50, 58, 5] },
   // a clipboard with a bar chart: the site's baseline
   survey: { d: 'M22 14 H78 V94 H22 Z M40 8 H60 V20 H40 Z M32 82 V66 M44 82 V50 M56 82 V58 M68 82 V40' },
+  // an antenna beside the levels it brings in
+  antcheck: { d: 'M30 94 V30 M10 10 L30 34 L50 10 M30 10 V30 M62 90 V66 M76 90 V48 M90 90 V28' },
   // a Yagi pointed at the fox
   fox: { d: 'M8 50 H78 M22 30 V70 M38 34 V66 M54 38 V62 M70 42 V58 M80 38 L94 50 L80 62' },
 };

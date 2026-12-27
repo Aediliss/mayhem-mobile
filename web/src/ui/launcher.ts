@@ -16,7 +16,7 @@ export const LAUNCH_GROUPS: LaunchGroup[] = [
   { id: 'space', title: 'Satellites & Weather', apps: ['sat', 'satcom', 'iridium', 'goes', 'meteor', 'sondes'] },
   { id: 'wireless', title: 'Phones & Wireless', apps: ['cell', 'gsm', 'nr', 'dect', 'btle', 'btbr', 'wlan', 'halow', 'nrf', 'lora', 'droneid', 'fpv'] },
   { id: 'around', title: 'Around You', apps: ['devices', 'protopirate', 'ert', 'trains'] },
-  { id: 'analyze', title: 'Find & Analyze', apps: ['spectrum', 'search', 'lookingglass', 'analyzer', 'liveeye', 'capture', 'fox', 'jam', 'gps', 'survey', 'duplex', 'doppler', 'evilcrow', 'firmware'] },
+  { id: 'analyze', title: 'Find & Analyze', apps: ['spectrum', 'search', 'lookingglass', 'analyzer', 'liveeye', 'capture', 'fox', 'jam', 'gps', 'survey', 'antcheck', 'duplex', 'doppler', 'evilcrow', 'firmware'] },
   { id: 'transmit', title: 'Transmit', apps: ['transmit', 'troll'] },
 ];
 
@@ -33,7 +33,7 @@ const ALSO: Record<string, string> = {
   btbr: 'bluetooth', wlan: 'wifi wi-fi zigbee', halow: 'wifi wi-fi 802.11ah s1g iot sub-ghz 900 868 915', nrf: 'keyboard mouse', lora: 'meshtastic', droneid: 'drone dji remote id', fpv: 'drone video camera',
   devices: 'car keys key fob keyfob remote control garage door opener gate doorbell thermometer weather station tpms tire pressure sensor 315 433', ert: 'power electric electricity gas water meter smart', trains: 'railroad railway locomotive',
   spectrum: 'analyzer', search: 'scan', lookingglass: 'sweep', analyzer: 'ook decode bits', capture: 'record iq', fox: 'direction finding ham hidden transmitter hunt bearing',
-  jam: 'jammer interference', gps: 'jammer spoofing', survey: 'baseline report', transmit: 'tx', troll: 'tx',
+  jam: 'jammer interference', gps: 'jammer spoofing', survey: 'baseline report', antcheck: 'antenna test compare reception deaf sweep overload', transmit: 'tx', troll: 'tx',
 };
 
 /** Everyday words with one best answer, whatever else also matches. Written without a plural s (see searchApps). */
