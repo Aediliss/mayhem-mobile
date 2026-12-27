@@ -125,6 +125,8 @@ import type { JamAlert, JamStatus } from './dsp/jam.js';   // FORK: jamming dete
 import { GPS_FS, GPS_L1_HZ, type GpsResult } from './dsp/gps/acq.js';   // FORK: GPS L1 monitor
 import type { SurveyPass } from './dsp/survey.js';   // FORK: Site Survey
 import { SiteSurvey, type SiteData } from './site-survey.js';   // FORK: Site Survey
+import { AntCheckUi } from './antcheck-ui.js';   // FORK: Antenna Check
+import type { AntStop } from './dsp/antcheck.js';   // FORK: Antenna Check
 import { FoxPlot, screenAngle, screenHeading } from './foxhunt.js';   // FORK: Fox Hunt
 import { FoxMapUi } from './foxmap-ui.js';   // FORK: its map
 import type { HorusPacket } from './dsp/ham/horus.js';   // FORK: Horus Binary
@@ -264,7 +266,7 @@ let myAntennas: MyAntenna[] = (() => { try {
   if (raw === null) return list;
   const l = addComet(list); localStorage.setItem(ANT_KEY, JSON.stringify(l)); return l;
 } catch { return loadAntennas(null); } })();
-type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'airband' | 'military' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'protopirate' | 'spectrum' | 'analyzer' | 'liveeye' | 'duplex' | 'doppler' | 'lookingglass' | 'search' | 'capture' | 'evilcrow' | 'firmware' | 'settings' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'jam' | 'gps' | 'survey' | 'fox' | 'nrf' | 'atvx' | 'dab' | 'drm' | 'amhd' | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' | 'halow';   // FORK: + droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, jam, gps, survey, fox, nrf, atvx, dab, drm, amhd, atsc3, btbr, dect, gsm, nr, goes, meteor, halow
+type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'airband' | 'military' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'protopirate' | 'spectrum' | 'analyzer' | 'liveeye' | 'duplex' | 'doppler' | 'lookingglass' | 'search' | 'capture' | 'evilcrow' | 'firmware' | 'settings' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'jam' | 'gps' | 'survey' | 'antcheck' | 'fox' | 'nrf' | 'atvx' | 'dab' | 'drm' | 'amhd' | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' | 'halow';   // FORK: + droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, jam, gps, survey, fox, nrf, atvx, dab, drm, amhd, atsc3, btbr, dect, gsm, nr, goes, meteor, halow
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -331,6 +333,7 @@ const APPS: AppDef[] = [
   { id: 'jam', title: 'Jamming', blurb: 'alarm bands · GPS L1 · alerts', cat: 'Analyze' },   // FORK: jamming detection
   { id: 'gps', title: 'GPS Monitor', blurb: 'satellites · jamming · spoofing', cat: 'Analyze' },   // FORK: GPS L1 monitor
   { id: 'survey', title: 'Site Survey', blurb: 'RF baseline · new emitters · report', cat: 'Analyze' },   // FORK: Site Survey
+  { id: 'antcheck', title: 'Antenna Check', blurb: 'what your antenna hears · compare', cat: 'Analyze' },   // FORK: Antenna Check
   { id: 'fox', title: 'Fox Hunt', blurb: 'signal level vs bearing', cat: 'Analyze' },   // FORK: Fox Hunt
   { id: 'capture', title: 'Capture', blurb: 'record raw IQ', cat: 'Tools' },
   { id: 'transmit', title: 'Transmit', blurb: 'OOK · morse · replay', cat: 'Transmit' },
@@ -361,7 +364,7 @@ const FAMILY: Record<AppId, Family> = {
   navaid: 'air', adsl: 'air', droneid: 'air', fpv: 'air', beacons: 'air', dsc: 'air', navtex: 'air',
   iridium: 'space', goes: 'space', meteor: 'space',
   gsm: 'iot', nr: 'iot', nrf: 'iot', btbr: 'iot', dect: 'iot', halow: 'iot',
-  jam: 'tool', gps: 'tool', survey: 'tool', fox: 'tool',
+  jam: 'tool', gps: 'tool', survey: 'tool', fox: 'tool', antcheck: 'tool',
   capture: 'util', evilcrow: 'util', firmware: 'util', settings: 'util',
 };
 /** The families in the order the launcher groups them and the bar first lists them, each under its name. */
@@ -1227,8 +1230,9 @@ function configure(mode: Mode, freq: number, rate: number, lna: number, vga: num
  *  sweep's target tells the worker the reads still in flight are the last stale ones - it can stop discarding
  *  on a generous fixed timer and count those down instead. */
 function ackTune(s: string): void {
-  if (!radio || (!state.scanning /* FORK */ && state.app !== 'lookingglass' && state.app !== 'search' && state.app !== 'spectrum')) return;
+  if (!radio || (!state.scanning /* FORK */ && state.app !== 'lookingglass' && state.app !== 'search' && state.app !== 'spectrum' && state.app !== 'antcheck')) return;   // FORK: antcheck
   const m = /(\d+\.\d+) MHz/.exec(s); if (!m) return;
+  if (state.app === 'antcheck') { antUi.tuned(Number(m[1]) * 1e6); return; }   // FORK
   if (Math.abs(Number(m[1]) * 1e6 - radio.targetFreqHz) < 600) { if (state.scanning) scanPanel.tuned(); /* FORK */ else worker?.postMessage({ type: 'tuned' }); }
 }
 function startSweep(start: number, end: number): void {
@@ -1423,6 +1427,7 @@ function open(app: AppId | null): void {
   pttStop();
   if (prev !== app) { if (prev === 'js8') js8Stop(); if (tx.active) tx.stop(); }
   if (prev !== app && app === 'sat') hamKeep(); else if (prev === 'sat' && app !== 'sat') hamGiveBack();   // FORK
+  if (prev === 'antcheck') antUi.stop();   // FORK: before the next app sets its own gain
   if (prev === 'duplex' && app !== 'duplex') duplexUi.close();   // the sweep's tone ends with the app
   if (prev === 'doppler' && app !== 'doppler') radarUi.close();       // and the radar's
   // and whatever else: a Duplex or Radar tone is never left on behind another app
@@ -1489,6 +1494,7 @@ function open(app: AppId | null): void {
     case 'beacons': beaconsTune(); break;   // FORK: distress beacons
     case 'jam': jamTune(); break;   // FORK: jamming detection
     case 'survey': surveyTune(); break;   // FORK: Site Survey
+    case 'antcheck': configure('NONE', 98_000_000, antRate(), 16, 16, false, 'antcheck'); break;   // FORK: Antenna Check
     case 'fox': foxTune(); break;   // FORK: Fox Hunt
     case 'nrf': nrfTune(); break;   // FORK: nRF24
     case 'atvx': atvTune(); break;   // FORK: analog TV
@@ -2589,6 +2595,7 @@ function render(app: AppId | null): void {
     case 'jam': renderJam(view); break;   // FORK: jamming detection
     case 'gps': renderGps(view); break;   // FORK: GPS L1 monitor
     case 'survey': renderSurvey(view); break;   // FORK: Site Survey
+    case 'antcheck': view.innerHTML = antUi.html(); scope = null; antUi.mount(view); break;   // FORK: Antenna Check
     case 'fox': renderFox(view); break;   // FORK: Fox Hunt
     case 'nrf': renderNrf(view); break;   // FORK: nRF24
     case 'atvx': renderAtv(view); break;   // FORK: analog TV
@@ -5625,6 +5632,30 @@ function refreshGps(): void {
 }
 // FORK: end GPS L1 monitor
 
+// FORK: ------------------------------------------------------------------------- Antenna Check (dsp/antcheck.ts, antcheck.ts, antcheck-ui.ts)
+/** 10 MS/s where the radio keeps up with it, else as wide as it is clean. */
+const antRate = (): number => radio ? nearestRate(radio.limits, Math.min(10e6, cleanWidest(radio.limits))) : 10e6;
+let antGain: { lna: number; vga: number; amp: boolean; agc: boolean; tunerAgc: boolean; hwAgc: boolean } | null = null;
+const antUi = new AntCheckUi({
+  radio: () => !realRadio() || !radio ? 'Connect a radio first. A recording can\'t be used here.' : { label: radio.label, limits: radio.limits, gains: radio.kind === 'hackrf' ? 'hackrf' : radio.kind === 'pluto' ? 'pluto' : 'one', rate: antRate() },
+  showing: () => state.app === 'antcheck',
+  hold: on => {
+    const rtl = rtlRadio(), pl = plutoRadio();
+    screenOn.want('antcheck', on);
+    if (on) { antGain ??= { lna: state.lna, vga: state.vga, amp: state.amp, agc: state.agc, tunerAgc: !!rtl?.tunerAgc, hwAgc: !!pl?.hwAgc }; if (rtl) rtl.tunerAgc = false; if (pl) pl.hwAgc = false; setAgc(false); }
+    else if (antGain) { const g = antGain; antGain = null; setGains(g.lna, g.vga, g.amp); setAgc(g.agc); if (rtl) rtl.tunerAgc = g.tunerAgc; if (pl) pl.hwAgc = g.hwAgc; }
+  },
+  tune: (hz, g) => {
+    setGains(g.lna, g.vga, g.amp); state.freq = state.viewLo = hz;
+    if (radio) { radio.targetRateHz = state.rate = antRate(); radio.targetFreqHz = hz; }
+    refreshReadout();
+  },
+  gain: () => ({ lna: state.lna, vga: state.vga, amp: state.amp }),
+  measure: ask => ensureWorker().postMessage({ type: 'antStop', ask }),
+  americas: () => (state.home ? cellRegionAt(state.home.lat, state.home.lon) : guessCellRegion()) === 'AMERICAS',
+  antennas: () => myAntennas.map(a => a.name),
+  log,
+}, (() => { try { return localStorage; } catch { return null; } })());
 // FORK: ------------------------------------------------------------------------- Site Survey (dsp/survey.ts, site-survey.ts)
 const SURVEY_SITES_KEY = 'mm.survey.sites';
 type SurveyPreset = 'security' | 'uhf' | 'custom';
@@ -14881,6 +14912,7 @@ function refreshAntenna(): void {
     if (after) after.after(el); else document.body.prepend(el);
     antShown = '';
   }
+  el.hidden = state.app === 'antcheck';   // FORK: a check visits every band, so no one length to name
   const t = antennaFor((/^(search|lookingglass|spectrum)$/.test(state.app ?? '') && antMidHz) || state.freq, state.app, radio?.kind, myAntennas), key = `${t.short}|${t.detail}|${t.pick?.cm?.toFixed(1) ?? ''}|${state.app}`;
   if (key === antShown) return; antShown = key;
   const b = el.querySelector('summary b'), p = el.querySelector('.ant-why');
@@ -15708,6 +15740,7 @@ function ensureWorker(): Worker {
       case 'jam': jamUi.status = m as unknown as JamStatusMsg; jamUi.statusAt = Date.now(); refreshJam(); break;   // FORK: jamming detection
       case 'jamAlert': onJamAlert(String(m.band ?? ''), m.alert as JamAlert); break;   // FORK: jamming detection
       case 'gps': onGps(m); break;   // FORK: GPS L1 monitor
+      case 'antStop': antUi.onStop(m.stop as AntStop); break;   // FORK: Antenna Check
       case 'surveyPass': onSurveyPass(m.pass as SurveyPass); break;   // FORK: Site Survey
       case 'fox': onFox(m.levelDb as number, m.snrDb as number); break;   // FORK: Fox Hunt
       case 'nrf': onNrf(m.f as NrfFrame); break;   // FORK: nRF24
@@ -15996,6 +16029,7 @@ function armAudioResume(): void {
 let awakeRelease: (() => void) | null = null, awakeAsked = false, awakeTone: OscillatorNode | null = null;
 function syncKeepAwake(): void {
   const on = !!radio?.running;
+  antUi.check();   // FORK: Antenna Check: a radio came or went
   screenOn.want('app', on && (state.app === 'fox' || state.app === 'sondes'));   // FORK: carried in the hand: the phone must not sleep
   if (on && !awakeAsked && navigator.locks) {
     awakeAsked = true;
@@ -16405,6 +16439,7 @@ function bindDesktop(): void {
     // drop the radio mid-session.
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    if (antUi.running && e.key !== 'Escape') return;   // FORK: no shortcut may retune the radio in the middle of an Antenna Check
     const tunable = !state.app || state.app === 'audio' || state.app === 'capture' || state.app === 'pager' || state.app === 'aprs' || state.app === 'ais' || state.app === 'ert' || state.app === 'lora' || state.app === 'acars' || state.app === 'devices' || state.app === 'protopirate' || state.app === 'analyzer' || state.app === 'navaid' /* FORK */ || state.app === 'liveeye';
     // start typing a number (or F) to key in a frequency; a focused readout digit already took its own keystroke
     if ((tunable || hamRx()) && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && /^[0-9.,fF]$/.test(e.key)) {
