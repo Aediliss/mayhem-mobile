@@ -1912,3 +1912,5 @@ for "or later" first.
   - A line whose first callsign is still a hash (`<...> KW8CW EM75`) names its sender.
   - The list outlives a change of mode or band, and a decode tapped later went to the logbook with the mode and band on by then. Each decode now keeps its own mode, dial and time, and a line in the list says where they change.
     With WSPR on, older FT8 lines had shown the station called instead of the one sending.
+- **JS8 map: the first heartbeat counts** (`web/src/js8-ui.ts`; `web/test/js8-station.test.ts`): a heartbeat is a whole message in one frame, and it was read before its station was on the list, so the grid of a station heard for the first time was lost and
+  the map stayed empty until it was heard again. Found live on 40 m, 26 December 2026.
