@@ -19,7 +19,8 @@ const plutoRadio = (): PlutoSdr | null => (radio && radio.kind === 'pluto' ? rad
 import { appHidden, duplexAppsHidden, txAppsHidden } from './app-visibility.js';
 import { APP_NEEDS, RATE_CHOICES, blockedBecause, canSample, canTune, cleanWidest, inBursts /* FORK */, nearestRate, whyNot, type Radio } from './radio.js';
 import type { Gap } from './delivery.js';
-import { noiseBeside, scanHops } from './dsp/squelch.js';   // FORK
+import { noiseBeside } from './dsp/squelch.js';   // FORK
+import { ScanPanel, type SavedChannel, type SavedList } from './scanner/ui.js';   // FORK: SCAN in Audio
 import type { DmrStatus } from './dsp/ham/dmr.js';
 import type { P25Status } from './dsp/ham/p25.js';
 import { lookupCall, offlineInfo, latLonToGrid, gridToLatLon, distanceBearing, toAdif, fromAdif, logCsv, bandOfHz, parseCall, type Qso, type CallInfo } from './callsign.js';
@@ -457,7 +458,6 @@ interface Bookmark {
   ham?: { mode: HamMode; lo: number; hi: number; squelch: number; agc: AgcMode; nr: boolean; anf: boolean; digi: string };
 }
 let bookmarks: Bookmark[] = loadBookmarks();
-let scanTimer = 0, scanIdx = 0, scanHopAt = 0;
 const logs: Record<string, string[]> = {};
 const counts: Record<string, number> = {};
 const diag: string[] = [];
@@ -645,6 +645,7 @@ let silentTune = false;
 /** Set while Dispatch tunes to a frequency put in by hand, so tune() keeps it on the readout. */
 let fleetDialing = false;
 function tune(hz: number, hold = false): void {
+  if (state.scanning && !scanMoving) setScanning(false, false);   // FORK: a frequency picked by hand ends SCAN
   if (state.app === 'sat' && state.ham.sat.view === 'track') { satHandTune(hz); return; }   // FORK
   if (hamRx()) { hamTune(hz); return; }
   if (state.app === 'js8') { js8Tune(hz); return; }
@@ -762,6 +763,7 @@ function previewFreq(hz: number | null): void {
   setFreqDisplay(hz ?? (state.app === 'fleet' ? fleetShownHz() : state.freq));
 }
 function setSquelch(db: number): void {
+  if (db === 0 && state.scanning) setScanning(false);   // FORK: with no squelch there is nothing to stop on
   state.squelch = db;
   worker?.postMessage({ type: 'config', squelch: db });
   qa('[data-sql]').forEach(b => b.classList.toggle('on', Number(b.dataset.sql) === db));
@@ -769,21 +771,21 @@ function setSquelch(db: number): void {
 }
 function refreshSquelch(): void {
   if (state.app === 'audio') {
-    if (state.scanning) setLamp(state.sqOpen && state.squelch > 0 ? 'SCAN · SIGNAL' : 'SCAN', 'amber', true);
+    if (state.scanning) setLamp(scanPanel.listening ? 'SCAN · SIGNAL' : 'SCAN', 'amber', true);   // FORK
     else if (state.squelch > 0 && !state.sqOpen) setLamp('SQUELCHED');
     else setLamp('OPEN', 'ok');
     const r = q('#capr'); if (r) r.textContent = state.squelch ? `SQL ${state.squelch} dB` : 'SQL OFF';
   }
   const el = q('#sq'); if (!el) return;
-  el.hidden = state.squelch === 0 && !state.scanning;
+  el.hidden = (state.squelch === 0 && !state.scanning) || (state.scanning && state.app === 'audio');   // FORK: the lamp says SCAN
   el.classList.toggle('open', state.sqOpen);
-  el.textContent = state.scanning ? (state.sqOpen ? 'SCAN · SIGNAL' : 'SCAN') : state.sqOpen ? 'OPEN' : 'SQL';
+  el.textContent = state.scanning ? (scanPanel.listening /* FORK */ ? 'SCAN · SIGNAL' : 'SCAN') : state.sqOpen ? 'OPEN' : 'SQL';
 }
 function loadBookmarks(): Bookmark[] {
   try { const v = JSON.parse(localStorage.getItem('mayhem.bookmarks') ?? '[]'); if (Array.isArray(v)) return v.filter(b => typeof b?.hz === 'number'); } catch { /* ignore */ }
   return [];
 }
-function saveBookmarks(): void { try { localStorage.setItem('mayhem.bookmarks', JSON.stringify(bookmarks)); } catch { /* ignore */ } }
+function saveBookmarks(): void { try { localStorage.setItem('mayhem.bookmarks', JSON.stringify(bookmarks)); } catch { /* ignore */ } scanPanel.refresh(); /* FORK */ }
 function addBookmark(): void {
   const label = `${(state.freq / 1e6).toFixed(4)} ${state.mode}`;
   const name = (prompt('Bookmark name', label) ?? '').trim();
@@ -793,7 +795,6 @@ function addBookmark(): void {
   saveBookmarks(); refreshBookmarks();
 }
 function removeBookmark(i: number): void { bookmarks.splice(i, 1); saveBookmarks(); refreshBookmarks(); }
-function goBookmark(b: Bookmark): void { setMode(b.mode); tune(b.hz); }
 /** Recall a favorite the way it was heard: the right receiver, its settings, then the frequency. */
 function openBookmark(b: Bookmark): void {
   // FORK: a favorite saved with a decoder (FT8, say) comes back with it
@@ -812,24 +813,52 @@ function openBookmark(b: Bookmark): void {
   if (typeof b.squelch === 'number') setSquelch(b.squelch);
   setMode(b.mode); handTune(b.hz); manualTuneHold();
 }
-/** Scan: hop through the bookmarks, pausing on any channel where the squelch is open (Mayhem's Scanner app, on your list). */
-function setScanning(on: boolean): void {
-  state.scanning = on && bookmarks.length > 1;
-  if (scanTimer) { clearInterval(scanTimer); scanTimer = 0; }
-  worker?.postMessage({ type: 'config', scanning: state.scanning });   // FORK: SCAN stops and moves on by the worker's older squelch rule
-  if (state.scanning) {
+/** FORK: SCAN (scanner/): steps through saved channels, a radio's view at a time, and stops where something is on the air. */
+const SCAN_RATE = 3_840_000;
+let scanMoving = false, scanHome: { hz: number; mode: Mode } | null = null;
+const scanPanel = new ScanPanel({
+  lists: scanSources,
+  reach: () => Math.min(state.rate * 0.42, state.rate / 2 - VIEW_GUARD),
+  minHz: () => Math.max(LO_FLOOR_HZ, radio?.limits.minHz ?? 0), maxHz: () => loMaxHz(),
+  squelch: () => state.squelch,
+  move: (center, ch, near) => {
+    const quiet = !ch;   // looking: nothing is heard, and the shared dial stays where it was
+    worker?.postMessage({ type: 'config', scanning: quiet });
+    scanMoving = true; silentTune = quiet;
+    try {
+      const d = center - state.viewLo;
+      if (d) { scope?.shiftSpan(d / state.rate); state.viewLo = center; if (radio) radio.targetFreqHz = center; }
+      if (ch) { if (state.mode !== ch.mode) setMode(ch.mode); tune(ch.hz); scanHome = { hz: ch.hz, mode: ch.mode }; }
+      else if (d) tune(near);
+    } finally { scanMoving = false; silentTune = false; }
+  },
+  post: m => worker?.postMessage(m),
+  changed: refreshSquelch,
+  importLists: () => openSettings(),
+});
+/** The apps whose favorites are voice, which Audio can play. */
+const SCAN_APPS = new Set<string>(['audio', 'ham', 'prowl', 'capture', 'airband', 'military', 'gmrs', 'cb', 'fleet', 'hamplus', 'sat']);
+function scanSources(): SavedList[] {
+  const modeOf = (b: Bookmark): SavedChannel['mode'] => { const m = b.ham?.mode ?? b.mode; return m === 'WFM' || m === 'NFM' || m === 'AM' || m === 'USB' || m === 'LSB' ? m : ''; };
+  return [{ id: 'fav', name: 'FAVES', channels: bookmarks.filter(b => !b.app || SCAN_APPS.has(b.app)).map(b => ({ hz: b.hz, name: b.name, mode: modeOf(b), note: b.ham?.mode })) }];
+}
+function setScanning(on: boolean, goBack = true): void {
+  if (on === scanPanel.on) return;
+  if (on) {
+    audioPick = false; pick.hops = []; pick.hopping = false;   // the start-up station hunt would pull the radio away
     if (state.squelch === 0) setSquelch(12);
-    scanIdx = Math.max(0, bookmarks.findIndex(b => b.hz === state.freq));
-    scanHopAt = performance.now();
-    scanTimer = window.setInterval(() => {
-      if (state.app !== 'audio') { setScanning(false); return; }
-      const now = performance.now();
-      if (!scanHops(state.sqOpen, now - scanHopAt)) return;       // FORK: dsp/squelch.ts
-      scanIdx = (scanIdx + 1) % bookmarks.length;
-      goBookmark(bookmarks[scanIdx]); scanHopAt = now; refreshBookmarks();
-    }, 100);
-  } else if (on) log('scan needs at least two bookmarks — ★ SAVE some first');
-  const b = q('#scan'); if (b) b.classList.toggle('on', state.scanning);
+    scanHome = { hz: state.freq, mode: state.mode };
+    // Audio may open 19 MHz wide, where a 12.5 kHz channel is one or two bins and its neighbors spill into it: closer in,
+    // unless it is all broadcast FM. A span picked while it runs is kept.
+    if (state.rate > SCAN_RATE && scanPanel.narrow()) { setRate(SCAN_RATE); scope?.clear(); }
+    if (!scanPanel.start()) { const no = 'SCAN steps through your saved channels: tap ☆ beside a frequency to save some first'; log(no); showHint(new Error(no)); }
+  } else {
+    const looking = !scanPanel.listening;
+    scanPanel.stop(); worker?.postMessage({ type: 'config', scanning: false });
+    if (looking && goBack && scanHome) { setMode(scanHome.mode); tune(scanHome.hz); }   // back to the last channel heard
+  }
+  state.scanning = scanPanel.on;
+  q('#scan')?.classList.toggle('on', state.scanning);
   refreshSquelch();
 }
 function refreshBookmarks(): void {
@@ -1194,9 +1223,9 @@ function configure(mode: Mode, freq: number, rate: number, lna: number, vga: num
  *  sweep's target tells the worker the reads still in flight are the last stale ones - it can stop discarding
  *  on a generous fixed timer and count those down instead. */
 function ackTune(s: string): void {
-  if (!radio || (state.app !== 'lookingglass' && state.app !== 'search' && state.app !== 'spectrum')) return;
+  if (!radio || (!state.scanning /* FORK */ && state.app !== 'lookingglass' && state.app !== 'search' && state.app !== 'spectrum')) return;
   const m = /(\d+\.\d+) MHz/.exec(s); if (!m) return;
-  if (Math.abs(Number(m[1]) * 1e6 - radio.targetFreqHz) < 600) worker?.postMessage({ type: 'tuned' });
+  if (Math.abs(Number(m[1]) * 1e6 - radio.targetFreqHz) < 600) { if (state.scanning) scanPanel.tuned(); /* FORK */ else worker?.postMessage({ type: 'tuned' }); }
 }
 function startSweep(start: number, end: number): void {
   // The step size is worked out from the slice width, so a slice the radio cannot actually sample would leave
@@ -4174,7 +4203,7 @@ function renderAudio(view: HTMLElement): void {
   // The Android app's Audio: the card, RDS as its own strip, the waterfall; then three rows — how to listen,
   // where (the bands), and squelch with SCAN. RDS and HD Radio are switches in Settings; gain is in Settings too.
   view.innerHTML = `
-    <section class="visual"><div id="same-alert" class="samealert" hidden></div>${readoutHtml()}<div id="rds" class="rdsbar station" hidden></div><div id="nfm-id" class="rdsbar station" hidden></div><div id="scope" class="panel"></div></section>
+    <section class="visual"><div id="same-alert" class="samealert" hidden></div>${readoutHtml()}<div id="scanbox" hidden></div>${'' /* FORK: SCAN's card (scanner/ui.ts) */}<div id="rds" class="rdsbar station" hidden></div><div id="nfm-id" class="rdsbar station" hidden></div><div id="scope" class="panel"></div></section>
     <section class="controls">
       ${segHtml(['WFM', 'NFM', 'AM', 'USB', 'LSB'].map(m => `<button data-mode="${m}">${m}</button>`))}
       <div style="margin-top:6px">${hsHtml(bandTilesHtml())}</div>
@@ -4189,7 +4218,8 @@ function renderAudio(view: HTMLElement): void {
   // child of .visual and keeps the flex-fill height every other app's waterfall gets — no wrapper to break it.
   qa<HTMLButtonElement>('[data-sql]', view).forEach(b => b.onclick = () => setSquelch(Number(b.dataset.sql)));
   setSquelch(state.squelch);
-  $('scan').onclick = () => { if (bookmarks.length < 2) { log('SCAN hops your FAVES — star a few with ☆ beside the frequency first'); showHint(new Error('SCAN hops your FAVES — star a few with ☆ beside the frequency first')); return; } setScanning(!state.scanning); };
+  $('scan').onclick = () => setScanning(!state.scanning);   // FORK: scanner/
+  scanPanel.attach($('scanbox'));   // FORK
   $('scan').classList.toggle('on', state.scanning);
   const hdEl = document.createElement('div'); hdEl.id = 'hd'; hdEl.className = 'hdbadge'; hdEl.hidden = true; $('scope').appendChild(hdEl);
   wireVolCard(view, 'audio');
@@ -15814,6 +15844,7 @@ function ensureWorker(): Worker {
         p.parts = `band ${(m.band as number).toFixed(2)} · rhythm ${(m.mod as number).toFixed(3)} · swing ${(m.vary as number).toFixed(1)} dB · level ${(m.levelDb as number).toFixed(0)} dB`;
         break;
       }
+      case 'scan': scanPanel.levels(m.id as number, m.over as Float32Array); break;   // FORK
       case 'sq': if (m.open !== state.sqOpen) { state.sqOpen = m.open; refreshSquelch(); } break;
       case 'signals': if (scope && state.app === 'lora') scope.setSignals(loraScopeLabels());
         else if (scope && state.app !== 'lookingglass' && state.app !== 'search') { const c = spanCenter(); lastSignals = m.list as SeenSignal[]; if (supportHooks) (window as unknown as { mmSignals: SeenSignal[] }).mmSignals = lastSignals; launchAutoPick(); audioAutoPick(); if (state.app === 'prowl') refreshProwlTiles(); scope.setSignals((m.list as { hz: number; db: number; cls: string; conf: number; val: number }[]).map(s => ({ frac: 0.5 + (s.hz - c) / state.rate, val: s.val, text: `${(s.hz / 1e6).toFixed(3)}${s.cls ? ` ${s.cls}${s.conf < 0.6 ? '?' : ''}` : ''} ${Math.round(s.db)}dB` }))); } break;
@@ -15883,7 +15914,8 @@ function ensureWorker(): Worker {
       case 'captureFile': { const f = m.file as File; const url = URL.createObjectURL(f); const a = document.createElement('a'); a.href = url; a.download = m.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000); if (m.sidecar) { const b = new Blob([m.sidecar], { type: 'text/plain' }); const u2 = URL.createObjectURL(b); const a2 = document.createElement('a'); a2.href = u2; a2.download = (m.name as string).replace(/\.c8$/, '.txt'); setTimeout(() => { a2.click(); setTimeout(() => URL.revokeObjectURL(u2), 60_000); }, 500); } break; }
     }
   };
-  worker.postMessage({ type: 'config', rate: state.rate, mode: state.mode, squelch: state.squelch, scanning: state.scanning, specBins: scope?.cols, centreHz: workerCentre() });   // FORK: workerCentre
+  worker.postMessage({ type: 'config', rate: state.rate, mode: state.mode, squelch: state.squelch, scanning: state.scanning && !scanPanel.listening, specBins: scope?.cols, centreHz: workerCentre() });   // FORK: workerCentre
+  scanPanel.resend();   // FORK
   lastCenterSent = spanCenter();
   if (audioPort) { worker.postMessage({ type: 'audioPort', port: audioPort }, [audioPort]); audioPort = null; }
   return worker;
@@ -17264,7 +17296,7 @@ function init(): void {
 // FORK: several radios (multi/). In a panel: what the page around it may ask of this one. On the ordinary page: the way in.
 function initMulti(): void {
   addEventListener('storage', e => {   // another panel or tab saved one of these whole lists: carry on from its copy, not over it
-    if (e.key === 'mayhem.bookmarks') bookmarks = loadBookmarks();
+    if (e.key === 'mayhem.bookmarks') { bookmarks = loadBookmarks(); scanPanel.refresh(); /* FORK */ }
     else if (e.key === LOG_KEY) { state.ham.log.entries = mergeUnsaved(loadLog(), state.ham.log.entries, logUnsaved, logGone); if (logFail) saveLog(); logRefreshList(); }
     else if (e.key === LAUNCH_KEY) Object.assign(launchPrefs, loadLaunch(e.newValue));
     else if (e.key === BAR_KEY) Object.assign(barPrefs, loadBar(e.newValue, BAR_DEFAULT, groupOf));
