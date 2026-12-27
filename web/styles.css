@@ -5655,4 +5655,32 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 .ac-run { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); } .ac-run.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .ac-pick { flex: 1; min-width: 0; min-height: 44px; padding: 6px; text-align: left; color: var(--ink); background: none; border: 0; cursor: pointer; } .ac-pick b, .ac-pick small { display: block; } .ac-pick small { font-size: 11px; color: var(--muted); }
 .ac-cell { break-inside: avoid; } @media (min-width: 1000px) { .ac-list { columns: 2; column-gap: 28px; } }
-@media (max-width: 480px) { .ac-row, .ac-row:has(.ac-d) { grid-template-columns: minmax(0, 1fr) 100px; } .ac-row:has(.ac-d) { grid-template-columns: minmax(0, 1fr) 92px 56px; } .ac-b { grid-column: 1 / -1; grid-row: 2; } }
+@media (max-width: 480px) { .ac-row, .ac-row:has(.ac-d) { grid-template-columns: minmax(0, 1fr) 100px; } .ac-row:has(.ac-d) { grid-template-columns: minmax(0, 1fr) 92px 56px; } .ac-b { grid-column: 1 / -1; grid-row: 2; background: none; } }
+
+/* FORK: SCAN in Audio (scanner/ui.ts) */
+#scanbox { margin: 6px 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+#scanbox[hidden] { display: none; }
+.scan-now { display: flex; flex-direction: column; gap: 2px; min-height: 40px; }
+.scan-now b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-now small { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.scan-now.on b { color: var(--ok); }
+.scan-now.look b { color: var(--muted); }
+.scan-btns { display: flex; gap: 6px; margin-top: 8px; }
+main .scan-chans { max-height: 300px; }
+@media (min-width: 900px) { main#view.view.audio > .visual > #scanbox { grid-row: 2; grid-column: 1; align-self: start; } main .scan-chans { max-height: 170px; } }
+.scan-btns > .tog { flex: 1 1 auto; min-height: 40px; padding: 8px 4px; }
+@media (max-width: 480px) { .scan-btns > .tog { font-size: 11px; letter-spacing: .5px; } }
+.scan-btns > .tog:disabled { opacity: .35; cursor: default; }
+.scan-lists { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+main .scan-chans { overflow-y: auto; border-top: 1px solid var(--line); }
+.scan-ch { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
+.scan-go { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; padding: 8px 4px; background: none; border: 0; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.scan-go b { font-variant-numeric: tabular-nums; }
+.scan-go span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.scan-go small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.scan-go i { grid-column: 1 / -1; height: 2px; background: var(--line); }
+.scan-go u { display: block; height: 2px; width: 0; background: var(--muted); }
+.scan-ch.open u { background: var(--ok); }
+.scan-ch.here { background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.scan-ch.locked .scan-go, .scan-ch.off .scan-go { opacity: .45; }
+.scan-lk { flex: none; width: 66px; background: none; border: 0; color: var(--muted); font: inherit; font-size: 10px; font-weight: 700; letter-spacing: .5px; cursor: pointer; }

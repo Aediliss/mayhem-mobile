@@ -1,8 +1,8 @@
 // FORK: Audio's squelch (dsp/squelch.ts), run through the real worker: it stays open while a station talks and shut on an empty
-// channel, the radio's own spike and a strong neighbor included; and SCAN stops and moves on exactly when it always did.
+// channel, the radio's own spike and a strong neighbor included; and what SCAN's stops are made from (scanner.test.ts has the stops).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { noiseBeside, scanHops } from '../src/dsp/squelch.js';
+import { noiseBeside } from '../src/dsp/squelch.js';
 import { Prng } from '../src/dsp/sonde/synth.js';
 
 type Msg = Record<string, unknown> & { type: string };
@@ -50,23 +50,17 @@ const OFF = -400_000;
 
 const tuneTo = (mode: string, squelch: number, offsetHz = OFF, scanning = false) => send({ type: 'config', rate: FS, mode, squelch, offsetHz, centreHz: 162_000_000, scanning });
 
-/** SCAN as the page runs it (setScanning in main.ts), over four channels: when it hopped, and to which. */
-function scan(air: Air, secs: number): string {
-  const chans = [300_000, OFF, -700_000, 600_000], hops: string[] = []; let idx = 0, hopAt = clock; const t0 = clock;
-  tuneTo('NFM', 12, chans[0], true); let next = clock + 100;
-  while (clock - t0 < secs * 1000) {
-    run(air, BUF_MS / 1000);
-    if (clock < next) continue;
-    next += 100;
-    if (!scanHops(isOpen, clock - hopAt)) continue;
-    idx = (idx + 1) % 4; hopAt = clock; send({ type: 'config', offsetHz: chans[idx] }); hops.push(`${((clock - t0) / 1000).toFixed(2)}:${idx}`);
+test('SCAN: every channel in the span is measured at once, and nothing is heard while it looks', () => {
+  const chans = [300_000, OFF, -700_000, 600_000, 5_000_000].map(o => ({ hz: 162_000_000 + o, mode: 'NFM' }));
+  tuneTo('NFM', 12, OFF, true); send({ type: 'scanWatch', id: 7, chans });
+  const air = new Air([{ hz: OFF, snr: 30 }, { hz: 600_000, snr: 20, dev: 0 }]); let rows = 0, heard = 0, last: Float32Array | null = null;
+  for (let k = 0; k < 80; k++) {
+    clock += BUF_MS; got = []; send({ type: 'iq', buf: air.buffer().buffer });
+    for (const m of got) { if (m.type === 'scan') { assert.equal(m.id, 7); last = m.over as Float32Array; rows++; if (k > 4) { assert.ok(last[1] > 25 && last[1] < 33 && last[3] > 15 && last[3] < 23, `${last}`); assert.ok(last[0] < 6 && last[2] < 6, `${last}`); assert.ok(Number.isNaN(last[4])); } } if (m.type === 'sq' && m.open) heard++; }
   }
-  return hops.join(' ');
-}
-test('SCAN stops on a busy channel, and moves on, exactly when it did before the squelch changed', () => {
-  // recorded from the worker as it was (3f2719e). Channel 1 talks at 30 dB, channel 3 is a carrier that never stops, 20 dB
-  tuneTo('NFM', 12, 300_000); run(new Air(), 3);
-  assert.equal(scan(new Air([{ hz: OFF, snr: 30 }, { hz: 600_000, snr: 20, dev: 0 }]), 25), '0.30:1 6.61:2 6.91:3 10.31:0 10.61:1 16.90:2 17.20:3 20.60:0 20.90:1');
+  assert.ok(rows > 25, `${rows} readings in a second`); assert.equal(heard, 0, 'silent while looking');
+  send({ type: 'config', scanning: false }); isOpen = false; assert.ok(run(air, 0.5).open > 0.8, 'heard once it stops there');
+  send({ type: 'scanWatch', id: 8, chans: [] }); clock += 100; got = []; send({ type: 'iq', buf: air.buffer().buffer }); assert.ok(!got.some(m => m.type === 'scan'));
 });
 
 test('a station that keeps talking stays open, and it shuts when they stop', () => {

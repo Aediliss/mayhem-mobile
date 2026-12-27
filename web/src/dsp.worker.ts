@@ -77,7 +77,7 @@ import { fromIqFile, parseSub, rateFromName, synthesize } from './dsp/analyzer/f
 import { IqRecorder } from './dsp/capture.js';
 import { HamDemod } from './dsp/ham/demod.js';
 import { noisePerHz } from './dsp/ham/noise.js';   // FORK
-import { ChannelSquelch, noiseBeside } from './dsp/squelch.js';   // FORK
+import { ChannelSquelch, channelOver, noiseBeside } from './dsp/squelch.js';   // FORK
 import { COMB_TOP_HZ, CombNotch } from './dsp/hfcomb.js';
 import { BandMonitor } from './dsp/ham/monitor.js';
 import { HamPlusEngine } from './dsp/hamplus/engine.js';
@@ -612,8 +612,10 @@ let fmBurst = false, fmBurstEnd = 0, fmPre = new Float32Array(0), fmPreN = 0, fm
 let prevMode: Mode | null = null;
 // squelch: channel power vs a slow noise-floor tracker
 let squelchDb = 0, sqFloor = NaN, sqOpen = true, sqLastReport = 0, chPow = 0, chN = 0;
-/** FORK: what gates the audio, except while SCAN runs: that keeps the floor above (squelch.ts says why). */
+/** FORK: what gates the audio. While SCAN looks for a channel (`scanning`) nothing is let through. */
 const chanSq = new ChannelSquelch(); let scanning = false;
+/** FORK: SCAN's channels: each one's dB over the noise goes to the page with every spectrum row (scanner/). */
+let scanWatch: { id: number; chans: { hz: number; mode: string }[] } = { id: 0, chans: [] };
 // Is what we are hearing actually a person? The hunting app needs this to tell a dispatcher from a data link.
 const voice = new VoiceDetector();
 let voiceOn = false, voiceLast = 0;
@@ -679,10 +681,11 @@ self.onmessage = (e: MessageEvent) => {
       if (ids && centreHz + offsetHz !== idsHz) { ids.reset(); idsN = 0; }
       idsHz = centreHz + offsetHz; fmMoved(idsHz);   // FORK: fmMoved
       if (m.mode) mode = m.mode as Mode;
-      if (typeof m.squelch === 'number') { squelchDb = m.squelch; if (squelchDb === 0) sqOpen = true; }
-      if (typeof m.scanning === 'boolean') scanning = m.scanning;   // FORK
+      if (typeof m.squelch === 'number') { squelchDb = m.squelch; if (squelchDb === 0) sqOpen = !scanning; /* FORK */ }
+      if (typeof m.scanning === 'boolean') { scanning = m.scanning; if (scanning) sqOpen = false; }   // FORK
       if (typeof m.voice === 'boolean') { voiceOn = m.voice; if (!voiceOn) voice.reset(); }
       break;
+    case 'scanWatch': scanWatch = { id: m.id as number, chans: m.chans as { hz: number; mode: string }[] }; break;   // FORK: SCAN
     case 'audioPort': audioPort = m.port as MessagePort; break;
     case 'app': demodHold = false; if (m.app !== 'js8') js8On = false; processor = makeProcessor(m.app as string, m); break;
     case 'geo': adsb.ref = { lat: m.lat as number, lon: m.lon as number }; fleet.setRef(m.lat as number, m.lon as number); break;
@@ -915,6 +918,16 @@ async function captureCmd(m: Record<string, unknown>): Promise<void> {
   } catch (e) { emit({ type: 'log', line: `capture: ${(e as Error).message}` }); }
 }
 
+/** FORK: SCAN: how far each watched channel stands over the noise in the row just made (NaN: not in this span). */
+function postScan(nAvg: number, median: number): void {
+  const over = new Float32Array(scanWatch.chans.length), edge = rate / 2 - 40_000;
+  scanWatch.chans.forEach((c, i) => {
+    const off = c.hz - centreHz;
+    over[i] = Math.abs(off) > edge ? NaN : channelOver(acc, nAvg, noiseBeside(pdb, median, rate, c.mode, off), rate, c.mode, off);
+  });
+  post({ type: 'scan', id: scanWatch.id, over }, [over.buffer]);
+}
+
 function process(iq: Int8Array): void {
   const nSamp = iq.length >> 1;
   if (nSamp < 4) return;
@@ -941,6 +954,7 @@ function process(iq: Int8Array): void {
     sortBuf.set(pdb); sortBuf.sort();
     const median = sortBuf[bins >> 1];
     chanSq.read(acc, nAvg, noiseBeside(pdb, median, rate, mode, offsetHz), rate, mode, offsetHz);   // FORK
+    if (scanWatch.chans.length) postScan(nAvg, median);   // FORK
     acc.fill(0); frames = 0;
     if (processor === ham) ham.noise = noisePerHz(noiseBeside(pdb, median, rate, ham.params.mode, ham.params.offsetHz), win, rate);   // FORK: what its squelch measures from
     floorEma = Number.isNaN(floorEma) ? median : floorEma + 0.2 * (median - floorEma);
@@ -1134,7 +1148,7 @@ function process(iq: Int8Array): void {
     if (chN > 0) {
       const db = 10 * Math.log10(chPow / chN + 1e-9); chPow = 0; chN = 0;
       sqFloor = Number.isNaN(sqFloor) ? db : db < sqFloor ? sqFloor + 0.2 * (db - sqFloor) : sqFloor + 0.002 * (db - sqFloor);
-      const open = squelchDb === 0 || (scanning || Number.isNaN(chanSq.over) ? db > sqFloor + squelchDb : chanSq.open(squelchDb));   // FORK: chanSq
+      const open = !scanning && (squelchDb === 0 || (Number.isNaN(chanSq.over) ? db > sqFloor + squelchDb : chanSq.open(squelchDb)));   // FORK: chanSq, scanning
       if (open !== sqOpen || now - sqLastReport > 250) { sqOpen = open; sqLastReport = now; post({ type: 'sq', open, db, floor: sqFloor }); }
     }
   }
