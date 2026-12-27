@@ -43,6 +43,9 @@ All three of check / build / test must pass before an item is marked done. CI: `
 - Several radios (`multi/`): `multi.html` holds one iframe of the app per radio (`?panel=N`). `multi/deck.ts` is the panel's
   side (null on the ordinary page, imported FIRST in main.ts: it gives the panel per-radio saved settings), `multi/main.ts`
   the page, `multi/plan.ts` the rules, `multi/espsdr.ts` + `watcher.ts` an ESP32 board's panel (Web Serial, not a `Radio`). Panel-only behaviour in main.ts hangs off `deck?.`; keep it that way.
+- Your own frequency lists: `channels.ts` holds the one stored list (`scanLists()` adds favorites and MY REPEATERS; `onChannels()` tells of changes); `channels-read.ts` reads other programs' files,
+  `signal-names.ts` decides the names the waterfall draws (`Scope`'s `names` / `onName`). A feature that needs saved channels reads these; don't make another list.
+- SCAN in Audio (`scanner/`): `scan.ts` decides (views, stops), `ui.ts` is its card; the worker posts every watched channel's level (`scanWatch` -> `scan`) and is silent while `scanning`.
 - Voice recording (`voice/`): taps the player node in `ensureAudio` (before MUTE); `voiceMeta()` in main.ts says
   what each app has on the air (Dispatch: `nowPlaying`; Repeaters: the playing tile). Files in OPFS `voice/`.
 - Capture: upstream's worker recorder writes `.c8` + `.txt`; `capture-sigmf.ts` adds `.sigmf-meta` and the `.sigmf`

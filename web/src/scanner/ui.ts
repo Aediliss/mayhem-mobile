@@ -4,10 +4,11 @@
  * worker's channel levels and the radio. main.ts hands in how to move the radio; nothing here knows the rest of the app.
  */
 import { escapeHtml as esc } from '../util/html.js';
-import { guessMode, planViews, Scanner, type ScanChannel, type ScanMode, type ScanMove } from './scan.js';
+import type { Channel } from '../channels.js';
+import { guessMode, planViews, Scanner, type ScanChannel, type ScanMove } from './scan.js';
 
-/** A saved channel as the lists hold it; mode '' = not known. */
-export interface SavedChannel { hz: number; name: string; mode: ScanMode | ''; note?: string }
+/** What SCAN needs of the stored lists (channels.ts). */
+export type SavedChannel = Pick<Channel, 'hz' | 'name' | 'mode' | 'note'>;
 export interface SavedList { id: string; name: string; channels: SavedChannel[] }
 export interface ScanHost {
   lists(): SavedList[];
@@ -26,9 +27,10 @@ interface Prefs { lists: string[] | null; waitMs: number; stayMs: number; locked
 const KEY = 'mm.scan.v1', WAITS = [0, 2000, 5000], STAYS = [10_000, 30_000, 120_000, 0];
 /** Rows drawn; a longer list is scanned all the same. */
 const MAX_ROWS = 150;
-/** Channels a radio in Audio cannot turn into speech: digital voice, data and Morse, by what an imported list calls them. */
+/** Channels a radio in Audio cannot turn into speech: digital voice, data and Morse, by the word an imported
+ *  list uses for the mode, which channels.ts keeps first in the note. */
 const NOT_VOICE = /\b(DMR|MOTOTRBO|P25|P-25|APCO|NXDN|D-?STAR|DV|DN|YSF|C4FM|FUSION|TETRA|DPMR|EDACS|LTR|CW|RTTY|PSK|FT8|FT4|DIGITAL|DATA|PACKET)\b/i;
-export const playable = (c: SavedChannel): boolean => c.mode !== '' || !NOT_VOICE.test(c.note ?? '');
+export const playable = (c: SavedChannel): boolean => c.mode !== '' || !NOT_VOICE.test((c.note ?? '').split(' · ')[0]);
 
 /** The channels of some lists, each once (the first list that has it names it), and how many were left out as digital. */
 export function scanChannels(lists: SavedList[], ids: string[]): { chans: ScanChannel[]; digital: number } {
@@ -72,10 +74,10 @@ export class ScanPanel {
   /** The channel being heard. */
   get channel(): ScanChannel | null { const s = this.scan; return s && s.ch !== null ? s.chans[s.ch] : null; }
 
-  /** The lists SCAN goes through: those chosen, else the first that holds anything (favorites come first). */
+  /** The lists SCAN goes through: those chosen, else the favorites, else the first that holds anything. */
   private chosen(lists: SavedList[]): string[] {
     const has = (this.prefs.lists ?? []).filter(id => lists.some(l => l.id === id && l.channels.length));
-    const first = lists.find(l => l.channels.some(playable));
+    const some = lists.filter(l => l.channels.some(playable)), first = some.find(l => l.id === 'fav') ?? some[0];
     return has.length ? has : first ? [first.id] : [];
   }
   /** Whether anything to be scanned is narrower than broadcast FM. */
@@ -152,7 +154,7 @@ export class ScanPanel {
       ${this.more ? `
       <div class="ctlrow" title="how long to stay after they stop talking, for the reply"><span class="rl">WAIT</span>${seg('scwait', WAITS, p.waitMs, n => n ? `${n / 1000} s` : 'OFF')}</div>
       <div class="ctlrow" title="the longest one channel that never goes quiet may keep the scan"><span class="rl">STAY</span>${seg('scstay', STAYS, p.stayMs, n => !n ? 'NO LIMIT' : n < 60_000 ? `${n / 1000} s` : `${n / 60_000} min`)}</div>
-      <div class="scan-lists">${lists.map(l => `<button class="chip${ids.includes(l.id) ? ' on' : ''}" data-sclist="${esc(l.id)}">${esc(l.name)} · ${l.channels.length}</button>`).join('')}<button class="chip" data-scan="import">+ IMPORT</button></div>
+      <div class="scan-lists">${lists.map(l => `<button class="chip${ids.includes(l.id) ? ' on' : ''}" data-sclist="${esc(l.id)}">${esc(l.name)} · ${l.channels.length}</button>`).join('')}<button class="chip" data-scan="import">IMPORT…</button></div>
       <div class="scan-chans">${s.chans.slice(0, MAX_ROWS).map((c, i) => `<div class="scan-ch${inView.has(i) ? '' : ' off'}" data-scch="${i}"><button class="scan-go" ${inView.has(i) ? '' : 'disabled'} title="listen here and hold"><b>${mhz(c.hz)}</b><span>${esc(label(c) || c.mode)}</span><small></small><i><u></u></i></button><button class="scan-lk" aria-label="lock out ${esc(label(c) || mhz(c.hz))}"></button></div>`).join('')}</div>
       ` : ''}${notes ? `<div class="hint">${notes}</div>` : ''}`;
     box.onclick = e => {

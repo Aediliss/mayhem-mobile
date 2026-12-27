@@ -20,7 +20,7 @@ import { appHidden, duplexAppsHidden, txAppsHidden } from './app-visibility.js';
 import { APP_NEEDS, RATE_CHOICES, blockedBecause, canSample, canTune, cleanWidest, inBursts /* FORK */, nearestRate, whyNot, type Radio } from './radio.js';
 import type { Gap } from './delivery.js';
 import { noiseBeside } from './dsp/squelch.js';   // FORK
-import { ScanPanel, type SavedChannel, type SavedList } from './scanner/ui.js';   // FORK: SCAN in Audio
+import { ScanPanel, type SavedList } from './scanner/ui.js';   // FORK: SCAN in Audio
 import type { DmrStatus } from './dsp/ham/dmr.js';
 import type { P25Status } from './dsp/ham/p25.js';
 import { lookupCall, offlineInfo, latLonToGrid, gridToLatLon, distanceBearing, toAdif, fromAdif, logCsv, bandOfHz, parseCall, type Qso, type CallInfo } from './callsign.js';
@@ -91,6 +91,8 @@ import { initLocalRepeaters } from './local/repeaters-ui.js';   // FORK: Wichita
 import { initLocalAirports } from './local/airports-ui.js';   // FORK: Wichita-area airports (local/)
 import { initBroadcast } from './local/broadcast-ui.js';   // FORK: Wichita-area FM and TV (local/)
 import { initAprsHeard, noteAprsHeard } from './local/aprs-heard-ui.js';   // FORK: APRS digipeaters heard here (local/)
+import { onChannels, scanLists } from './channels.js';   // FORK
+import { NamesInView, bindChannelSettings, channelSettingsHtml } from './channels-ui.js';   // FORK: your own frequency lists, and names on the waterfall
 import { initMyRepeaters } from './local/my-repeaters-ui.js';   // FORK: your own repeater list (local/)
 import { hpContact, dialContact, clockMs } from './ham-log.js';   // FORK: LOG buttons
 import { initGmrsHeard, noteGmrsSnap } from './local/gmrs-heard-ui.js';   // FORK: GMRS repeaters heard here (local/)
@@ -785,7 +787,9 @@ function loadBookmarks(): Bookmark[] {
   try { const v = JSON.parse(localStorage.getItem('mayhem.bookmarks') ?? '[]'); if (Array.isArray(v)) return v.filter(b => typeof b?.hz === 'number'); } catch { /* ignore */ }
   return [];
 }
-function saveBookmarks(): void { try { localStorage.setItem('mayhem.bookmarks', JSON.stringify(bookmarks)); } catch { /* ignore */ } scanPanel.refresh(); /* FORK */ }
+function saveBookmarks(): void { try { localStorage.setItem('mayhem.bookmarks', JSON.stringify(bookmarks)); } catch { /* ignore */ } waterfallNames.stale(); scanPanel.refresh(); /* FORK */ }
+/** FORK: the names on the waterfall (channels-ui.ts, signal-names.ts). */
+const waterfallNames = new NamesInView({ favorites: () => bookmarks, at: () => state.home, changed: () => scope?.redrawNames() });
 function addBookmark(): void {
   const label = `${(state.freq / 1e6).toFixed(4)} ${state.mode}`;
   const name = (prompt('Bookmark name', label) ?? '').trim();
@@ -834,14 +838,14 @@ const scanPanel = new ScanPanel({
   },
   post: m => worker?.postMessage(m),
   changed: refreshSquelch,
-  importLists: () => openSettings(),
+  importLists: () => { openSettings(); setOpen.add('sec-channels'); drawSettings(); q('#sec-channels')?.scrollIntoView(); },
 });
 /** The apps whose favorites are voice, which Audio can play. */
 const SCAN_APPS = new Set<string>(['audio', 'ham', 'prowl', 'capture', 'airband', 'military', 'gmrs', 'cb', 'fleet', 'hamplus', 'sat']);
 function scanSources(): SavedList[] {
-  const modeOf = (b: Bookmark): SavedChannel['mode'] => { const m = b.ham?.mode ?? b.mode; return m === 'WFM' || m === 'NFM' || m === 'AM' || m === 'USB' || m === 'LSB' ? m : ''; };
-  return [{ id: 'fav', name: 'FAVES', channels: bookmarks.filter(b => !b.app || SCAN_APPS.has(b.app)).map(b => ({ hz: b.hz, name: b.name, mode: modeOf(b), note: b.ham?.mode })) }];
+  return scanLists(bookmarks.filter(b => (!b.app || SCAN_APPS.has(b.app)) && b.ham?.mode !== 'CW').map(b => ({ hz: b.hz, name: b.name, mode: b.ham?.mode ?? b.mode })));
 }
+onChannels(() => scanPanel.refresh());
 function setScanning(on: boolean, goBack = true): void {
   if (on === scanPanel.on) return;
   if (on) {
@@ -851,7 +855,7 @@ function setScanning(on: boolean, goBack = true): void {
     // Audio may open 19 MHz wide, where a 12.5 kHz channel is one or two bins and its neighbors spill into it: closer in,
     // unless it is all broadcast FM. A span picked while it runs is kept.
     if (state.rate > SCAN_RATE && scanPanel.narrow()) { setRate(SCAN_RATE); scope?.clear(); }
-    if (!scanPanel.start()) { const no = 'SCAN steps through your saved channels: tap ☆ beside a frequency to save some first'; log(no); showHint(new Error(no)); }
+    if (scanPanel.start()) $('scanbox').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); else { const no = 'SCAN steps through your saved channels: tap ☆ beside a frequency to save some, or import a list in Settings, CHANNELS AND NAMES'; log(no); showHint(new Error(no)); }
   } else {
     const looking = !scanPanel.listening;
     scanPanel.stop(); worker?.postMessage({ type: 'config', scanning: false });
@@ -2816,6 +2820,15 @@ function tunableScope(id: string, rows: number, spectrumHeight?: number): Scope 
       // Prowl: a tap holds the hunt on what is under it
       if (state.app === 'prowl') { prowlHoldAt(target(f).hz); wakeAudio(); return; }
       const t = target(f); if (t.s && state.app !== 'sat' /* FORK: the service sets the mode */) fitSignal(t.s); handTune(t.hz, true); manualTuneHold(); wakeAudio();
+    },
+    // FORK: names on the waterfall; a tap on one tunes to exactly its frequency, in its mode where the app has modes
+    names: () => waterfallNames.get(spanCenter(), state.rate),
+    onName: n => {
+      if (state.app === 'pager' && state.pagerMulti) { worker?.postMessage({ type: 'hunt', cmd: 'pick', hz: n.hz }); wakeAudio(); return; }
+      if (state.app === 'prowl') { prowlHoldAt(n.hz); wakeAudio(); return; }
+      if (n.mode && state.app === 'audio' && state.mode !== n.mode) setMode(n.mode as Mode);
+      if (n.mode && state.app === 'ham' && state.ham.mode !== n.mode) hamSetMode(n.mode as HamMode);
+      handTune(n.hz, true); manualTuneHold(); wakeAudio();
     },
     onPreview: f => previewFreq(f === null ? null : target(f).hz),
     labelAt: (f, zoom = 1) => ((spanCenter() + (f - 0.5) * state.rate) / 1e6).toFixed(zoom >= 8 ? 5 : zoom >= 2 ? 4 : 3),
@@ -14617,6 +14630,7 @@ function renderSettings(view: HTMLElement): void {
     <div class="skins">${SKINS.map(s => `<button class="skin${s.look ? ' glassy' : ''}" data-skin="${s.id}" style="background:${s.bar ?? s.paper};border-color:${s.id === currentSkin().id ? s.accent : s.line};color:${s.ink}"><div class="skin-head"><span>${s.title}</span>${s.id === currentSkin().id ? `<span style="color:${s.accent}">●</span>` : ''}</div><div class="swatches">${[s.surface, s.panel, s.line, s.muted, s.accent, s.accent2].map(c => `<i style="background:${c}"></i>`).join('')}</div><div class="skin-readout" style="background:${s.surface};border-color:${s.accent}80;color:${s.accent}">92.3000 MHz</div></button>`).join('')}</div>
     <div class="sset-sub">WATERFALL</div><div class="wfpals">${WF_PALETTES.map(p => `<button class="wfpal ${p.id === wfPalette ? 'on' : ''}" data-wfpal="${p.id}"><span>${esc(p.title)}</span><i style="background:${wfGradient(p.id)}"></i><em>${p.id === wfPalette ? '●' : '○'}</em></button>`).join('')}</div>${fsCan() ? srow('Full screen', 'No address bar or status bar on a phone. Swipe down from the top to see them for a moment.', swHtml('fs-toggle', fsOn()), 'full screen fullscreen status bar address bar') : ''}
     ${srow('Units', 'Temperature, wind, rain, pressure, tire pressure and distances on land. Flights keep feet and knots, Ships keep knots.', segHtml((['metric', 'imperial'] as const).map(u => `<button data-setunits="${u}" class="${U.units() === u ? 'on' : ''}">${u === 'metric' ? 'METRIC' : 'IMPERIAL'}</button>`)), 'units metric imperial celsius fahrenheit km miles mph psi kpa hpa inhg')}</section>
+    ${channelSettingsHtml(bookmarks) /* FORK */}
     <section class="sset" id="sec-station"><div class="sset-h">STATION</div>
     <div class="panel about" id="station">
       <div class="row"><input class="txin" data-st="call" placeholder="CALLSIGN" value="${escapeAttr(state.ham.station.call)}" autocapitalize="characters" spellcheck="false"><input class="txin" data-st="license" placeholder="license class (Technician, General…)" value="${escapeAttr(state.ham.station.license)}"></div>
@@ -14652,6 +14666,7 @@ function renderSettings(view: HTMLElement): void {
     <div class="sset-sub">CREDITS · drag to steer</div>
     <div class="panel credits" id="credits"><div class="credits-roll" id="credits-roll">${(() => { const inner = CREDITS.map(([h, t]) => h ? `<h4>${esc(t)}</h4>` : `<p>${esc(t)}</p>`).join(''); return `<div class="credits-copy">${inner}</div><div class="credits-copy" aria-hidden="true">${inner}</div>`; })()}</div></div>
     </section></section>`;
+  bindChannelSettings(view, { favorites: () => bookmarks, download, renameFavorite: (hz, mode, name) => { const b = bookmarks.find(x => Math.round(x.hz) === hz && (x.mode === mode || !mode)); if (b) { b.name = name; saveBookmarks(); refreshBookmarks(); } } });   // FORK: CHANNELS AND NAMES
   bindAliasSettings(view, () => undefined);   // FORK: ALIASES (Dispatch picks the names up on its next draw)
   { const vsec = q('#sec-voice', view), vrefresh = bindVoiceSettings(view, voiceRec); voiceRec.onSaved = () => { if (vsec?.isConnected) void vrefresh(); }; }   // FORK: VOICE RECORDING controls
   { const sec = q('#sec-export', view), refresh = bindExportSettings(view, exportBus, log); const t = setInterval(() => { if (!sec?.isConnected) clearInterval(t); else refresh(); }, 1000); }   // FORK: EXPORT controls (timer dies with its section)
@@ -17186,7 +17201,7 @@ function init(): void {
   initLocalAirports({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: Wichita-area airports (local/)
   initBroadcast({ tune: hz => tune(hz), setMode: m => setMode(m as Mode), atscHold: ch => atscHoldOn(ch) });   // FORK: Wichita-area FM and TV (local/)
   initAprsHeard();   // FORK: APRS digipeaters heard here (local/)
-  initMyRepeaters({ listen: hz => { open('audio'); setMode('NFM'); tune(hz); }, changed: () => refreshHamPlus(true), log });   // FORK: your own repeater list (local/)
+  initMyRepeaters({ listen: hz => { open('audio'); setMode('NFM'); tune(hz); }, changed: () => { refreshHamPlus(true); waterfallNames.stale(); }, log });   // FORK: your own repeater list (local/)
   initGmrsHeard();   // FORK: GMRS repeaters heard here (local/)
   initLocalFold();   // FORK: the local cards start folded (local/)
   $('mute').onclick = toggleMute;

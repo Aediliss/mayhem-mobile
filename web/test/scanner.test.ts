@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { guessMode, planViews, Scanner, type ScanChannel, type ScanMode, type ScanMove, type ScanPrefs } from '../src/scanner/scan.js';
+import { scanChannels } from '../src/scanner/ui.js';
 
 const ch = (mhz: number, mode: ScanMode = 'NFM'): ScanChannel => ({ key: `${Math.round(mhz * 1e6)}|${mode}`, hz: Math.round(mhz * 1e6), mode, name: `${mhz}` });
 const REACH = 860_000, P: ScanPrefs = { waitMs: 2000, stayMs: 30_000, squelch: 12 };
@@ -105,4 +106,12 @@ test('a wider or narrower span replans without losing the channel being heard', 
 
 test('a channel saved without a mode gets the usual one for its band', () => {
   for (const [mhz, m] of [[98.1, 'WFM'], [121.5, 'AM'], [243, 'AM'], [162.55, 'NFM'], [27.185, 'AM'], [14.2, 'USB'], [7.2, 'LSB'], [1.13, 'AM'], [29.6, 'NFM']] as const) assert.equal(guessMode(mhz * 1e6), m);
+});
+
+test('lists: each channel once, the modes Audio plays, and digital ones left out and counted', () => {
+  const lists = [{ id: 'a', name: 'A', channels: [{ hz: 146_520_000, name: 'Calling', mode: 'NFM' as const }, { hz: 462_600_000, name: 'Shop', mode: '' as const, note: 'DMR · slot 1' }, { hz: 121_500_000, name: 'Guard', mode: '' as const, note: 'tower · DMR later' }] },
+    { id: 'b', name: 'B', channels: [{ hz: 146_520_000, name: 'Same', mode: 'NFM' as const }, { hz: 7_200_000, name: 'Net', mode: '' as const }] }];
+  const r = scanChannels(lists, ['a', 'b']);
+  assert.deepEqual(r.chans.map(c => [c.name, c.mode]), [['Calling', 'NFM'], ['Guard', 'AM'], ['Net', 'LSB']]); assert.equal(r.digital, 1);
+  assert.equal(scanChannels(lists, ['b']).chans.length, 2);
 });
