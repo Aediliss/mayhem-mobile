@@ -110,9 +110,9 @@ export function js8OnDecodes(list: Js8Decode[], speed: Js8Speed, slotMs: number)
   const m = js8Mode(speed);
   for (const d of list) {
     st.activity.unshift({ ms: slotMs, mode: speed, snr: d.snr, dt: d.dt, hz: d.hz, drift: d.drift, text: d.frame.text ?? frameLabel(d.frame.kind), kind: d.frame.kind });
-    asm.push({ frame: d.frame, mode: speed, hz: d.hz, slotMs, snr: d.snr, dt: d.dt }, m.period, m.spacing);
     const call = d.frame.from && isStandardCall(d.frame.from) ? d.frame.from : '';
-    if (call) heardStation(call, slotMs, d);
+    if (call) heardStation(call, slotMs, d);   // FORK: before its message, which may complete at once and carry the grid
+    asm.push({ frame: d.frame, mode: speed, hz: d.hz, slotMs, snr: d.snr, dt: d.dt }, m.period, m.spacing);
     st.marks.push({ ms: slotMs + (m.delay + d.dt) * 1000, hz: d.hz, label: call || frameLabel(d.frame.kind), mode: speed });
   }
   if (st.activity.length > 400) st.activity.length = 400;

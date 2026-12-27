@@ -1917,3 +1917,5 @@ for "or later" first.
   (only within 100 miles, or when the device has not said where it is), then common US channels. Imports CHIRP, PortaPack FREQMAN, SDR++, SDR#, Gqrx, RadioReference and any CSV with a frequency column. `scanLists()` is the one list other features read.
   Verified: made-up files in each format, and made-up recordings of FM, airband and 2 m through the whole page on a phone and a wide screen. Not done: the sweep screens (Spectrum, Looking Glass) have no names.
   **Hardware test:** in Audio, FM: the names sit on the stations; AIR: a tower lights up when it talks; import a real file from each program you use (RadioReference's own columns were not checked against a real download).
+- **JS8 map: the first heartbeat counts** (`web/src/js8-ui.ts`; `web/test/js8-station.test.ts`): a heartbeat is a whole message in one frame, and it was read before its station was on the list, so the grid of a station heard for the first time was lost and
+  the map stayed empty until it was heard again. Found live on 40 m, 26 December 2026.
