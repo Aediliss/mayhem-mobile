@@ -1912,3 +1912,8 @@ for "or later" first.
   - A line whose first callsign is still a hash (`<...> KW8CW EM75`) names its sender.
   - The list outlives a change of mode or band, and a decode tapped later went to the logbook with the mode and band on by then. Each decode now keeps its own mode, dial and time, and a line in the list says where they change.
     With WSPR on, older FT8 lines had shown the station called instead of the one sending.
+- **Names on the waterfall, and your own frequency lists** (`web/src/channels.ts` the stored lists, `channels-read.ts` the importers, `signal-names.ts` what is known where, `channels-ui.ts` Settings → CHANNELS AND NAMES; drawn by `scope.ts`;
+  `web/test/channels.test.ts`): every tunable waterfall names what is known to be in view, bright when a signal is on it; a tap on a name tunes to it. Your own lists, favorites and MY REPEATERS come first, then the Wichita-area data in `local/`
+  (only within 100 miles, or when the device has not said where it is), then common US channels. Imports CHIRP, PortaPack FREQMAN, SDR++, SDR#, Gqrx, RadioReference and any CSV with a frequency column. `scanLists()` is the one list other features read.
+  Verified: made-up files in each format, and made-up recordings of FM, airband and 2 m through the whole page on a phone and a wide screen. Not done: the sweep screens (Spectrum, Looking Glass) have no names.
+  **Hardware test:** in Audio, FM: the names sit on the stations; AIR: a tower lights up when it talks; import a real file from each program you use (RadioReference's own columns were not checked against a real download).
