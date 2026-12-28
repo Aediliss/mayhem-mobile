@@ -27,8 +27,7 @@ class BtleDecoder(private val log: PacketLog) : IqProcessor {
     private var byteIdx = 0; private var bitIdx = 0; private var need = 2
     private var lfsr = 0
     private var crcA = 0; private var crcB = 0
-    private var pktMaxMag = 0f
-    private var bufMaxMag = 0f
+    private var pktPow = 0.0; private var pktN = 0   // the packet's own power, not the loudest sample of the buffer it came in
 
     override fun reset(rate: Int) {
         sps = (rate / 1_000_000).coerceAtLeast(1)
@@ -39,13 +38,10 @@ class BtleDecoder(private val log: PacketLog) : IqProcessor {
 
     override fun onIq(iq: ByteArray, len: Int, rate: Int) {
         val nSamp = len / 2
-        var sI = 0f; var sQ = 0f; bufMaxMag = 0f
+        var sI = 0f; var sQ = 0f
         for (i in 0 until nSamp) {
             val a = (iq[2 * i].toInt() and 0xff); val b = (iq[2 * i + 1].toInt() and 0xff)
             sI += a; sQ += b
-            val ma = kotlin.math.abs(a - 127.4f); val mb = kotlin.math.abs(b - 127.4f)
-            val mm = if (ma > mb) ma else mb
-            if (mm > bufMaxMag) bufMaxMag = mm
         }
         dcI += 0.2f * (sI / nSamp - dcI); dcQ += 0.2f * (sQ / nSamp - dcQ)
         for (i in 0 until nSamp) {
@@ -63,12 +59,12 @@ class BtleDecoder(private val log: PacketLog) : IqProcessor {
                     for (k in pdu.indices) pdu[k] = 0
                     lfsr = 0x40 or channel
                     crcA = 0x555555; crcB = 0xAAAAAA
-                    pktMaxMag = bufMaxMag
+                    pktPow = 0.0; pktN = 0
                     for (k in regs.indices) regs[k] = 0L
                 }
                 dIdx = if (dIdx + 1 >= sps) 0 else dIdx + 1
             } else {
-                acc += d; sampCount++
+                acc += d; sampCount++; pktPow += iv * iv + qv * qv; pktN++
                 if (sampCount >= sps) {
                     sampCount = 0
                     val raw = if (acc > 0f) 1 else 0
@@ -116,7 +112,7 @@ class BtleDecoder(private val log: PacketLog) : IqProcessor {
         val mac = "%02X:%02X:%02X:%02X:%02X:%02X".format(
             pdu[7].toInt() and 0xff, pdu[6].toInt() and 0xff, pdu[5].toInt() and 0xff,
             pdu[4].toInt() and 0xff, pdu[3].toInt() and 0xff, pdu[2].toInt() and 0xff)
-        val db = 20.0 * ln((pktMaxMag / 128.0) + 1e-6) / ln(10.0)
+        val db = 10.0 * ln(pktPow / pktN.coerceAtLeast(1) / 16384 + 1e-12) / ln(10.0)   // dB below full scale, averaged over the packet
         val sb = StringBuilder()
         sb.append("%-15s %s %s %4.0fdB".format(PDU_TYPES.getOrElse(type) { "PDU$type" }, mac, if (txAdd) "rnd" else "pub", db))
         // AD structures: len, type, data
