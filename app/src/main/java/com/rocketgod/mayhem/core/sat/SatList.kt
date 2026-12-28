@@ -68,10 +68,11 @@ val SATS: List<SatDef> = listOf(
         SatService("APT images", SatKind.APT, 137100000L, null, null, "retired 2025 · no TLE, tuning still works", "No longer transmitting."),
     )),
     SatDef("METEOR M2-3", 57166, "A Russian weather satellite that replaced the old analog picture with a digital one: sharper, in color, and error corrected. This is the one to point at now that the American analog birds are gone.", listOf(
-        SatService("LRPT images", SatKind.LRPT, 137900000L, null, null, "72 kbaud QPSK · decoded to a color picture", "Receive only. Start it as the satellite rises and leave it: the app demodulates, corrects the errors and builds the picture line by line across the pass. A turnstile or a simple V antenna makes a real difference."),
+        SatService("LRPT images", SatKind.LRPT, 137900000L, null, null, "72 kbaud OQPSK · decoded to a color picture", "Receive only. Start it as the satellite rises and leave it: the app demodulates, corrects the errors and builds the picture line by line across the pass. A turnstile or a simple V antenna makes a real difference."),
     )),
-    SatDef("METEOR M2-4", 59051, "The newest of the Russian digital weather satellites, launched in 2024. Same picture format as M2-3 on a different channel, so on a good day you can catch both.", listOf(
-        SatService("LRPT images", SatKind.LRPT, 137100000L, null, null, "72 kbaud QPSK · decoded to a color picture", "Receive only, exactly like M2-3. Check the pass list: the two often rise within an hour of each other."),
+    SatDef("METEOR M2-4", 59051, "The newest of the Russian digital weather satellites, launched in 2024. Same picture format as M2-3, so on a good day you can catch both.", listOf(
+        SatService("LRPT images", SatKind.LRPT, 137900000L, null, null, "72 kbaud OQPSK · decoded to a color picture", "Receive only, exactly like M2-3. Check the pass list: the two often rise within an hour of each other. Nothing at all on a high pass? Try the backup channel."),
+        SatService("LRPT backup", SatKind.LRPT, 137100000L, null, null, "72 kbaud OQPSK · its other channel", "The operators have moved this satellite between its two channels before. If 137.9 MHz stays silent on a high pass, look here."),
     )),
 )
 

@@ -180,7 +180,8 @@ class HamDemod : IqProcessor {
         mixer.setRate(rate.toDouble())
         mixer.setFreq(params.offsetHz - if (params.mode == Mode.CW) params.pitch else 0.0)
         // wide spans first come down to 1.92 M through a cheap third-order CIC
-        val preD = if (rate > 3_840_000) max(2, (rate / 1_920_000.0).roundToInt()) else 1
+        // (3.84 Msps too: the 240 kHz tap for pictures would run at 480 kHz without it)
+        val preD = if (rate >= 3_840_000) max(2, (rate / 1_920_000.0).roundToInt()) else 1
         pre = if (preD > 1) Cic3Decimator(preD) else null
         val base = rate.toDouble() / preD
         // base → ~48 k in two stages: /8 then /(rest); 1.92 M → 240 k → 48 k exactly, 2 M → 250 k → 50 k → resampled

@@ -1,20 +1,17 @@
 package com.rocketgod.mayhem.core.ham
 
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /*
- * Meteor-M N2-3 / N2-4 LRPT (137.9 / 137.1 MHz, 72 kbaud QPSK). Twin of web/src/dsp/ham/lrpt.ts + lrpt-fec.ts.
+ * Meteor-M N2-3 / N2-4 LRPT (137.9 / 137.1 MHz, 72 kbaud). Twin of web/src/dsp/ham/lrpt.ts + lrpt-fec.ts.
  *
- * A QPSK demodulator on the 240 kHz complex baseband (AGC, root-raised-cosine matched filter, fourth-power
- * frequency acquisition, Costas carrier loop, Gardner symbol timing), frame sync under all eight constellation
- * ambiguities, full-frame Viterbi (rate 1/2, K = 7), CCSDS descrambling and Reed-Solomon (255,223) with the
+ * Both satellites send OQPSK with NRZ-M: LrptOqpsk.kt demodulates the 240 kHz complex baseband. Then frame sync on the
+ * coded sync word, full-frame Viterbi (rate 1/2, K = 7), NRZ-M, CCSDS descrambling and Reed-Solomon (255,223) with the
  * dual-basis root spacing, then transfer frames → M-PDU packets → MSU-MR image segments: 14 JPEG-style 8×8 MCUs
  * per packet, 196 per 1568-pixel line, one APID per spectral channel. Strips go out as they decode so the
  * picture builds live. RS, descrambler and packet / MCU / JPEG layout follow meteor_decode by dbdexter-dev (MIT).
@@ -25,8 +22,8 @@ private const val G1 = 0x79
 private const val G2 = 0x5b
 private const val K = 7
 private const val STATES = 1 shl K
-private const val SYNCWORD = 0x1acffc1d
-private const val CADU_BYTES = 1024
+internal const val SYNCWORD = 0x1acffc1d
+internal const val CADU_BYTES = 1024
 private const val FRAME_SYMBOLS = CADU_BYTES * 8
 
 private fun parity(x0: Int): Int { var x = x0; x = x xor (x shr 16); x = x xor (x shr 8); x = x xor (x shr 4); x = x xor (x shr 2); x = x xor (x shr 1); return x and 1 }
@@ -34,7 +31,7 @@ private fun parity(x0: Int): Int { var x = x0; x = x xor (x shr 16); x = x xor (
 /** Encoder output (2 bits: G1 << 1 | G2) for each 7-bit shift-register state. */
 private val OUT = IntArray(STATES) { (parity(it and G1) shl 1) or parity(it and G2) }
 
-private fun convEncode32(word: Int): IntArray {
+internal fun convEncode32(word: Int): IntArray {
     val out = IntArray(32); var state = 0
     for (i in 31 downTo 0) {
         state = ((state shr 1) or (((word ushr i) and 1) shl (K - 1))) and (STATES - 1)
@@ -80,46 +77,6 @@ internal class Viterbi(private val n: Int) {
     }
 }
 
-/** Map a received (I, Q) to (G1, G2) under variant v: rotation v & 3 (× 90°), then swap when v ≥ 4. */
-private fun applyVariant(i: Int, q: Int, v: Int, forward: Boolean, out: IntArray) {
-    var a = i; var b = q
-    if (forward) {
-        when (v and 3) { 1 -> { val t = a; a = -b; b = t }; 2 -> { a = -a; b = -b }; 3 -> { val t = a; a = b; b = -t } }
-        if ((v and 4) != 0) { val t = a; a = b; b = t }
-    } else {
-        if ((v and 4) != 0) { val t = a; a = b; b = t }
-        when (v and 3) { 1 -> { val t = a; a = b; b = -t }; 2 -> { a = -a; b = -b }; 3 -> { val t = a; a = -b; b = t } }
-    }
-    out[0] = a; out[1] = b
-}
-
-/** The coded sync word as 32 symbols, as it appears under each of the 8 constellation ambiguities. */
-private val SYNC_VARIANTS: Array<IntArray> = run {
-    val pairs = convEncode32(SYNCWORD)
-    val o = IntArray(2)
-    Array(8) { v ->
-        IntArray(64).also { arr ->
-            for (i in 0 until 32) {
-                applyVariant(if (((pairs[i] shr 1) and 1) != 0) 1 else -1, if ((pairs[i] and 1) != 0) 1 else -1, v, true, o)
-                arr[2 * i] = o[0]; arr[2 * i + 1] = o[1]
-            }
-        }
-    }
-}
-
-/** Correlate 32 soft symbols against every sync variant: (variant, score 0..1). */
-private fun syncScore(soft: ByteArray, at: Int, len: Int): Pair<Int, Double> {
-    var bestV = 0; var best = -1.0
-    for (v in 0 until 8) {
-        val s = SYNC_VARIANTS[v]
-        var c = 0; var a = 0
-        for (k in 0 until 64) { val x = soft[(at + k) % len].toInt(); c += x * s[k]; a += abs(x) }
-        val score = if (a > 0) c.toDouble() / a else 0.0
-        if (score > best) { best = score; bestV = v }
-    }
-    return bestV to best
-}
-
 private val NOISE = IntArray(255).also { n ->
     var state = 0xff
     for (i in 0 until 255) {
@@ -132,7 +89,7 @@ private val NOISE = IntArray(255).also { n ->
     }
 }
 /** Undo the CCSDS randomiser over the 1020 bytes after the sync marker. */
-private fun descramble(cadu: ByteArray) { for (i in 0 until 1020) cadu[4 + i] = (cadu[4 + i].toInt() xor NOISE[i % 255]).toByte() }
+internal fun descramble(cadu: ByteArray) { for (i in 0 until 1020) cadu[4 + i] = (cadu[4 + i].toInt() xor NOISE[i % 255]).toByte() }
 
 // Reed-Solomon (255,223), interleave 4, dual-basis root spacing 11
 private const val RS_N = 255
@@ -143,14 +100,13 @@ private const val FIRST_ROOT = 112
 private const val ROOT_SKIP = 11
 private val ALPHA = IntArray(RS_N + 1)
 private val LOGT = IntArray(RS_N + 1)
-private val GAPROOT = IntArray(RS_N)
+private val GAPROOT = IntArray(RS_N + 1)
 private val ZEROES = IntArray(RS_T)
 private val rsInit = run {
     ALPHA[0] = 1; LOGT[1] = 0; LOGT[0] = 183
     for (i in 1 until RS_N) { var t = ALPHA[i - 1] shl 1; if (t > RS_N) t = t xor GEN_POLY; ALPHA[i] = t; LOGT[t] = i }
     LOGT[255] = 183; ALPHA[255] = 0
-    // alpha^0 raised to the skip lands on 255, past the table; the decoder never looks there
-    for (i in 0 until RS_N) { val k = gfpow(i, ROOT_SKIP); if (k < RS_N) GAPROOT[k] = i }
+    for (i in 0..RS_N) GAPROOT[gfpow(i, ROOT_SKIP)] = i
     for (i in 0 until RS_T) ZEROES[i] = ALPHA[((i + FIRST_ROOT) * ROOT_SKIP) % RS_N]
     true
 }
@@ -198,7 +154,7 @@ private fun fixBlock(d: IntArray): Int {
 }
 
 /** Correct the four interleaved RS code words of a CADU in place: total corrections, or −1. */
-private fun rsFix(cadu: ByteArray): Int {
+internal fun rsFix(cadu: ByteArray): Int {
     check(rsInit)
     val block = IntArray(RS_N)
     var errors = 0
@@ -304,31 +260,18 @@ private fun idctBlock(src: IntArray, at: Int, q: Int, out: ByteArray, outAt: Int
     }
 }
 
-// ------------------------------------------------------------------------------------------- demodulator
+// ------------------------------------------------------------------------------------------- packets
 private const val IN_RATE = 240_000.0
-private const val SYM_RATE = 72_000.0
-private const val SPS = IN_RATE / SYM_RATE
+/** Symbols past a frame's end that the Viterbi decoder also sees, so its last bits are as sure as the rest. */
+private const val TAIL = 64
+/** The virtual channel the imager's packets travel on. */
+private const val IMAGER = 5
 private const val MCU_PER_MPDU = 14
 private const val MPDU_PER_LINE = 14
 private const val MPDU_PER_PERIOD = 43
 private const val VCDU_DATA = 882
 private const val MPDU_HDR = 6
 private const val MPDU_MAX = 6 + 8 + 2048
-
-/** Root-raised-cosine taps, unity DC gain. */
-private fun rrcTaps(alpha: Double, sps: Double, span: Int): FloatArray {
-    val n = (span * sps).roundToInt() or 1; val h = FloatArray(n); val m = (n - 1) / 2.0
-    var sum = 0.0
-    for (i in 0 until n) {
-        val t = (i - m) / sps
-        val v = if (t == 0.0) 1 - alpha + 4 * alpha / PI
-        else if (abs(abs(t) - 1 / (4 * alpha)) < 1e-6) (alpha / sqrt(2.0)) * ((1 + 2 / PI) * sin(PI / (4 * alpha)) + (1 - 2 / PI) * cos(PI / (4 * alpha)))
-        else (sin(PI * t * (1 - alpha)) + 4 * alpha * t * cos(PI * t * (1 + alpha))) / (PI * t * (1 - 16 * alpha * alpha * t * t))
-        h[i] = v.toFloat(); sum += v
-    }
-    for (i in 0 until n) h[i] = (h[i] / sum).toFloat()
-    return h
-}
 
 data class LrptStats(val lock: Boolean, val freqHz: Double, val ber: Double, val rs: Int, val frames: Int, val badFrames: Int)
 
@@ -337,136 +280,81 @@ class LrptDecoder : IqTap {
     var onStrip: (Int, Int, Int, ByteArray) -> Unit = { _, _, _, _ -> }
     var onStats: (LrptStats) -> Unit = {}
     var onLog: (String) -> Unit = {}
+    /** Each corrected transfer frame, for the tests. */
+    internal var onFrame: (ByteArray) -> Unit = {}
 
-    private val rrc = rrcTaps(0.6, SPS, 8)
-    private val histI = FloatArray(rrc.size); private val histQ = FloatArray(rrc.size); private var hpos = 0
-    private var agc = 1.0
-    private var theta = 0.0; private var omega = 0.0
-    private var nextSym = SPS; private var period = SPS
-    private var prevSymI = 0.0; private var prevSymQ = 0.0
-    private val fI = DoubleArray(4); private val fQ = DoubleArray(4); private var fn = 0
+    private val demod = OqpskDemod()
     private var n = 0L
-    private var symRms = 0.5
-    private val acqRe = FloatArray(4096); private val acqIm = FloatArray(4096); private var acqN = 0; private var lastAcq = 0L
     private val soft = ByteArray(FRAME_SYMBOLS * 2 * 3); private var nsym = 0L
-    private var locked = false; private var frameStart = 0L; private var variant = 0; private var miss = 0
-    private val viterbi = Viterbi(FRAME_SYMBOLS)
-    private val frameSoft = ByteArray(FRAME_SYMBOLS * 2)
-    private val cadu = ByteArray(CADU_BYTES)
+    private var locked = false; private var frameStart = 0L; private var way = 0; private var miss = 0; private var proven = false
+    private val fit = SyncFit()
+    private val viterbi = Viterbi(FRAME_SYMBOLS + TAIL)
+    private val frameSoft = ByteArray((FRAME_SYMBOLS + TAIL) * 2)
+    private val bits = ByteArray(CADU_BYTES + TAIL / 8)
     private var ber = 0.0; private var rs = 0; private var frames = 0; private var badFrames = 0
     private val mpdu = ByteArray(MPDU_MAX); private var mstate = 0; private var moff = 0; private var mfrag = 0
     private var lineBase = -1L; private var seqHi = 0L; private var lastSeq = -1
     private val coef = IntArray(64 * MCU_PER_MPDU); private val strip = ByteArray(64 * MCU_PER_MPDU)
-    private val tmp64 = DoubleArray(64); private val row64 = DoubleArray(64); private val va = IntArray(2)
+    private val tmp64 = DoubleArray(64); private val row64 = DoubleArray(64)
+    private var vcount = -1   // the next picture frame's number
     private var lastStats = 0L
-    private val ci = DoubleArray(2); private val mi = DoubleArray(2)
+
+    init { demod.onSymbol = { i, q -> symbol(i, q) } }
 
     fun reset() {
-        hpos = 0; histI.fill(0f); histQ.fill(0f); agc = 1.0; theta = 0.0; omega = 0.0; nextSym = SPS; period = SPS; n = 0; nsym = 0
-        locked = false; miss = 0; frames = 0; badFrames = 0; ber = 0.0; rs = 0; mstate = 0; lineBase = -1; seqHi = 0; lastSeq = -1; acqN = 0
+        demod.reset(); n = 0; nsym = 0; lastStats = 0
+        locked = false; proven = false; miss = 0; frames = 0; badFrames = 0; ber = 0.0; rs = 0; vcount = -1; dropPacket(); lineBase = -1; seqHi = 0; lastSeq = -1
     }
 
-    fun stats() = LrptStats(locked, omega * IN_RATE / (2 * PI), ber, rs, frames, badFrames)
+    fun stats() = LrptStats(locked && proven, demod.freqHz, ber, rs, frames, badFrames)
 
     /** Complex baseband at 240 kHz (interleaved I, Q), the LRPT carrier near DC. */
     override fun onIq240(buf: FloatArray, n: Int) {
-        val h = rrc; val taps = h.size
-        for (k in 0 until n) {
-            val i0 = buf[2 * k] * agc; val q0 = buf[2 * k + 1] * agc
-            val mag = sqrt(i0 * i0 + q0 * q0)
-            agc += 0.002 * agc * (1 - mag)
-            if (agc > 1e6) agc = 1e6
-            histI[hpos] = i0.toFloat(); histQ[hpos] = q0.toFloat()
-            var fi = 0.0; var fq = 0.0; var p = hpos
-            for (t in 0 until taps) { fi += h[t] * histI[p]; fq += h[t] * histQ[p]; if (--p < 0) p = taps - 1 }
-            if (++hpos >= taps) hpos = 0
-            if (!locked && acqN < 4096) { acqRe[acqN] = fi.toFloat(); acqIm[acqN] = fq.toFloat(); acqN++ }
-            val c = cos(theta); val s = sin(theta)
-            val ri = fi * c + fq * s; val rq = fq * c - fi * s
-            theta += omega; if (theta > PI) theta -= 2 * PI else if (theta < -PI) theta += 2 * PI
-            val idx = fn and 3; fI[idx] = ri; fQ[idx] = rq; fn++
-            while (nextSym <= this.n) {
-                val frac = this.n - nextSym
-                interp(frac, ci); interp(frac + period / 2, mi)
-                val cI = ci[0]; val cQ = ci[1]
-                val te = ((cI - prevSymI) * mi[0] + (cQ - prevSymQ) * mi[1]) / max(0.05, symRms * symRms)
-                period -= 0.0004 * te; period = period.coerceIn(SPS * 0.995, SPS * 1.005)
-                nextSym -= 0.04 * te
-                prevSymI = cI; prevSymQ = cQ
-                val pe = (if (cI >= 0) cQ else -cQ) - (if (cQ >= 0) cI else -cI)
-                theta += 0.05 * pe; omega += 0.0008 * pe
-                omega = omega.coerceIn(-0.8, 0.8)
-                symRms += 0.001 * (sqrt(cI * cI + cQ * cQ) - symRms)
-                symbol(cI, cQ)
-                nextSym += period
-            }
-            this.n++
-            if (!locked && acqN >= 4096 && this.n - lastAcq > IN_RATE / 4) { acquire(); lastAcq = this.n; acqN = 0 }
-        }
+        demod.push(buf, n); this.n += n
         if (this.n - lastStats > IN_RATE) { lastStats = this.n; onStats(stats()) }
     }
 
-    /** Linearly interpolate the filtered, derotated stream [back] samples before the newest one. */
-    private fun interp(back: Double, out: DoubleArray) {
-        val i = floor(back).toInt(); val f = back - i
-        val a = (fn - 1 - i) and 3; val b = (fn - 2 - i) and 3
-        out[0] = fI[a] * (1 - f) + fI[b] * f; out[1] = fQ[a] * (1 - f) + fQ[b] * f
-    }
-
-    /** Coarse carrier: the fourth power of QPSK collapses the modulation, leaving a line at 4 × the offset. */
-    private fun acquire() {
-        val nn = 4096
-        val fr = FloatArray(nn); val fi = FloatArray(nn)
-        for (k in 0 until nn) {
-            val a = acqRe[k]; val b = acqIm[k]
-            val r2 = a * a - b * b; val i2 = 2 * a * b
-            fr[k] = r2 * r2 - i2 * i2; fi[k] = 2 * r2 * i2
-        }
-        fftInPlace(fr, fi, false)
-        var best = 0; var bestP = -1f
-        for (k in 0 until nn) { val p = fr[k] * fr[k] + fi[k] * fi[k]; if (p > bestP) { bestP = p; best = k } }
-        val bin = if (best > nn / 2) best - nn else best
-        val df = bin * IN_RATE / nn / 4
-        if (abs(df) < 30_000) omega = 2 * PI * df / IN_RATE
-    }
-
     private fun symbol(i: Double, q: Double) {
-        val g = 100 / max(1e-3, symRms)
-        val si = (i * g).roundToInt().coerceIn(-127, 127); val sq = (q * g).roundToInt().coerceIn(-127, 127)
         val len = soft.size; val at = ((nsym * 2) % len).toInt()
-        soft[at] = si.toByte(); soft[at + 1] = sq.toByte()
+        soft[at] = (i * 70).roundToInt().coerceIn(-127, 127).toByte(); soft[at + 1] = (q * 70).roundToInt().coerceIn(-127, 127).toByte()
         nsym++
         if (!locked) {
-            if (nsym < 32) return
-            val start = nsym - 32
-            val (v, score) = syncScore(soft, ((start * 2) % len).toInt(), len)
-            if (score >= 0.82) {
-                locked = true; variant = v; frameStart = start; miss = 0
-                onLog("LRPT sync · variant $v · offset %.0f Hz".format(omega * IN_RATE / (2 * PI)))
-            }
+            // a sync word here and one a frame ago: the frame between them is still in the ring
+            val start = nsym - 32 - FRAME_SYMBOLS; if (start < 1) return
+            fit.at(soft, start + FRAME_SYMBOLS); if (fit.score < 0.5) return
+            val w = fit.way; val now = fit.score
+            fit.at(soft, start); if (fit.score < 0.5 || now + fit.score < 1.2) return
+            locked = true; proven = false; way = w; frameStart = start; miss = 0
             return
         }
-        if (nsym >= frameStart + FRAME_SYMBOLS + 32) decodeFrame()
+        if (nsym >= frameStart + FRAME_SYMBOLS + TAIL) decodeFrame()
     }
 
+    private fun unlock() { if (proven) onLog("LRPT lost"); locked = false; demod.locked = false; proven = false }
+    private fun dropPacket() { mstate = 0; moff = 0; mfrag = 0 }
+
     private fun decodeFrame() {
+        // the sync word where the next frame should start: which way the pairs come, and whether the lock still holds
         val next = frameStart + FRAME_SYMBOLS
-        val len = soft.size
-        val (v, score) = syncScore(soft, ((next * 2) % len).toInt(), len)
-        if (score >= 0.6) { variant = v; miss = 0 }
-        else if (++miss > 3) { locked = false; onLog("LRPT lost"); return }
-        for (k in 0 until FRAME_SYMBOLS) {
-            val at = (((frameStart + k) * 2) % len).toInt()
-            applyVariant(soft[at].toInt(), soft[at + 1].toInt(), variant, false, va)
-            frameSoft[2 * k] = va[0].coerceIn(-127, 127).toByte(); frameSoft[2 * k + 1] = va[1].coerceIn(-127, 127).toByte()
-        }
+        fit.at(soft, next)
+        if (fit.score >= 0.5) { way = fit.way; miss = 0 } else miss++
+        for (k in 0 until FRAME_SYMBOLS + TAIL) pairOf(soft, frameStart + k, way, frameSoft, 2 * k)
         frameStart = next
-        ber = viterbi.decode(frameSoft, cadu)
-        descramble(cadu)
-        rs = rsFix(cadu)
-        if (rs < 0) { badFrames++; mstate = 0; return }
+        ber = viterbi.decode(frameSoft, bits)
+        nrzm(bits)
+        descramble(bits)
+        rs = rsFix(bits)
+        if (rs < 0) {
+            if (!proven) { unlock(); return }   // two chance likenesses, not a signal
+            badFrames++
+            if (miss > 3) unlock()
+            return
+        }
+        if (!proven) { proven = true; demod.locked = true; onLog("LRPT sync · offset %.0f Hz".format(demod.freqHz)) }
+        miss = 0
         frames++
-        vcdu(cadu)
+        onFrame(bits)
+        vcdu(bits)
     }
 
     private fun u8(b: ByteArray, i: Int) = b[i].toInt() and 0xff
@@ -474,7 +362,10 @@ class LrptDecoder : IqTap {
     /** CCSDS transfer frame → M-PDUs (meteor_decode's mpdu_reconstruct state machine). */
     private fun vcdu(c: ByteArray) {
         val version = u8(c, 4) shr 6; val type = u8(c, 5) and 0x3f
-        if (version == 0 || type == 0) return
+        if (version == 0 || type != IMAGER) return   // the fill frames (channel 63) sent between them would land inside a packet
+        val count = (u8(c, 6) shl 16) or (u8(c, 7) shl 8) or u8(c, 8)   // a picture frame lost: its packet cannot be finished
+        if (count != vcount) dropPacket()
+        vcount = (count + 1) and 0xffffff
         val hdrPtr = ((u8(c, 12) and 7) shl 8) or u8(c, 13)
         val hdrPresent = (u8(c, 12) shr 3) == 0 && hdrPtr != 0x7ff
         val dataOff = 14

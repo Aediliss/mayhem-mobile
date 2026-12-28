@@ -1,7 +1,6 @@
 /**
  * Channel coding for Meteor-M LRPT (CCSDS-style): the rate-1/2 K=7 convolutional code with a full-frame Viterbi
- * decoder, the 0x1ACFFC1D sync word as it looks after the encoder (used to find frames in the symbol stream under
- * every QPSK phase / swap ambiguity), the CCSDS pseudo-random descrambler, and the Reed-Solomon (255,223)
+ * decoder, the 0x1ACFFC1D sync word and its encoder, the CCSDS pseudo-random descrambler, and the Reed-Solomon (255,223)
  * decoder (interleave 4, dual-root spacing 11) that guards each VCDU. Reed-Solomon and descrambler follow
  * meteor_decode by dbdexter-dev (MIT).
  */
@@ -73,47 +72,6 @@ export class Viterbi {
   }
 }
 
-// ------------------------------------------------------------------------------------------- sync search
-/** The coded sync word as 32 symbols, as it appears in the stream under each of 8 constellation ambiguities. */
-export const SYNC_VARIANTS: Int8Array[] = (() => {
-  const pairs = convEncode32(SYNCWORD);
-  const base: [number, number][] = Array.from(pairs, p => [(p >> 1) & 1 ? 1 : -1, p & 1 ? 1 : -1]);
-  const out: Int8Array[] = [];
-  for (let v = 0; v < 8; v++) {
-    const arr = new Int8Array(64);
-    for (let i = 0; i < 32; i++) { const [a, b] = applyVariant(base[i][0], base[i][1], v, true); arr[2 * i] = a; arr[2 * i + 1] = b; }
-    out.push(arr);
-  }
-  return out;
-})();
-/**
- * Map a received (I, Q) to the decoder's (G1, G2) under variant v: rotation v & 3 (× 90°) then swap when v ≥ 4.
- * `forward` produces "what the stream looks like" from the true bits; the decoder applies the inverse.
- */
-export function applyVariant(i: number, q: number, v: number, forward: boolean): [number, number] {
-  let a = i, b = q;
-  if (forward) {
-    switch (v & 3) { case 1: [a, b] = [-b, a]; break; case 2: [a, b] = [-a, -b]; break; case 3: [a, b] = [b, -a]; break; }
-    if (v & 4) [a, b] = [b, a];
-  } else {
-    if (v & 4) [a, b] = [b, a];
-    switch (v & 3) { case 1: [a, b] = [b, -a]; break; case 2: [a, b] = [-a, -b]; break; case 3: [a, b] = [-b, a]; break; }
-  }
-  return [a, b];
-}
-/** Correlate 32 symbols of soft values (I,Q interleaved, starting at `at`) against every sync variant; returns [variant, score 0..1]. */
-export function syncScore(soft: Int8Array, at: number): [number, number] {
-  let bestV = 0, best = -1;
-  for (let v = 0; v < 8; v++) {
-    const s = SYNC_VARIANTS[v];
-    let c = 0, a = 0;
-    for (let k = 0; k < 64; k++) { const x = soft[at + k]; c += x * s[k]; a += x < 0 ? -x : x; }
-    const score = a > 0 ? c / a : 0;
-    if (score > best) { best = score; bestV = v; }
-  }
-  return [bestV, best];
-}
-
 // ------------------------------------------------------------------------------------------- descrambler
 const NOISE = new Uint8Array(255);
 { let state = 0xff; for (let i = 0; i < 255; i++) { let b = 0; for (let j = 0; j < 8; j++) { const nb = ((state >> 7) ^ (state >> 5) ^ (state >> 3) ^ state) & 1; b = (b << 1) | (state & 1); state = (state >> 1) | (nb << 7); } NOISE[i] = b; } }
@@ -122,13 +80,13 @@ export function descramble(cadu: Uint8Array): void { for (let i = 0; i < 1020; i
 
 // ------------------------------------------------------------------------------------------- Reed-Solomon
 const RS_N = 255, RS_K = 223, RS_T = RS_N - RS_K, RS_T2 = RS_T / 2, GEN_POLY = 0x187, FIRST_ROOT = 112, ROOT_SKIP = 11;
-const ALPHA = new Uint8Array(RS_N + 1), LOGT = new Uint8Array(RS_N + 1), GAPROOT = new Uint8Array(RS_N), ZEROES = new Uint8Array(RS_T);
+const ALPHA = new Uint8Array(RS_N + 1), LOGT = new Uint8Array(RS_N + 1), GAPROOT = new Uint8Array(RS_N + 1), ZEROES = new Uint8Array(RS_T);
 {
   ALPHA[0] = 1; LOGT[1] = 0; LOGT[0] = 183;
   for (let i = 1; i < RS_N; i++) { let t = ALPHA[i - 1] << 1; if (t > RS_N) t ^= GEN_POLY; ALPHA[i] = t; LOGT[t] = i; }
   LOGT[255] = 183; ALPHA[255] = 0;
   const gfpow = (x: number, e: number) => x === 0 ? 0 : ALPHA[(LOGT[x] * e) % RS_N];
-  for (let i = 0; i < RS_N; i++) GAPROOT[gfpow(i, ROOT_SKIP)] = i;
+  for (let i = 0; i <= RS_N; i++) GAPROOT[gfpow(i, ROOT_SKIP)] = i;
   for (let i = 0; i < RS_T; i++) ZEROES[i] = ALPHA[((i + FIRST_ROOT) * ROOT_SKIP) % RS_N];
 }
 const gfmul = (x: number, y: number) => x === 0 || y === 0 ? 0 : ALPHA[(LOGT[x] + LOGT[y]) % RS_N];
