@@ -73,7 +73,7 @@ import { convert, type Target } from './dsp/analyzer/convert.js';
 import { SpectrumProcessor, type SpecConfig } from './dsp/spectrum/processor.js';
 import { LiveEyeProcessor } from './dsp/liveeye/processor.js';
 import type { EyeDemod } from './dsp/liveeye/engine.js';
-import { fromIqFile, parseSub, rateFromName, synthesize } from './dsp/analyzer/files.js';
+import { fromIqFile, parseSub, rateFromName, synthesize, SYNTH_IF_HZ } from './dsp/analyzer/files.js';
 import { IqRecorder } from './dsp/capture.js';
 import { HamDemod } from './dsp/ham/demod.js';
 import { noisePerHz } from './dsp/ham/noise.js';   // FORK
@@ -1205,8 +1205,9 @@ function analyzerImport(name: string, bytes: Uint8Array): void {
   if (/\.sub$/i.test(name)) {
     const sub = parseSub(new TextDecoder().decode(bytes));
     if (!sub) note = 'not a RAW .sub file (a decoded .sub holds a key, not pulses)';
-    // the samples are for the views; the decoders read the file's own pulse widths
-    else count = captureFile(synthesize(sub.pulses, sub.fsk), 1_000_000, name, send, sub);
+    // the samples are for the views; the decoders read the file's own pulse widths. They carry the signal SYNTH_IF_HZ
+    // above center, so each burst moves back by it and reads at the file's own frequency.
+    else count = captureFile(synthesize(sub.pulses, sub.fsk), 1_000_000, name, b => { b.hz -= SYNTH_IF_HZ; send(b); }, sub);
   } else {
     const rate = rateFromName(name) ?? 2_000_000;
     count = captureFile(fromIqFile(bytes, name), rate, name, send);
