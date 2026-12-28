@@ -97,7 +97,15 @@ export interface CbPrefs { modes: Record<string, CbMode | ''>; clar: Record<stri
  * neighbor must be for a much weaker channel to be taken for its splatter, and the tracker's plan. CB has its 40;
  * Airband the voice channels of an airport or the whole band's grid.
  */
-export interface VoiceSet { list: readonly number[]; halfHz: number; splatterHz: number; tracker: TrackerPlan }
+export interface VoiceSet {
+  list: readonly number[]; halfHz: number; splatterHz: number; tracker: TrackerPlan;
+  /** The band beside a channel, from and to this far from its center (Hz): noise that stands up there too is no voice (see [humpBeside]). */
+  besideHz?: readonly [number, number];
+  /** A station's carrier holds at least this share of its signal's power (CbProbe.carrierShare); not looked at when left out. */
+  carrierShare?: number;
+}
+/** Noise beside a channel this much over the span's, dB, is a hump of interference; a voice must stand this much over it, or the whole channel with its carrier this much. */
+const HUMP_DB = 3, OVER_HUMP_DB = 5, CARRIER_OVER_HUMP_DB = 8;
 export const CB_SET: VoiceSet = { list: CB_CHANNELS, halfHz: 4_000, splatterHz: 20_000, tracker: CB_TRACKER_PLAN };
 const newState = (): ChanState => ({ hist: [], mem: new Float64Array(0), run: new Uint16Array(0), fl: new Float32Array(0), v: [], voiceDb: 0, sigDb: 0, totDb: 0, d: 0, lineDb: 0, lineSince: 0, lineLast: 0, noVoiceMs: -Infinity, seen: 0, total: 0, lastT: 0, over: 0, mode: 'AM' as CbMode });
 
@@ -275,7 +283,9 @@ export class VoiceWatch extends ChannelWatch<CbProbe> {
       s.voiceDb = s.v.length >= 4 ? 10 * Math.log10(Math.max(1e-3, keep.reduce((a, b) => a + b, 0) / keep.length)) : 0;
       // a channel opens on its voice moving its bins (a weak talker), or on plenty of power outside its steady lines (a
       // strong one, whose voice fills the channel without much motion); the demodulator then has to find a voice in it
-      s.over = s.voiceDb > thr || s.sigDb >= CB_SIG_OPEN_DB ? s.over + 1 : 0;
+      // and in a hump of interference it must stand over the hump
+      const by = this.humpBeside(this.list[i], pdb, binHz, nbin);
+      s.over = (s.voiceDb > thr || s.sigDb - by >= CB_SIG_OPEN_DB) && (by < HUMP_DB || s.sigDb - by >= OVER_HUMP_DB || s.totDb - by >= CARRIER_OVER_HUMP_DB) ? s.over + 1 : 0;
     }
     // open channels: still voiced? A carrier that drops away ends the transmission at once (the next talker may key
     // up a moment later); without one (SSB, or a weak talker under a steady line) the voice going quiet ends it
@@ -319,6 +329,19 @@ export class VoiceWatch extends ChannelWatch<CbProbe> {
   }
 
   /**
+   * How far the band beside a channel stands over the span's noise ([nbin], a bin), dB, on its quieter side. A power supply's
+   * noise lies in humps wider than a channel (in the airband 50 kHz, one every 2.45 MHz, measured on a real antenna); each one opened two or three
+   * channels, and its whistle passed for a voice.
+   */
+  private humpBeside(hz: number, pdb: Float32Array, binHz: number, nbin: number): number {
+    const r = this.set.besideHz; if (!r) return 0;
+    const c = Math.round((hz - this.centerHz) / binHz) + this.nfft / 2, a = Math.round(r[0] / binHz), b = Math.round(r[1] / binHz);
+    const side = (x: number, y: number) => x < 0 || y >= this.nfft ? Infinity : pdb.slice(x, y + 1).sort()[(y - x + 1) >> 1];
+    const m = Math.min(side(c - b, c - a), side(c + a, c + b));
+    return m === Infinity ? 0 : Math.max(0, 10 * Math.log10(m / nbin + 1e-12));
+  }
+
+  /**
    * Whether an opening is a readable station by home's measure (a carrier 22 dB over the median through the keyup, or
    * a clear sideband), and not sideband facing a busy neighbor 10 kHz away (USB facing the channel above, LSB the one
    * below), which is that neighbor's AM splatter.
@@ -326,7 +349,7 @@ export class VoiceWatch extends ChannelWatch<CbProbe> {
   private voiced(o: Open<CbProbe>): boolean {
     const p = o.probe, hz = o.hz;
     // the audio must carry a voice too: a carrier with nothing on it measures as AM all the same
-    if (!p || !o.talk || !p.readable()) return false;
+    if (!p || !o.talk || !p.readable() || this.smeared(p)) return false;
     const m = p.measuredMode(), own = this.st[this.chOf(hz) - 1];
     const busy = (f: number) => { const ch = this.chOf(f); if (!ch) return false; const n = this.st[ch - 1];
       return [...this.opens.values()].some(o => o.hz === f) || (!!own && n.sigDb >= own.sigDb + SPLATTER_FACING_DB); };
@@ -334,8 +357,16 @@ export class VoiceWatch extends ChannelWatch<CbProbe> {
     if (m === 'LSB' && busy(hz - 10_000)) return false;
     return true;
   }
+  /**
+   * An opening that found every demodulator busy is not on the air yet: nobody has listened to it, and it is not
+   * logged either when it goes. (Interference on a real antenna showed up to 14 empty Airband channels as ON AIR.)
+   */
+  protected override counted(o: Open<CbProbe>): boolean { return this.heardOn(o) && super.counted(o); }
+  private heardOn(o: Open<CbProbe>): boolean { return !!o.probe || this.confirmed.has(o.id); }
   /** A readable station's carrier, or a clear sideband, on which no voice has been heard yet: a steady carrier. */
-  private carrierOnly(o: Open<CbProbe>): boolean { return !!o.probe && !o.talk && o.probe.readable(); }
+  private carrierOnly(o: Open<CbProbe>): boolean { return !!o.probe && !o.talk && o.probe.readable() && !this.smeared(o.probe); }
+  /** A line that wanders too far to be a transmitter's carrier. */
+  private smeared(p: CbProbe): boolean { return p.carrierShare < (this.set.carrierShare ?? 0); }
   /** An opening that never measured as a voice: gone without a trace, and its channel held shut a while. */
   private drop(o: Open<CbProbe>, now: number): void {
     const s = this.st[this.chOf(o.hz) - 1];
@@ -373,7 +404,7 @@ export class VoiceWatch extends ChannelWatch<CbProbe> {
   chans(now: number): CbChan[] {
     const half = this.plan.spanHalf(this.rate);
     return this.list.map((hz, i) => {
-      const s = this.st[i], key = chanKey(hz), all = [...this.opens.values()].filter(x => x.hz === hz), o = all.find(x => x.talk), p = o?.probe;
+      const s = this.st[i], key = chanKey(hz), all = [...this.opens.values()].filter(x => x.hz === hz), o = all.find(x => x.talk && this.heardOn(x)), p = o?.probe;   // heardOn
       const override = this.fixedMode || (this.cbPrefs.modes[key] ?? '');
       // a steady line, or a carrier open with no voice heard on it (one that wanders shows no line)
       const quiet = !o ? all.find(x => !x.talk && now - x.startMs >= STEADY_SHOW_MS) : undefined;
