@@ -200,6 +200,7 @@ import type { Js8Speed } from './dsp/js8/modes.js';
 import { GeoMap, type GeoItem, type RadarCell, type GeoShape, type GeoImage, mapStart, saveLastPos, lastKnownPos, zoneGuess, GEO_ROUGH_M } from './geomap.js';
 import type { StationSnap, ProgramRow } from './dsp/hd/station.js';
 import { hdChannelLevels, hdLookPlan, hdMergeLevels, hdStrongStations, hdStrongest, hdVisitOrder, hdWindows, HD_BAND_HI, HD_BAND_LO, HD_REST_MS, type HdLookPlan } from './hdscan.js';
+import { CLEAN_APPS, agcWindow } from './agc.js';   // FORK
 import { parseTrafficInfo, parseRadarInfo, tileBounds, trafficTile, radarImage, type TrafficInfo, type RadarInfo } from './dsp/hd/lot.js';
 import type { HdAudioStatus } from './dsp/hd/audio.js';
 import { programTypeName, dataTypeName, locationValid, clockCheck, localTimeHint, utcOffsetText, BLEND_NAMES, type SisSummary } from './dsp/hd/sis.js';
@@ -991,7 +992,6 @@ let agcLast = 0, agcSaidMax = 0;
  * That is where the HackRF's 8-bit converter has both headroom and resolution — under ~2 counts the FFT is
  * quantisation mush, over ~40 it clips. Steps VGA 2 dB at a time (8 dB when far off), then falls back to the LNA.
  */
-const AGC_LO = 7, AGC_HI = 22;
 /**
  * The AGC window scales with the span. iqRMS is the total power across the whole sampled width, so a 20 MHz
  * launcher view holds several times the RMS of a 2 MHz channel at the SAME per-signal level. Targeting the fixed
@@ -1000,8 +1000,7 @@ const AGC_LO = 7, AGC_HI = 22;
  * held constant), capped short of the 8-bit converter's ~40-count clip.
  */
 function agcTargets(): [number, number] {
-  const scale = Math.min(3.2, Math.sqrt(state.rate / RX_RATE));
-  return [Math.min(24, AGC_LO * scale), Math.min(34, AGC_HI * scale)];
+  return agcWindow(state.rate, RX_RATE, isPro() && radio?.kind === 'hackrf' && CLEAN_APPS.has(state.app ?? ''));
 }
 /**
  * The pager's level over the last [PAGER_HOLD_MS]. Pager transmitters key up for a burst and drop again, so the
