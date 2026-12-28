@@ -142,7 +142,7 @@ export function creditBursts(run: AntRun, stops: { band: AntBand; stop: AntStop 
   }
 }
 
-const sameGain = (a: AntGain, b: AntGain) => a.lna === b.lna && a.vga === b.vga && a.amp === b.amp;
+export const sameGain = (a: AntGain, b: AntGain) => a.lna === b.lna && a.vga === b.vga && a.amp === b.amp;
 
 export type Verdict = 'well' | 'some' | 'poor' | 'quiet' | 'none';
 export interface BandView { band: AntBand; run: BandRun; verdict: Verdict; best: AntPeak; brief: boolean; used: number; cells: (number | null)[]; riseDb: number | null; why: string }

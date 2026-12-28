@@ -3,7 +3,7 @@
  * and any two of them side by side. The bands, verdicts and comparison are in antcheck.ts, the measuring in
  * dsp/antcheck.ts; main.ts supplies the radio through [AntHost]. Receive only.
  */
-import { ANT_BANDS, ANT_KEY, SAME_DB, addRun, bandMhz, bandRun, bareFor, changeDb, creditBursts, loadRuns, overloadOf, stopsFor, viewRun, type AntBand, type AntGain, type AntRun, type BandRun, type BandView, type Verdict } from './antcheck.js';
+import { ANT_BANDS, ANT_KEY, SAME_DB, addRun, bandMhz, bandRun, bareFor, changeDb, creditBursts, loadRuns, overloadOf, sameGain, stopsFor, viewRun, type AntBand, type AntGain, type AntRun, type BandRun, type BandView, type Verdict } from './antcheck.js';
 import { noiseCounts, type AntStop } from './dsp/antcheck.js';
 import type { RadioLimits } from './radio.js';
 
@@ -35,7 +35,10 @@ const LADDER: Record<'hackrf' | 'pluto' | 'one', AntGain[]> = {
   pluto: [50, 36, 20, 6].map(vga => ({ lna: 0, vga, amp: false })),
   one: [40, 28, 14, 0].map(vga => ({ lna: 0, vga, amp: false })),
 };
-const BLOCKS = 60, SETTLE_S = 0.25, CLIP = 0.001, FAINT = 1.2;
+/** A band that sits on the edge between two gains would take either, and its levels differ by several dB between them. So
+ *  a run begins each band at the gain the last one with this radio used, and climbs from there only when the radio's noise
+ *  has dropped by REFAINT dB since: the same antenna then measures the same, and a stronger one still steps down. */
+const BLOCKS = 60, SETTLE_S = 0.25, CLIP = 0.001, FAINT = 1.2, REFAINT = 6;
 const WORD: Record<Verdict, string> = { well: 'HEARS WELL', some: 'HEARS SOME', poor: 'HEARS POORLY', quiet: 'QUIET', none: 'NOTHING HEARD' };
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const mhz = (hz: number) => (hz / 1e6).toFixed(hz < 1e9 ? 3 : 1);
@@ -114,18 +117,20 @@ export class AntCheckUi {
     const me = ++this.session, plan = ANT_BANDS.map(b => ({ b, stops: stopsFor(b, r.limits, r.rate) })).filter(p => p.stops.length);
     const run: AntRun = { v: 1, id: `${Date.now()}`, ms: Date.now(), name: bare ? 'No antenna' : this.name.trim() || 'Unnamed antenna', bare, radio: r.label, rate: r.rate, bands: [], overload: null };
     const seen: { band: AntBand; stop: AntStop; gain: AntGain }[] = [], gains = LADDER[r.gains]; let top = START[r.gains];
+    const last = this.runs.filter(x => x.radio === r.label && x.rate === r.rate).sort((a, z) => Number(a.bare) - Number(z.bare) || z.ms - a.ms)[0];
     this.live = run; this.at = 0; this.total = plan.reduce((s, p) => s + p.stops.length, 0); this.note = ''; this.open = ''; this.cmp = bare ? '' : this.cmp;
     this.h.hold(true); this.draw();
     for (const { b, stops } of plan) {
       this.onBand = b.name; this.draw();
-      const from = this.at; let got: AntStop[] = [], g = top, used = gains[g], clip = false, fell = false;
+      const from = this.at; const was = last?.bands.find(x => x.id === b.id), kept = was ? gains.findIndex(x => sameGain(x, was.gain)) : -1;
+      let got: AntStop[] = [], g = kept >= 0 ? kept : top, used = gains[g], clip = false, fell = false;
       for (let i = 0; i < stops.length; i++) {
         const s = await this.stopAt(stops[i], gains[g], r.gains === 'one' ? 500 : 1500);
         if (me !== this.session) return;
         if (!s) { this.stop('The radio stopped sending. Check that it is connected, then run again.'); return; }
         used = this.h.gain(); clip = s.clip > CLIP;
         if (clip && g < gains.length - 1) { g++; fell = true; got = []; i = -1; this.at = from; continue; }   // the whole band again, all at one gain
-        if (!fell && g > 0 && noiseCounts(s) < FAINT) { top = --g; got = []; i = -1; this.at = from; continue; }   // and from here on
+        if (!fell && g > 0 && (kept >= 0 ? s.floorDb < was!.floorDb - REFAINT : noiseCounts(s) < FAINT)) { g--; if (kept < 0) top = g; got = []; i = -1; this.at = from; continue; }   // and from here on
         got.push(s); this.at++; this.progress();
       }
       for (const stop of got) seen.push({ band: b, stop, gain: used });
@@ -173,7 +178,11 @@ export class AntCheckUi {
       if (down.length) out.push(`<span class="bad">Worse:</span> ${esc(line(down))}.`);
       out.push(`About the same on ${same} band${same === 1 ? '' : 's'}. ${rows.filter(x => x.d === null).length} can't be compared, because no signal was there to go by.`);
       if (old.radio !== run.radio || old.rate !== run.rate) out.push('A different radio made the earlier run, so part of the change may be the radio.');
-      else if (Math.abs(run.ms - old.ms) > 2 * 3600_000) out.push('The runs are hours apart, and signals change over a day, shortwave most of all.');
+      else {
+        const moved = rows.filter(x => { const o = old.bands.find(b => b.id === x.v.band.id); return x.d !== null && Math.abs(x.d) >= SAME_DB && !!o && !sameGain(o.gain, x.v.run.gain); }).map(x => x.v.band.name);
+        if (moved.length) out.push(`Measured at a different gain than before, so part of the change may be the radio: ${esc(list(moved))}.`);
+      }
+      if (old.radio === run.radio && old.rate === run.rate && Math.abs(run.ms - old.ms) > 2 * 3600_000) out.push('The runs are hours apart, and signals change over a day, shortwave most of all.');
     } else if (run.bare) {
       const n = views.filter(v => v.best.db >= 8).length;
       out.push(`<b>The radio by itself</b>`, n ? `${n} band${n === 1 ? ' has' : 's have'} something in ${n === 1 ? 'it' : 'them'} with no antenna: spikes from the radio, or stations strong enough to leak in.` : 'No band shows a signal with no antenna, as it should be.');

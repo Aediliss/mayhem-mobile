@@ -127,6 +127,21 @@ test('a run finds the gain: down where a band clips, up where the radio\'s noise
   }
 });
 
+test('a second run listens at the gain of the first, so noise near the edge between two gains is not read as a change', async () => {
+  (globalThis as { document?: unknown }).document ??= { getElementById: () => null };
+  let g = { ...G }, hz = 0, counts = 1.1, strong = true; const saved: Record<string, string> = {};
+  const ui: AntCheckUi = new AntCheckUi({
+    radio: () => ({ label: 'R', limits: HACKRF_LIMITS, gains: 'hackrf', rate: R }), showing: () => false, hold: () => {}, americas: () => true, antennas: () => [], log: () => {},
+    tune: (f, x) => { hz = f; g = x; queueMicrotask(() => ui.tuned(f)); }, gain: () => g,
+    measure: ask => { if (!ask) return; const noise = counts * 10 ** ((g.lna + g.vga + (g.amp ? 14 : 0) - 74) / 20), n = 64, floorDb = 10 * Math.log10(3 * noise ** 2 / 128 ** 2 / n + 1e-12);
+      queueMicrotask(() => ui.onStop({ id: ask.id, centreHz: hz, rate: R, blocks: 60, jumps: 0, jumpDb: 0, floorDb, clip: strong && hz > 88e6 && hz < 108e6 && g.lna > 24 ? 0.1 : 0, avg: new Float32Array(n), max: new Float32Array(n), burstHz: 0, burstDb: -120 })); },
+  } as AntHost, { getItem: k => saved[k] ?? null, setItem: (k, v) => { saved[k] = v; } });
+  const vga = async () => { await ui.start(false); return loadRuns(saved['mm.antcheck.runs'])[0].bands.map(b => b.gain.vga); };
+  counts = 1.3; const first = await vga(); assert.deepEqual([...new Set(first)], [28, 24]);   // FM clips and steps down
+  await new Promise(res => setTimeout(res, 3)); counts = 1.1; strong = false; assert.deepEqual(await vga(), first);
+  await new Promise(res => setTimeout(res, 3)); counts = 0.1; assert.ok((await vga()).every(v => v >= 28));   // the radio itself went deaf: climb after all
+});
+
 test('a burst that only touches a corner of a block leaves no false signal behind', () => {
   const top = (s: AntStop) => Math.max(...s.max.filter(v => !Number.isNaN(v)));
   for (let i = 0; i < 12; i++) { const t = 0.05 + i * 0.0009, s = stop(162e6, [], { burst: [t, t + 0.0406, 32] }); assert.ok(top(s) < 12, `${i}: ${top(s)}`); }
