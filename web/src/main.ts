@@ -102,6 +102,7 @@ import { r433Measure, r433Value } from './devices-fmt.js';
 import * as U from './units.js';
 import { AnalyzerUi } from './analyzer-ui.js';
 import { LiveEyeUi } from './liveeye-ui.js';
+import { SigGenUi } from './siggen-ui.js';
 import { ProtoPirateUi, PP_BANDS, type PPMapHandle, type PPMapItem } from './protopirate-ui.js';
 import { DuplexUi, type Host as DuplexHost } from './duplex-ui.js';
 import { SWEEP_RATE, TONE_OFFSET } from './duplex.js';
@@ -269,7 +270,7 @@ let myAntennas: MyAntenna[] = (() => { try {
   if (raw === null) return list;
   const l = addComet(list); localStorage.setItem(ANT_KEY, JSON.stringify(l)); return l;
 } catch { return loadAntennas(null); } })();
-type AppId = 'transmit' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'airband' | 'military' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'protopirate' | 'spectrum' | 'analyzer' | 'liveeye' | 'duplex' | 'doppler' | 'lookingglass' | 'search' | 'capture' | 'evilcrow' | 'flipper' | 'firmware' | 'settings' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'jam' | 'gps' | 'survey' | 'antcheck' | 'fox' | 'nrf' | 'atvx' | 'dab' | 'drm' | 'amhd' | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' | 'halow';   // FORK: + droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, jam, gps, survey, fox, nrf, atvx, dab, drm, amhd, atsc3, btbr, dect, gsm, nr, goes, meteor, halow
+type AppId = 'transmit' | 'siggen' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'airband' | 'military' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'protopirate' | 'spectrum' | 'analyzer' | 'liveeye' | 'duplex' | 'doppler' | 'lookingglass' | 'search' | 'capture' | 'evilcrow' | 'flipper' | 'firmware' | 'settings' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'jam' | 'gps' | 'survey' | 'antcheck' | 'fox' | 'nrf' | 'atvx' | 'dab' | 'drm' | 'amhd' | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' | 'halow';   // FORK: + droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, jam, gps, survey, fox, nrf, atvx, dab, drm, amhd, atsc3, btbr, dect, gsm, nr, goes, meteor, halow
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -340,6 +341,7 @@ const APPS: AppDef[] = [
   { id: 'fox', title: 'Fox Hunt', blurb: 'signal level vs bearing', cat: 'Analyze' },   // FORK: Fox Hunt
   { id: 'capture', title: 'Capture', blurb: 'record raw IQ', cat: 'Tools' },
   { id: 'transmit', title: 'Transmit', blurb: 'OOK · morse · replay', cat: 'Transmit' },
+  { id: 'siggen', title: 'Signal Gen', blurb: '17 waveforms · live spectrum', cat: 'Transmit' },
   { id: 'troll', title: 'Troll', blurb: 'novelty transmitters', cat: 'Transmit' },
   { id: 'evilcrow', title: 'Evil Crow', blurb: 'signal gen · capture · scan', cat: 'Tools' },
   { id: 'flipper', title: 'Flipper Zero', blurb: 'sub-GHz radio · USB', cat: 'Tools' },
@@ -362,7 +364,7 @@ const FAMILY: Record<AppId, Family> = {
   sat: 'space', satcom: 'space', sondes: 'space',
   spectrum: 'tool', analyzer: 'tool', liveeye: 'tool', lookingglass: 'tool', search: 'tool',
   duplex: 'duplex', doppler: 'duplex',
-  transmit: 'tx', troll: 'tx',
+  transmit: 'tx', siggen: 'tx', troll: 'tx',
   // FORK: the fork's apps, each in the family it belongs with
   dab: 'bcast', drm: 'bcast', amhd: 'bcast', atsc3: 'bcast', atvx: 'bcast',
   navaid: 'air', adsl: 'air', droneid: 'air', fpv: 'air', beacons: 'air', dsc: 'air', navtex: 'air',
@@ -1016,7 +1018,7 @@ function agcTargets(): [number, number] {
 const PAGER_HOLD_MS = 12_000;
 let pagerLevels: [number, number][] = [], pagerDown = 0;
 function agcStep(rms: number): void {
-  if (!state.agc || !radio || tx.active || state.app === 'transmit' || !Number.isFinite(rms)) return;
+  if (!state.agc || !radio || tx.active || state.app === 'transmit' || state.app === 'siggen' || !Number.isFinite(rms)) return;
   const now = performance.now(); if (now - agcLast < 900) return; agcLast = now;
   const [lo, hi] = agcTargets();
   if (state.app === 'lora' && loraGain.level) {
@@ -1437,6 +1439,7 @@ function open(app: AppId | null): void {
   if (prev === 'doppler' && app !== 'doppler') radarUi.close();       // and the radar's
   // and whatever else: a Duplex or Radar tone is never left on behind another app
   if (duplexTone && app !== 'duplex' && app !== 'doppler') { duplexTone = false; tx.stop(); }
+  if (prev === 'siggen' && app !== 'siggen') sigGenUi.leave();   // a test signal never keeps playing behind another app
   // the dial follows you between the general-purpose apps; the ones tuned to a fixed purpose keep their frequency
   const dial = state.dial || state.radioFreq;
   // HAM keeps its own last frequency. It takes the shared dial only when you arrive FROM THE LAUNCHER, where a
@@ -1564,6 +1567,7 @@ function open(app: AppId | null): void {
     case 'capture': configure('NONE', dial, RX_RATE, 24, 24, false, 'capture'); worker?.postMessage({ type: 'capture', cmd: 'list' }); break;
     case 'transmit': configure('NONE', dial, RX_RATE, 24, 24, false, 'none'); break;
     case 'troll': configure('NONE', dial, RX_RATE, 24, 24, false, 'none'); break;
+    case 'siggen': configure('NONE', dial, RX_RATE, 24, 24, false, 'none'); break;
   }
   render(app);
   // SAME weather-alert decoding belongs to the audio app (NOAA weather radio); scope it so no other NFM app pays for it.
@@ -2632,6 +2636,7 @@ function render(app: AppId | null): void {
     case 'capture': renderCapture(view); break;
     case 'transmit': renderTx(view); break;
     case 'troll': renderTroll(view); break;
+    case 'siggen': renderSigGen(view); break;
     case 'settings': renderSettings(view); break;
   }
   // FORK: these screens have no list to be empty, so their first steps stand under the controls
@@ -14150,6 +14155,44 @@ function cartSound(brand: 'gatekeeper' | 'rocateq', action: string): void {
   } catch (e) { log(`cart audio: ${(e as Error).message}`); }
 }
 
+/** Signal Generator: its screen lives in siggen-ui.ts; this is the radio, the dial and the transmit gain around it. */
+/** The transmitter's digital offset off the LO (tx.ts OFFSET): a retune moves the LO, the signal rides above it. */
+const SIG_OFFSET = 100_000;
+const sigGenUi = new SigGenUi({
+  freq: () => state.freq,
+  setFreq: (hz) => { tune(hz); },
+  key: (label, gen) => {
+    if (tx.needsPrompt) { showTxSafetyPrompt(); return false; }
+    return tx.waveform(label, state.freq, gen);
+  },
+  unkey: () => tx.stop(),
+  retune: (hz) => { if (radio && (radio.kind === 'hackrf' || radio.kind === 'pluto')) (radio as HackRf | PlutoSdr).retuneTx(hz - SIG_OFFSET); },
+  onAir: () => tx.active,
+  radioName: () => radio && radio.kind !== 'rtlsdr' && radio.running ? (radio.kind === 'pluto' ? 'Pluto' : 'HackRF') : null,
+  showing: () => state.app === 'siggen',
+});
+function renderSigGen(view: HTMLElement): void {
+  tx.onStatus = (s) => { txStatus(s); sigGenUi.status(s); };
+  if (!tx.enabled) {
+    view.innerHTML = `<div class="notice tx-off"><b>Transmit is switched off in Settings.</b> Turn it back on there when you want to use the Signal Generator.<div class="row" style="margin-top:10px"><button id="tx-settings" class="chip">OPEN SETTINGS</button></div></div>`;
+    $('tx-settings').onclick = () => open('settings');
+    return;
+  }
+  if (tx.needsPrompt) showTxSafetyPrompt();
+  view.innerHTML = `
+    <section class="visual">${readoutHtml()}</section>
+    <section class="controls sgctl">
+      ${stepHtml([1e6, 1e5, 1e4])}
+      ${txGainHtml()}
+      ${sigGenUi.html()}
+    </section>`;
+  const setg = () => qa('[data-txg]').forEach(b => b.classList.toggle('on', Number(b.dataset.txg) === tx.gain));
+  qa<HTMLButtonElement>('[data-txg]', view).forEach(b => b.onclick = () => { tx.gain = Number(b.dataset.txg); setg(); });
+  setg();
+  const ampb = $('tx-amp'); ampb.classList.toggle('on', tx.amp);
+  ampb.onclick = () => { tx.amp = !tx.amp; ampb.classList.toggle('on', tx.amp); };
+  sigGenUi.mount(view);
+}
 function renderTroll(view: HTMLElement): void {
   tx.onStatus = txStatus;
   if (!tx.enabled) {
@@ -14957,7 +15000,7 @@ function antMineDraw(box: HTMLElement): void {
   box.style.pointerEvents = 'none'; setTimeout(() => { box.style.pointerEvents = ''; }, 500);
 }
 /** Apps that drive the card's meter themselves (Audio's channel over the noise, HAM's S-meter, sweeps' progress). */
-const meterOwned = () => (state.app === 'trains' && trainsBurst() !== null) || state.app === 'audio' || state.app === 'ham' || state.app === 'sat' || state.app === 'lookingglass' || state.app === 'search' || state.app === 'prowl' || state.app === 'transmit' || state.app === 'troll';
+const meterOwned = () => (state.app === 'trains' && trainsBurst() !== null) || state.app === 'audio' || state.app === 'ham' || state.app === 'sat' || state.app === 'lookingglass' || state.app === 'search' || state.app === 'prowl' || state.app === 'transmit' || state.app === 'troll' || state.app === 'siggen';
 /** Screens held still by their PAUSE button. Decoding carries on underneath; the rows catch up on RESUME. */
 const paused = new Set<string>();
 function togglePause(id: string): void {
@@ -16675,7 +16718,7 @@ const CARD_TITLE: Partial<Record<AppId, [string, string]>> = {
   ert: ['METERS', 'UTILITY METERS'], lora: ['MESH', 'MESH RADIO TEXT'], sondes: ['BALLOONS', 'WEATHER BALLOONS'], btle: ['BLUETOOTH', 'BLUETOOTH DEVICES'], wlan: ['WI-FI', 'NETWORKS · CLIENTS · ZIGBEE'], adsb: ['AIRCRAFT', 'AIRCRAFT OVERHEAD'], ais: ['SHIPS', 'SHIPS NEARBY'], aprs: ['HAM MAP', 'STATIONS ON THE MAP'], uat: ['FLIGHT UAT', 'FLIGHT WEATHER · SMALL PLANES'],
   devices: ['DEVICES', 'KEYS · REMOTES · SENSORS'], protopirate: ['PROTOPIRATE', 'CAR KEY FOBS · ROLLING CODES'], spectrum: ['SPECTRUM', 'ANALYZER · ZERO SPAN'], analyzer: ['ANALYZER', 'CAPTURE · DEMOD · COMPARE'], liveeye: ['LIVE EYE', 'EYE DIAGRAM · I×Q'], capture: ['CAPTURE', 'RAW IQ TO FILE'], prowl: ['PROWL', 'HUNTING FOR VOICE'], lookingglass: ['GLASS', 'WIDEBAND SWEEP'],
   duplex: ['ANTENNA', 'SWR · FILTERS · CABLES'], doppler: ['RADAR', 'MOTION · MICRO-DOPPLER'],
-  search: ['SEARCH', 'ACTIVE FREQUENCIES'], transmit: ['TX', 'IDLE'], troll: ['TROLL', 'IDLE'],
+  search: ['SEARCH', 'ACTIVE FREQUENCIES'], transmit: ['TX', 'IDLE'], siggen: ['SIGNAL GEN', 'ONE RADIO · TEST SIGNALS'], troll: ['TROLL', 'IDLE'],
 };
 /**
  * Each app's technical name, on its own row under the card's header on every width: the picker keeps the friendly
@@ -16693,7 +16736,7 @@ const APP_TECH: Partial<Record<AppId, string>> = {
   sondes: 'RS41 · DFM · M10 · 400–406 MHZ', atsc: 'ATSC 1.0 · 8VSB · PSIP', prowl: 'NFM · VOICE ACTIVITY HUNT',
   spectrum: 'FFT ANALYZER · ZERO SPAN', analyzer: 'OOK · FSK · BURST DEMOD', liveeye: 'OOK · ASK · FSK · CLOCK RECOVERY', lookingglass: 'WIDEBAND FFT SWEEP',
   search: 'SQUELCH SCAN · ACTIVITY SEARCH', capture: 'RAW IQ · SIGNED 8-BIT .C8', transmit: 'OOK · CW · POCSAG · APRS · RTTY · ADS-B',
-  troll: 'OOK · FM · CW · .SUB REPLAY',
+  troll: 'OOK · FM · CW · .SUB REPLAY', siggen: 'CW · AM · FM · OOK · FSK · MSK · GFSK · CHIRP · NOISE',
 };
 /** The technical row's text for an app ('' on HOME and SETTINGS, where there is no card). */
 function techOf(app: AppId | null): string { return app && app !== 'settings' ? APP_TECH[app] ?? '' : ''; }
