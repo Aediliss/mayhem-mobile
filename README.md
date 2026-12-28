@@ -5,6 +5,19 @@ Aedilihem is Aediliss's fork of RocketGod's [Mayhem Mobile](https://github.com/R
 <https://aediliss.github.io/mayhem-mobile/>, an [iPhone app](ios/README.md) around it, and a [Raspberry Pi server](pi/README.md). It is
 not RocketGod's official app; the store buttons below lead to that one.
 
+**What this fork adds** to the web app:
+
+- **Broadcast:** AM HD Radio, DAB, DRM, ATSC 3.0 signalling, analog TV
+- **Aircraft and marine:** VOR and ILS navaids, gliders (ADS-L), marine DSC, NAVTEX, 406 MHz distress beacons
+- **Satellites:** Iridium, GOES HRIT and Meteor HRPT weather images
+- **Phones and wireless:** 5G NR and GSM cell identity, DECT, Bluetooth Classic, Wi-Fi HaLow, NRF24, DJI DroneID, analog FPV video
+- **Analysis:** GPS and jamming monitors, site survey, fox hunt, antenna check
+- **Around the app:** recordings played back as if they were a radio, SigMF, a scanner, and export to MQTT, webhooks and other programs
+
+There is also an early [CardputerZero port](cardputer/README.md). The new decoders are tested against generated
+signals and recordings. [docs/ROADMAP.md](docs/ROADMAP.md) says which have also been tried on a real radio, and names the
+projects and licenses the work builds on.
+
 ## Mayhem Mobile
 
 A software defined radio that runs on the device in your hand. Mayhem Mobile drives a **HackRF** or an
