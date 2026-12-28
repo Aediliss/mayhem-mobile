@@ -43,6 +43,8 @@ export const SAME_EVENTS: Record<string, string> = {
   LEW: 'Law Enforcement Warning', LAE: 'Local Area Emergency', HMW: 'Hazardous Materials Warning',
   NUW: 'Nuclear Power Plant Warning', RHW: 'Radiological Hazard Warning', SPW: 'Shelter in Place Warning',
   TOE: '911 Telephone Outage Emergency', NMN: 'Network Message Notification',
+  SQW: 'Snow Squall Warning', SSW: 'Storm Surge Warning', SSA: 'Storm Surge Watch', BLU: 'Blue Alert', MEP: 'Missing and Endangered Persons',
+  NIC: 'National Information Center', TXB: 'Transmitter Backup On', TXF: 'Transmitter Carrier Off', TXO: 'Transmitter Carrier On', TXP: 'Transmitter Primary On',
 };
 
 export interface SameLocation { code: string; portion: number; state: string; county: string }
@@ -161,6 +163,8 @@ export class SameDecoder implements IqProcessor {
     }
     this.t += n;
     // a copy that never came: report what the earlier copies agreed on once the third is overdue
+    // (not while the next copy is still coming in: one that names ten counties or more takes longer than that by itself)
+    if (this.group && this.synced) this.group.lastT = this.t;
     if (this.group && this.t - this.group.lastT > 2.5 * this.rate) this.finalize();
   }
 

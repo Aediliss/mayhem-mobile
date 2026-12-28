@@ -40,6 +40,8 @@ val SAME_EVENTS = mapOf(
     "LEW" to "Law Enforcement Warning", "LAE" to "Local Area Emergency", "HMW" to "Hazardous Materials Warning",
     "NUW" to "Nuclear Power Plant Warning", "RHW" to "Radiological Hazard Warning", "SPW" to "Shelter in Place Warning",
     "TOE" to "911 Telephone Outage Emergency", "NMN" to "Network Message Notification",
+    "SQW" to "Snow Squall Warning", "SSW" to "Storm Surge Warning", "SSA" to "Storm Surge Watch", "BLU" to "Blue Alert", "MEP" to "Missing and Endangered Persons",
+    "NIC" to "National Information Center", "TXB" to "Transmitter Backup On", "TXF" to "Transmitter Carrier Off", "TXO" to "Transmitter Carrier On", "TXP" to "Transmitter Primary On",
 )
 
 /**
@@ -137,6 +139,8 @@ class SameDecoder(private val emit: (SameEvent) -> Unit) {
         }
         t += n
         // a copy that never came: report what the earlier copies agreed on once the third is overdue
+        // (not while the next copy is still coming in: one that names ten counties or more takes longer than that by itself)
+        if (synced) group?.lastT = t
         group?.let { if (t - it.lastT > 2.5 * this.rate) finalize() }
     }
 
