@@ -35,3 +35,4 @@ web/src/dsp/pp-keys.gen.ts
 # FORK: the fork keeps the empty key file in the repo and never generates one
 !web/src/dsp/pp-keys.gen.ts
 app/src/main/java/com/rocketgod/mayhem/core/apps/ism/pirate/PPKeysGen.kt
+flipper/*/dist/

@@ -16,7 +16,7 @@ export const LAUNCH_GROUPS: LaunchGroup[] = [
   { id: 'space', title: 'Satellites & Weather', apps: ['sat', 'satcom', 'iridium', 'goes', 'meteor', 'sondes'] },
   { id: 'wireless', title: 'Phones & Wireless', apps: ['cell', 'gsm', 'nr', 'dect', 'btle', 'btbr', 'wlan', 'halow', 'nrf', 'lora', 'droneid', 'fpv'] },
   { id: 'around', title: 'Around You', apps: ['devices', 'protopirate', 'ert', 'trains'] },
-  { id: 'analyze', title: 'Find & Analyze', apps: ['spectrum', 'search', 'lookingglass', 'analyzer', 'liveeye', 'capture', 'fox', 'jam', 'gps', 'survey', 'antcheck', 'duplex', 'doppler', 'evilcrow', 'firmware'] },
+  { id: 'analyze', title: 'Find & Analyze', apps: ['spectrum', 'search', 'lookingglass', 'analyzer', 'liveeye', 'capture', 'fox', 'jam', 'gps', 'survey', 'antcheck', 'duplex', 'doppler', 'evilcrow', 'flipper', 'firmware'] },
   { id: 'transmit', title: 'Transmit', apps: ['transmit', 'troll'] },
 ];
 
