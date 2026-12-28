@@ -3800,7 +3800,8 @@ main#view.view.js8.j8wide { display: grid; grid-template-columns: minmax(0, 1fr)
 main#view.view.fleet.flwide { grid-template-columns: minmax(0, 1fr) minmax(440px, 1fr); }
 .view.fleet.flwide { --fl-wf: clamp(120px, 26vh, 260px); }
 .view.fleet.flwide .face :is(.ftitle, .ftech) { display: none; }
-.view.fleet.flwide > .controls { overflow: hidden; padding-right: 0; gap: 8px; }
+/* a window too short for the rows scrolls the column, as upstream does, instead of squeezing the list under the tabs to nothing */
+.view.fleet.flwide > .controls { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-right: 0; gap: 8px; }
 .view.fleet.flwide > .visual > .scope { height: var(--fl-wf); min-height: var(--fl-wf); }
 .view.fleet.flwide > .visual.nomap:not(.nowf) > .fl-mapbox { display: none; }
 .view.fleet.flwide > .visual.nomap:not(.nowf) > .scope { flex: 1; height: auto; }
@@ -3815,7 +3816,7 @@ main#view.view.fleet.flwide { grid-template-columns: minmax(0, 1fr) minmax(440px
 .fl-setupb[aria-expanded="true"] svg { transform: rotate(180deg); }
 .fl-scan { flex: 1; min-width: 0; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .fl-scan.on { color: var(--ok); }
-.view.fleet.flwide .fl-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.view.fleet.flwide .fl-body { position: relative; flex: 1; min-height: 340px; display: flex; flex-direction: column; gap: 8px; }
 .view.fleet.flwide .fl-panel { position: absolute; inset: 0 0 auto; z-index: 30; max-height: 100%; overflow-y: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 14px;
   border-radius: 14px; border: 1px solid var(--line); background: var(--paper); box-shadow: 0 18px 40px rgba(0, 0, 0, .45); }
 .view.fleet.flwide .fl-panel[hidden] { display: none; }
