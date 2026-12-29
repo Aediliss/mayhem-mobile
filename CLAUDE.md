@@ -47,6 +47,8 @@ All three of check / build / test must pass before an item is marked done. CI: `
   `signal-names.ts` decides the names the waterfall draws (`Scope`'s `names` / `onName`). A feature that needs saved channels reads these; don't make another list.
 - FIND STATIONS in Ham Radio and AUTO BAND in its DIGITAL tab (`hamfind/`): `look.ts` runs in the worker and says where voices, Morse and FT8 are in a band's samples; `find.ts` / `hop.ts` decide, `bands.ts` ranks
   the bands (band report + what was heard at this hour), `ui.ts` draws. main.ts moves the radio for them inside `hamMove()`; any other `hamTune` ends them.
+- The same `HopPanel` is AUTO BAND for WSPR, JT65, JT9 and JS8 (`HOP` in `hop.ts` holds each mode's timing). `js8-words.ts` puts JS8 messages in plain words; `js8-ui.ts` keeps each one with the dial it was heard on. HFDL leaves a silent span (`dsp/hfdl/silence.ts`);
+  Military takes turns on HF with a narrow radio (`dsp/military/turns.ts`). `ui/tidy.ts` folds a page's setup rows behind one button: `PAGES` on wide screens, those also in `PHONE` on phones.
 - SCAN in Audio (`scanner/`): `scan.ts` decides (views, stops), `ui.ts` is its card; the worker posts every watched channel's level (`scanWatch` -> `scan`) and is silent while `scanning`.
 - Voice recording (`voice/`): taps the player node in `ensureAudio` (before MUTE); `voiceMeta()` in main.ts says
   what each app has on the air (Dispatch: `nowPlaying`; Repeaters: the playing tile). Files in OPFS `voice/`.

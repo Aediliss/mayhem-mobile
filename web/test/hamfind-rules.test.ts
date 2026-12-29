@@ -91,3 +91,20 @@ test('AUTO BAND leaves a band that went quiet, and tries the unlikely ones when 
   const s = hopping(() => 0, { a: 1, b: 0.9, dead: 0.1, worse: 0.05 }); s.run(150_000); assert.equal(s.h.phase, 'stay'); assert.equal(s.h.at.id, 'a', 'silent everywhere: the likeliest band, not the last');
   const f = hopping(id => (id === 'b' ? 5 : 1), { a: 1, b: 0.9 }, 'ft4'); f.run(60_000); assert.equal(f.h.at.id, 'b');
 });
+test('AUTO BAND in the long modes moves between slots, and hears one whole slot on each band', () => {
+  for (const mode of ['wspr', 'jt65', 'jt9'] as const) {
+    const P = HOP[mode].periodMs, bands: HopBand[] = [{ id: 'a', hz: 1 }, { id: 'b', hz: 2 }];
+    const h = new BandHop(bands, HOP[mode], () => 1, 10 * P + 5000); let at = 0;
+    for (let t = 10 * P + 5000; t < 14 * P && !at; t += 250) if (h.tick(t)) at = t;
+    assert.ok(at > 12 * P - 2000 && at < 12 * P, `${mode} ${at / P}`);
+  }
+});
+test('AUTO BAND for JS8 gives a band 45 seconds, sits out a quiet spell, and waits while someone is busy', () => {
+  const P = 15_000, bands: HopBand[] = [{ id: '40m', hz: 1 }, { id: '20m', hz: 2 }], h = new BandHop(bands, HOP.js8, b => b.id === '40m' ? 1 : 0.9, 0);
+  assert.equal(h.tick(3 * P), null); h.heard(3); assert.equal(h.tick(3 * P + 3000)?.id, '20m');
+  let now = 3 * P + 3000; const from = now; h.keep(now + 10_000);
+  let went = null; while (!(went = h.tick(now)) && now < 60 * P) now += 250;
+  assert.ok(now - from >= 3 * P); assert.equal(went?.id, '40m'); assert.equal(h.phase, 'stay');
+  const back = now; while (!h.tick(now) && now < back + 100 * P) now += 250;
+  assert.ok(now - back >= 16 * P, 'four quiet minutes before it looks elsewhere');
+});

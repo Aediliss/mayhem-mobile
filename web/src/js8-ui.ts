@@ -15,6 +15,7 @@ import { toneTrack } from './dsp/js8/synth.js';
 import type { Js8Decode } from './dsp/js8/decoder.js';
 import { hamSpots } from './ham-spots.js';
 import { escapeHtml as esc } from './util/html.js';
+import { isCheckIn, js8Country, js8Strength, js8Words } from './js8-words.js';   // FORK
 
 export interface Js8Tx {
   readonly enabled: boolean; readonly needsPrompt: boolean; readonly active: boolean;
@@ -36,6 +37,7 @@ export interface Js8Host {
   showTxSafetyPrompt(): void;
   txReady(): string;
   setGeo(g: GeoMap | null): void;
+  autoHtml(): string; autoLive(): void; autoToggle(): void;   // FORK: AUTO BAND
 }
 
 /** Groups every station has: @ALLCALL and @HB, and @TPP, followed from the start. */
@@ -43,16 +45,18 @@ export const BUILTIN_GROUPS = ['@ALLCALL', '@HB', '@TPP'];
 const DEFAULT_FOLLOW = ['@TPP'];
 const KEY = 'mayhem.js8';
 type View = 'chat' | 'groups' | 'heard' | 'map' | 'band' | 'inbox' | 'log';
-const VIEWS: View[] = ['chat', 'groups', 'heard', 'map', 'band', 'inbox', 'log'];
-const VIEW_LABEL: Record<View, string> = { chat: 'CHAT', groups: 'GROUPS', heard: 'HEARD', map: 'MAP', band: 'WATERFALL', inbox: 'INBOX', log: 'ACTIVITY' };
+const VIEW_LABEL: Record<View, string> = { chat: 'CHAT', groups: 'GROUPS', heard: 'STATIONS', map: 'MAP', band: 'WATERFALL', inbox: 'INBOX', log: 'LOG' };
+/** FORK: the tabs; the groups and the inbox are part of CHAT, where they are used. */
+const TABS = (wide: boolean): View[] => wide ? ['chat', 'heard', 'log'] : ['chat', 'heard', 'map', 'band', 'log'];
+const tabOf = (v: View): View => v === 'groups' || v === 'inbox' ? 'chat' : v;
 
 export interface Js8Station {
   call: string; firstMs: number; lastMs: number; snr: number; hz: number; mode: Js8Speed; grid: string;
-  dt: number; dtAvg: number; drift: number; heard: number;
+  dt: number; dtAvg: number; drift: number; heard: number; dial?: number;   // FORK: + dial, the band it was heard on
 }
 export interface Js8Entry {
   id: string; ms: number; mode: Js8Speed; hz: number; snr: number; dt: number; text: string; complete: boolean;
-  frames: number; mine?: boolean; state?: 'queued' | 'sending' | 'sent' | 'failed'; meaning: Js8Meaning;
+  frames: number; mine?: boolean; state?: 'queued' | 'sending' | 'sent' | 'failed'; meaning: Js8Meaning; dial?: number;   // FORK: + dial
 }
 interface Activity { ms: number; mode: Js8Speed; snr: number; dt: number; hz: number; drift: number; text: string; kind: string; }
 interface Saved {
@@ -68,7 +72,8 @@ const st = {
   view: 'chat' as View, room: '', sel: '' as string, target: '', draft: '',
   wf: [] as { ms: number; row: Uint8Array }[], marks: [] as { ms: number; hz: number; label: string; mode: Js8Speed }[],
   queue: [] as { at: number; label: string; tones: Uint8Array; speed: Js8Speed; entry: string; last: boolean; hz?: number }[],
-  air: '' /* FORK: the entry whose frame went out last */, hold: false, wired: false, timer: 0, spy: null as (() => void) | null, geo: null as GeoMap | null, saveAt: 0, status: '',
+  checkIns: false, sendOpen: null as boolean | null, was: 0, movedAt: 0, /* FORK: check-ins shown among the messages; SEND unfolded by hand; the dial before this one and when it changed */
+  air: '' /* FORK: the entry whose frame went out last */, hold: false, wired: false, timer: 0, geo: null as GeoMap | null, saveAt: 0, status: '',
 };
 const asm = new Assembler();
 asm.onMessage = m => onMessage(m);
@@ -99,7 +104,15 @@ load();
 
 export const js8Dial = (): number => st.dial;
 export const js8Speeds = (): Record<Js8Speed, boolean> => ({ ...st.speeds });
-export function js8SetDial(hz: number): void { st.dial = hz; save(0); }
+export function js8SetDial(hz: number): void {
+  if (hz !== st.dial) { asm.tick(Infinity); st.was = st.dial; st.movedAt = Date.now(); }   // FORK: half a message from the band left behind never joins one from the new band
+  st.dial = hz; save(0);
+}
+/** FORK: a slot's messages come in after it ended, when AUTO BAND may have moved on: the dial they were sent on. */
+const dialAt = (slotMs: number): number => slotMs < st.movedAt && st.was ? st.was : st.dial;
+const bandName = (hz: number | undefined): string => JS8_DIALS.find(([, f]) => f === hz)?.[0].replace('m', ' m') ?? (hz ? `${(hz / 1e6).toFixed(3)} MHz` : '');
+/** FORK: in the middle of something on this band: sending, a message half written, or one to the user in the last minutes. */
+export const js8Busy = (): boolean => st.queue.length > 0 || !!st.draft.trim() || st.entries.slice(-40).some(e => (e.mine || forMe(e)) && Date.now() - e.ms < 5 * 60_000);
 /** Group names are not case-sensitive on the air: one spelling, upper case with its @. */
 export function normGroup(g: string): string { const t = g.trim().toUpperCase().replace(/^@?/, '@'); return /^@[A-Z0-9/]{1,9}$/.test(t) ? t : ''; }
 const isGroup = (k: string) => k.startsWith('@');
@@ -127,13 +140,14 @@ function frameLabel(kind: string): string {
 }
 function heardStation(call: string, ms: number, d: { snr: number; hz: number; dt: number; drift: number; mode: Js8Speed }): void {
   const s = st.stations.get(call) ?? { call, firstMs: ms, lastMs: ms, snr: d.snr, hz: d.hz, mode: d.mode, grid: '', dt: d.dt, dtAvg: d.dt, drift: d.drift, heard: 0 };
+  s.dial = dialAt(ms);   // FORK
   s.lastMs = Math.max(s.lastMs, ms); s.snr = d.snr; s.hz = d.hz; s.mode = d.mode; s.dt = d.dt; s.drift = d.drift; s.heard++;
   s.dtAvg = s.heard === 1 ? d.dt : s.dtAvg + 0.2 * (d.dt - s.dtAvg);
   st.stations.set(call, s);
 }
 function onMessage(m: Js8Message): void {
   const mode = m.mode as Js8Speed;
-  const e: Js8Entry = { id: m.id, ms: m.startMs, mode, hz: m.hz, snr: m.snr, dt: m.dt, text: m.text, complete: m.complete, frames: m.frames, meaning: m.meaning };
+  const e: Js8Entry = { id: m.id, ms: m.startMs, mode, hz: m.hz, snr: m.snr, dt: m.dt, text: m.text, complete: m.complete, frames: m.frames, meaning: m.meaning, dial: dialAt(m.endMs) /* FORK */ };
   const i = st.entries.findIndex(x => x.id === m.id);
   if (i >= 0) st.entries[i] = e; else st.entries.push(e);
   if (st.entries.length > 600) st.entries.splice(0, st.entries.length - 600);
@@ -143,7 +157,7 @@ function onMessage(m: Js8Message): void {
     if (s && mm.grid) s.grid = mm.grid.toUpperCase();
   }
   // Ham Map plots the sender at its grid, whether or not Ham Map is open (once per message, when it completes)
-  if (m.complete) hamSpots.js8(mm, { snr: m.snr, hz: m.hz, ms: m.endMs || m.startMs, text: m.text }, st.dial);
+  if (m.complete) hamSpots.js8(mm, { snr: m.snr, hz: m.hz, ms: m.endMs || m.startMs, text: m.text }, e.dial ?? st.dial /* FORK */);
 }
 /** Feed for the demo and tests: complete messages as if assembled from the air. */
 export function js8Inject(m: Js8Message, station?: Partial<Js8Station>): void {
@@ -278,7 +292,7 @@ export function renderJs8(view: HTMLElement, h: Js8Host): void {
   const wide = WIDE.matches;
   if (wide && st.view === 'map') st.view = 'chat';
   view.classList.toggle('j8wide', wide);
-  const views = wide ? VIEWS.filter(v => v !== 'map' && v !== 'band') : VIEWS;
+  st.view = tabOf(st.view); if (wide && st.view === 'band') st.view = 'chat';   // FORK
   const mapHtml = '<div id="j8-map" class="panel map"></div>';
   const wfHtml = '<div class="j8-wfbox"><canvas id="j8-wf" class="j8-wf"></canvas><div id="j8-wfscale" class="j8-wfscale"></div></div>';
   view.innerHTML = `
@@ -286,16 +300,15 @@ export function renderJs8(view: HTMLElement, h: Js8Host): void {
     <section class="controls">
       ${h.hsHtml(`<div class="tiles">${JS8_DIALS.map(([l, f]) => `<button class="tl" data-j8dial="${f}"><b>${l}</b><small>${(f / 1e6).toFixed(3)}</small></button>`).join('')}</div>`)}
       <div class="ctlrow">${h.segHtml(JS8_MODES.map(m => `<button data-j8speed="${m.id}">${m.label}</button>`))}</div>
-      <div id="j8-clock" class="j8-clock"></div>
-      ${wide ? `<div class="ctlrow">${h.segHtml(views.map(v => `<button data-j8view="${v}">${VIEW_LABEL[v]}</button>`))}</div>` : `<nav class="fl-jump">${views.map(v => `<button data-j8view="${v}"><span>${VIEW_LABEL[v]}</span><b></b></button>`).join('')}</nav>`}
+      ${h.autoHtml() /* FORK */}
+      ${'' /* FORK: the same tabs on every screen; a phone had all seven parts under one another */}<div class="ctlrow j8-tabs">${h.segHtml(TABS(wide).map(v => `<button data-j8view="${v}"><span>${VIEW_LABEL[v]}</span><b></b></button>`))}</div>
       <div id="j8-stage" class="j8-stage">
-        ${wide ? '' : '<div class="fl-sech" data-j8sec="chat">CHAT</div>'}<div id="j8-chat" class="j8-chat"></div><div id="j8-compose" class="j8-compose">${composeHtml()}</div>
-        ${wide ? '' : '<div class="fl-sech" data-j8sec="groups">GROUPS</div>'}<div id="j8-groups" class="j8-groups"></div>
-        ${wide ? '' : '<div class="fl-sech" data-j8sec="heard">HEARD</div>'}<div id="j8-heard" class="j8-heard"></div>
-        ${wide ? '' : `<div class="fl-sech" data-j8sec="map">MAP</div><div class="j8-mapwrap">${mapHtml}</div>`}
-        ${wide ? '' : `<div class="fl-sech" data-j8sec="band">WATERFALL</div>${wfHtml}`}
-        ${wide ? '' : '<div class="fl-sech" data-j8sec="inbox">INBOX</div>'}<div id="j8-inbox" class="j8-inbox"></div>
-        ${wide ? '' : '<div class="fl-sech" data-j8sec="log">ACTIVITY</div>'}<div id="j8-log" class="j8-log"></div>
+        ${'' /* FORK: messages to you first, then the rooms, the groups to pick from, and sending folded until asked for */}<div id="j8-inbox" class="j8-inbox"></div><div id="j8-chat" class="j8-chat"></div>
+        <details id="j8-groupbox" class="j8-fold"><summary>GROUPS</summary><div id="j8-groups" class="j8-groups"></div></details>
+        <details id="j8-send" class="j8-fold"><summary><b>SEND A MESSAGE</b><small id="j8-sendwhy"></small></summary><div id="j8-compose" class="j8-compose">${composeHtml()}</div></details>
+        <div id="j8-heard" class="j8-heard"></div>
+        ${wide ? '' : `<div id="j8-mapwrap" class="j8-mapwrap">${mapHtml}</div><div id="j8-bandwrap">${wfHtml}</div>`}
+        <div id="j8-log" class="j8-log"></div>
       </div>
       <div class="note about">JS8 keyboard-to-keyboard messaging on HF, receive and send. Every JS8 signal in the USB passband is decoded at all four speeds at once, Slow (3.125 baud, 30 s slots), Normal (6.25 baud, 15 s), Fast (10 baud, 10 s) and Turbo (20 baud, 6 s), each 79 tones of 8-FSK with three Costas sync blocks, the (174,87) LDPC code and the 12-bit CRC. Slots follow the device clock, and each station shows its time offset (DT), its drift across the frame and its offset in the passband. Frames join into messages by their first and last flags, directed messages with their command, heartbeat acknowledgements with the signal report, and text in JS8's character code. CHAT keeps a conversation per station and per group, GROUPS lists @ALLCALL, @HB, @TPP and any group you add, HEARD lists the stations with SNR, time, offset, grid, distance and bearing, the map places them by grid, the waterfall shows the passband with each decode marked, and INBOX keeps what was sent to you. Sending uses your callsign from Settings and the transmit gate. Directed messages, acknowledgements and text go out on the next slot boundary of the chosen speed at the chosen offset, one frame per slot. Tap the waterfall to set the transmit offset.</div>
     </section>`;
@@ -319,19 +332,11 @@ function wire(view: HTMLElement): void {
     if (!Object.values(st.speeds).some(Boolean)) st.speeds[id] = true;
     h.setSpeeds(st.speeds); save(0); refresh(true);
   });
-  view.querySelectorAll<HTMLButtonElement>('[data-j8view]').forEach(b => b.onclick = () => {
-    st.view = b.dataset.j8view as View; refresh(true);
-    if (!WIDE.matches) setTimeout(() => { const t = view.querySelector(`[data-j8sec="${st.view}"]`), sc = document.getElementById('view')!; const r = t?.getBoundingClientRect(); if (t && r) sc.scrollTo({ top: sc.scrollTop + r.top - sc.getBoundingClientRect().top - (() => { const j = view.querySelector<HTMLElement>('.fl-jump'); return j && getComputedStyle(j).position === 'sticky' ? j.getBoundingClientRect().height : 0; })() - 10 }); }, 60);
-  });
-  const sc = document.getElementById('view')!;
-  if (st.spy) sc.removeEventListener('scroll', st.spy);
-  st.spy = () => {
-    if (!h.isOpen() || WIDE.matches) return;
-    const top = sc.getBoundingClientRect().top + 120; let cur: View = 'chat';
-    for (const v of VIEWS) { const el = view.querySelector(`[data-j8sec="${v}"]`); if (el && el.getBoundingClientRect().top <= top) cur = v; }
-    view.querySelectorAll<HTMLButtonElement>('.fl-jump [data-j8view]').forEach(b => b.classList.toggle('on', b.dataset.j8view === cur));
-  };
-  sc.addEventListener('scroll', st.spy, { passive: true });
+  // FORK: tabs on every screen (a phone scrolled to the parts)
+  view.querySelectorAll<HTMLButtonElement>('[data-j8view]').forEach(b => b.onclick = () => { st.view = b.dataset.j8view as View; refresh(true); });
+  view.querySelector('#j8-auto button')?.addEventListener('click', () => h.autoToggle());
+  const fold = document.getElementById('j8-send') as HTMLDetailsElement | null;
+  fold?.querySelector('summary')?.addEventListener('click', () => { st.sendOpen = !fold.open; });
   // a redraw between press and release would swap the element under the pointer
   const hold = () => { st.hold = true; };
   for (const id of ['j8-chat', 'j8-groups', 'j8-heard', 'j8-inbox', 'j8-log']) { const el = document.getElementById(id); if (el) el.onpointerdown = hold; }
@@ -351,6 +356,7 @@ function onClick(ev: Event): void {
   const [what, arg] = (a.dataset.j8do ?? '').split(':');
   const val = a.dataset.j8arg ?? arg ?? '';
   switch (what) {
+    case 'checkins': st.checkIns = !st.checkIns; break;   // FORK
     case 'room': st.room = val; st.read[val] = Date.now(); if (!isGroup(val) && val !== 'BAND' && !val.includes('|') && val !== '@CQ') st.target = val; else if (isGroup(val)) st.target = val; else st.target = 'BAND'; save(0); break;
     case 'rooms': st.room = ''; break;
     case 'send': send('text', st.target, (document.getElementById('j8-text') as HTMLInputElement | null)?.value ?? st.draft); return;
@@ -362,10 +368,10 @@ function onClick(ev: Event): void {
     case 'delgroup': if (!BUILTIN_GROUPS.includes(val)) { st.groups = st.groups.filter(x => x !== val); st.follow = st.follow.filter(x => x !== val); save(0); } break;
     case 'addgroup': addGroup((document.getElementById('j8-addgroup') as HTMLInputElement | null)?.value ?? ''); return;
     case 'station': st.sel = st.sel === val ? '' : val; break;
-    case 'chatwith': st.room = val; st.target = val; st.view = 'chat'; st.read[val] = Date.now(); break;
-    case 'map': { const s = st.stations.get(val); const p = s?.grid ? gridToLatLon(s.grid) : null; if (p) { st.view = 'map'; st.geo?.center(p.lat, p.lon, 5); } break; }
+    case 'chatwith': st.room = val; st.target = val; st.view = 'chat'; st.read[val] = Date.now(); st.sendOpen = true /* FORK */; break;
+    case 'map': { const s = st.stations.get(val); const p = s?.grid ? gridToLatLon(s.grid) : null; if (p) { st.view = WIDE.matches ? st.view : 'map'; refresh(true); /* FORK: shown first, so it knows its size */ st.geo?.center(p.lat, p.lon, 5); } break; }
     case 'entry': st.sel = st.sel === `e:${val}` ? '' : `e:${val}`; break;
-    case 'deliver': { const e = st.entries.find(x => x.id === val); if (e?.meaning.dest) { st.room = e.meaning.dest; st.target = e.meaning.dest; st.draft = `MSG FROM ${e.meaning.from} ${e.meaning.body}`; st.view = 'chat'; } break; }
+    case 'deliver': { const e = st.entries.find(x => x.id === val); if (e?.meaning.dest) { st.room = e.meaning.dest; st.target = e.meaning.dest; st.draft = `MSG FROM ${e.meaning.from} ${e.meaning.body}`; st.view = 'chat'; st.sendOpen = true /* FORK */; } break; }
     case 'tx': st.txHz = Math.max(TX_MIN_HZ, Math.min(TX_MAX_HZ, st.txHz + Number(val))); save(0); drawWaterfall(); break;
     case 'clearlog': st.activity = []; save(0); break;
   }
@@ -387,19 +393,27 @@ function budget(): void {
 export function refreshJs8(force = false): void { refresh(force); }
 function refresh(force = false): void {
   if (!host || !host.isOpen() || (st.hold && !force)) return;
-  const wide = WIDE.matches, now = Date.now();
+  const now = Date.now();
   document.querySelectorAll<HTMLButtonElement>('[data-j8dial]').forEach(b => b.classList.toggle('on', Number(b.dataset.j8dial) === st.dial));
   document.querySelectorAll<HTMLButtonElement>('[data-j8speed]').forEach(b => b.classList.toggle('on', !!st.speeds[b.dataset.j8speed as Js8Speed]));
   const rs = rooms(), unreadAll = rs.reduce((s, r) => s + r.unread, 0), inbox = st.entries.filter(e => !e.mine && forMe(e));
-  const counts: Record<View, string> = { chat: unreadAll ? String(unreadAll) : '', groups: String(st.groups.length), heard: st.stations.size ? String(st.stations.size) : '', map: '', band: '', inbox: inbox.length ? String(inbox.length) : '', log: st.activity.length ? String(st.activity.length) : '' };
-  document.querySelectorAll<HTMLButtonElement>('[data-j8view]').forEach(b => { if (wide) b.classList.toggle('on', b.dataset.j8view === st.view); const c = b.querySelector('b'); if (c) c.textContent = counts[b.dataset.j8view as View]; });
-  const show = (id: string, v: View) => { const el = document.getElementById(id); if (el) el.hidden = wide && st.view !== v; return el; };
-  const chat = show('j8-chat', 'chat'); if (chat) chat.innerHTML = chatHtml(rs, now);
-  const gr = show('j8-groups', 'groups'); if (gr) gr.innerHTML = groupsHtml(rs);
-  const he = show('j8-heard', 'heard'); if (he) he.innerHTML = heardHtml(now);
-  const ib = show('j8-inbox', 'inbox'); if (ib) ib.innerHTML = inboxHtml(inbox, now);
-  const lg = show('j8-log', 'log'); if (lg) lg.innerHTML = logHtml();
-  const co = show('j8-compose', 'chat'); if (co) refreshCompose();
+  // FORK: tabs on every screen, and only the one open is drawn
+  const live = [...st.stations.values()].filter(x => now - x.lastMs < 3_600_000).length;
+  const counts: Partial<Record<View, string>> = { chat: unreadAll ? String(unreadAll) : '', heard: live ? String(live) : '' };
+  document.querySelectorAll<HTMLButtonElement>('[data-j8view]').forEach(b => { b.classList.toggle('on', b.dataset.j8view === st.view); const c = b.querySelector('b'); if (c) c.textContent = counts[b.dataset.j8view as View] ?? ''; });
+  const show = (id: string, v: View) => { const el = document.getElementById(id); if (!el) return null; const was = el.hidden; el.hidden = st.view !== v; return el.hidden ? null : Object.assign(el, { fresh: was }) as HTMLElement & { fresh: boolean }; };
+  const set = (el: HTMLElement | null, html: string) => { if (el && el.innerHTML !== html) el.innerHTML = html; };
+  set(show('j8-inbox', 'chat'), inboxHtml(inbox, now));
+  const chat = show('j8-chat', 'chat');
+  if (chat) { const t = chat.querySelector('.j8-thread'), end = !t || t.scrollTop + t.clientHeight > t.scrollHeight - 40, top = t?.scrollTop ?? 0; set(chat, chatHtml(rs, now)); const n = chat.querySelector('.j8-thread'); if (n) n.scrollTop = end ? n.scrollHeight : top; }   // the newest message in sight, unless scrolled back
+  if (show('j8-groupbox', 'chat') && document.activeElement?.id !== 'j8-addgroup') set(document.getElementById('j8-groups'), groupsHtml(rs));
+  const send = show('j8-send', 'chat') as HTMLDetailsElement | null;
+  if (send) { const why = host.txReady(); send.open = st.sendOpen ?? !why; const w = document.getElementById('j8-sendwhy'); if (w && w.textContent !== why) w.textContent = why; refreshCompose(); }
+  set(show('j8-heard', 'heard'), heardHtml(now));
+  if (show('j8-mapwrap', 'map')?.fresh) st.geo?.invalidate();
+  if (show('j8-bandwrap', 'band')?.fresh) drawWaterfall();
+  set(show('j8-log', 'log'), logHtml());
+  host.autoLive();
   budget();
   mapPins();
   status(st.status);
@@ -407,15 +421,17 @@ function refresh(force = false): void {
 
 function bubble(e: Js8Entry, now: number): string {
   const m = e.meaning;
-  const who = e.mine ? 'YOU' : m.from || 'UNKNOWN';
-  const body = m.from && e.text.startsWith(`${m.from}:`) ? e.text.slice(m.from.length + 1).trim() : e.text;
-  const meta = e.mine ? `${utc(e.ms)} · ${js8Mode(e.mode).label} · ${e.hz} Hz · ${e.state === 'sent' ? 'SENT' : e.state === 'sending' ? 'SENDING' : e.state === 'failed' ? 'NOT SENT' : 'QUEUED'}` : `${utc(e.ms)} · ${SPEED_SHORT[e.mode]} · ${fmtSnr(e.snr)} dB · ${e.hz} Hz`;
-  const tag = m.kind !== 'directed' && m.kind !== 'text' ? `<i class="j8-kind">${m.command ?? m.kind.toUpperCase()}</i>` : '';
-  return `<div class="j8-msg ${e.mine ? 'mine' : ''} ${forMe(e) ? 'tome' : ''}" data-j8do="entry:${esc(e.id)}"><div class="j8-who">${e.mine ? '' : flagHtml(callFlag(m.from)) /* FORK */}<b>${esc(who)}</b>${tag}<span>${meta}</span></div><div class="j8-body">${esc(body)}${e.complete && !e.mine ? ' <span class="eot">♢</span>' : ''}</div>${st.sel === `e:${e.id}` ? entryDetail(e, now) : ''}</div>`;
+  // FORK: plain words, how long ago and how strong; the codes, the offset and the text as sent are in the detail a tap opens
+  const who = e.mine ? 'YOU' : m.from || 'UNKNOWN', place = !e.mine && m.from ? js8Country(m.from) : '';
+  const sent = m.from && e.text.startsWith(`${m.from}:`) ? e.text.slice(m.from.length + 1).trim() : e.text, words = e.mine ? null : js8Words(m, me(), placeOf);
+  const meta = e.mine ? `${utc(e.ms)} · ${js8Mode(e.mode).label} · ${e.state === 'sent' ? 'SENT' : e.state === 'sending' ? 'SENDING' : e.state === 'failed' ? 'NOT SENT' : 'QUEUED'}` : [place, `${ago(e.ms, now)} ago`, js8Strength(e.snr), bandName(e.dial)].filter(Boolean).join(' · ');
+  const to = !e.mine && !words && m.to && !isGroup(m.to) ? `<i class="j8-kind">TO ${m.to === me() ? 'YOU' : esc(m.to)}</i>` : '';
+  return `<div class="j8-msg ${e.mine ? 'mine' : ''} ${forMe(e) ? 'tome' : ''} ${isCheckIn(m) ? 'auto' : ''}" data-j8do="entry:${esc(e.id)}"><div class="j8-who">${e.mine ? '' : flagHtml(callFlag(m.from))}<b>${esc(who)}</b>${to}<span>${esc(meta)}</span></div><div class="j8-body">${esc(words ?? (to || (m.to && isGroup(m.to)) ? m.body || sent : sent))}${!e.complete && !e.mine ? ' <span class="eot">…</span>' : ''}</div>${st.sel === `e:${e.id}` ? entryDetail(e, now) : ''}</div>`;
 }
+const placeOf = (grid: string): string => { const w = where(grid); return w ? `${fmtDist(w.km)} ${compass(w.deg)}` : ''; };   // FORK
 function entryDetail(e: Js8Entry, now: number): string {
   const m = e.meaning, rows: [string, string][] = [
-    ['Heard', `${utc(e.ms)} UTC, ${ago(e.ms, now)} ago`], ['Speed', js8Mode(e.mode).label], ['Offset', `${e.hz} Hz`], ['SNR', `${fmtSnr(e.snr)} dB`], ['DT', `${e.dt.toFixed(1)} s`], ['Frames', String(e.frames)],
+    ['Heard', `${utc(e.ms)} UTC, ${ago(e.ms, now)} ago`], ['Speed', js8Mode(e.mode).label], ['Dial', bandName(e.dial) || '-'] /* FORK */, ['Offset', `${e.hz} Hz`], ['SNR', `${fmtSnr(e.snr)} dB`], ['DT', `${e.dt.toFixed(1)} s`], ['Frames', String(e.frames)],
     ['Type', m.command ?? m.kind.toUpperCase()], ...(m.from ? [['From', m.from] as [string, string]] : []), ...(m.to ? [['To', m.to] as [string, string]] : []),
     ...(m.path?.length ? [['Relay', [m.to, ...m.path].join(' > ')] as [string, string]] : []), ...(m.dest ? [['For', m.dest] as [string, string]] : []),
     ...(m.snr !== undefined ? [['Report', `${fmtSnr(m.snr)} dB`] as [string, string]] : []), ...(m.grid ? [['Grid', m.grid] as [string, string]] : []), ...(m.msgId !== undefined ? [['Message', String(m.msgId)] as [string, string]] : []),
@@ -424,10 +440,16 @@ function entryDetail(e: Js8Entry, now: number): string {
 }
 function chatHtml(rs: ReturnType<typeof rooms>, now: number): string {
   const room = st.room;
-  const list = `<div class="j8-rooms">${rs.length ? rs.map(r => `<button class="j8-room ${r.key === room ? 'on' : ''} ${followed(r.key) ? 'fol' : ''}" data-j8do="room" data-j8arg="${esc(r.key)}"><b>${esc(roomTitle(r.key))}</b><span>${r.n ? `${r.n} · ${ago(r.last, now)}` : 'no messages yet'}</span>${r.unread ? `<i>${r.unread}</i>` : ''}</button>`).join('') : '<div class="empty">Messages show here as they are heard: tune a JS8 frequency in USB</div>'}</div>`;
-  const items = room ? st.entries.filter(e => roomOf(e) === room).slice(-80) : st.entries.filter(e => e.meaning.kind !== 'text' || e.mine || e.frames > 1).slice(-30);
-  const thread = `<div class="j8-thread">${items.length ? items.map(e => bubble(e, now)).join('') : `<div class="empty">${room ? `Nothing in ${esc(roomTitle(room))} yet` : 'No messages yet'}</div>`}</div>`;
-  return `<div class="j8-chathead">${room ? `<button class="chip" data-j8do="rooms">‹ ALL</button><b>${esc(roomTitle(room))}</b>` : '<b>ALL ROOMS</b>'}</div>${room ? '' : list}${thread}`;
+  // FORK: the check-ins stations send by themselves outnumber the talk ten to one: counted in one line, shown when asked
+  const said = room ? st.entries.filter(e => roomOf(e) === room) : st.entries.filter(e => e.meaning.kind !== 'text' || e.mine || e.frames > 1);
+  const talk = st.checkIns || room === '@HB' ? said : said.filter(e => e.mine || forMe(e) || !isCheckIn(e.meaning)), auto = said.filter(e => !e.mine && !forMe(e) && isCheckIn(e.meaning));
+  const withTalk = rs.filter(r => r.n || followed(r.key));
+  const list = withTalk.length ? `<div class="j8-rooms">${withTalk.map(r => `<button class="j8-room ${followed(r.key) ? 'fol' : ''}" data-j8do="room" data-j8arg="${esc(r.key)}"><b>${esc(roomTitle(r.key))}</b><span>${r.n ? `${r.n} · ${ago(r.last, now)}` : 'no messages yet'}</span>${r.unread ? `<i>${r.unread}</i>` : ''}</button>`).join('')}</div>` : '';
+  const items = talk.slice(room ? -80 : -30);
+  const line = auto.length && room !== '@HB' ? `<div class="j8-auto-in"><span>${auto.length} automatic check-in${auto.length === 1 ? '' : 's'}</span><button class="chip" data-j8do="checkins">${st.checkIns ? 'HIDE' : 'SHOW'}</button></div>` : '';
+  const none = room ? `Nothing in ${esc(roomTitle(room))} yet` : `<b>Listening on ${esc(bandName(st.dial))}</b>Messages show here as they are sent, a few a minute on a good band. Hearing nothing? AUTO BAND looks for the busiest one.`;
+  const thread = items.length ? `<div class="j8-thread">${items.map(e => bubble(e, now)).join('')}</div>` : `<div class="empty j8-none">${none}</div>`;
+  return `${room ? `<div class="j8-chathead"><button class="chip" data-j8do="rooms">‹ ALL</button><b>${esc(roomTitle(room))}</b></div>` : list}${line}${thread}`;
 }
 function targetList(): string[] {
   const t = ['BAND', ...st.groups, ...[...st.stations.values()].sort((a, b) => b.lastMs - a.lastMs).slice(0, 40).map(s => s.call)];
@@ -443,6 +465,7 @@ function composeHtml(): string {
     <div class="row"><input id="j8-text" class="txin" placeholder="message" value="${esc(st.draft)}" autocapitalize="characters" spellcheck="false"><button class="chip primary" data-j8do="send">SEND</button><button id="j8-stop" class="chip" data-j8do="stop" hidden>■ STOP</button></div>
     <div class="row j8-quick"><button class="chip" data-j8do="hb">HEARTBEAT</button><button class="chip" data-j8do="cq">CQ</button></div>
     <div class="row j8-txrow"><span id="j8-budget" class="j8-budget"></span><span class="j8-off"><button class="chip" data-j8do="tx:-50">−</button><b id="j8-txhz">TX ${Math.round(st.txHz)} Hz</b><button class="chip" data-j8do="tx:50">+</button></span></div>
+    <div id="j8-clock" class="j8-clock"></div>${'' /* FORK: here, where the slots matter: receiving needs no clock */}
     <div id="j8-status" class="health">${esc(st.status)}</div>`;
 }
 let targetsKey = '';
@@ -464,11 +487,11 @@ function groupsHtml(rs: ReturnType<typeof rooms>): string {
 function heardHtml(now: number): string {
   const list = [...st.stations.values()].sort((a, b) => b.lastMs - a.lastMs);
   if (!list.length) return '<div class="empty">Stations show here as they are heard</div>';
+  // FORK: who, where, how strong and when; the numbers are in the detail a tap opens
   return `<div class="j8-stations">${list.map(s => {
-    const w = s.grid ? where(s.grid) : null;
-    const sel = st.sel === s.call;
+    const w = s.grid ? where(s.grid) : null, sel = st.sel === s.call;
     return `<div class="j8-st ${sel ? 'sel' : ''} ${now - s.lastMs < 5 * 60_000 ? 'live' : ''}" data-j8do="station" data-j8arg="${esc(s.call)}">
-      <div class="j8-strow"><b>${flagHtml(callFlag(s.call)) /* FORK */}${esc(s.call)}</b><span class="snr">${fmtSnr(s.snr)} dB</span><span>${ago(s.lastMs, now)}</span><span>${Math.round(s.hz)} Hz</span><span>${esc(s.grid)}</span><span>${w ? `${fmtDist(w.km)} ${compass(w.deg)}` : ''}</span></div>
+      <div class="j8-strow"><b>${flagHtml(callFlag(s.call))}${esc(s.call)}</b><span class="wh">${esc([js8Country(s.call), w ? `${fmtDist(w.km)} ${compass(w.deg)}` : s.grid].filter(Boolean).join(', '))}</span><span class="snr">${js8Strength(s.snr)}</span><span>${esc(bandName(s.dial))}</span><span>${ago(s.lastMs, now)}</span></div>
       ${sel ? `<div class="j8-detail"><div class="kv"><span>Last heard</span><span>${utc(s.lastMs)} UTC · ${js8Mode(s.mode).label}</span></div><div class="kv"><span>Offset</span><span>${Math.round(s.hz)} Hz</span></div><div class="kv"><span>SNR</span><span>${fmtSnr(s.snr)} dB</span></div><div class="kv"><span>DT</span><span>${s.dt.toFixed(2)} s now · ${s.dtAvg.toFixed(2)} s average</span></div><div class="kv"><span>Drift</span><span>${s.drift.toFixed(1)} Hz/min</span></div>${s.grid ? `<div class="kv"><span>Grid</span><span>${esc(s.grid)}</span></div>` : ''}${w ? `<div class="kv"><span>From you</span><span>${fmtDist(w.km)} · ${Math.round(w.deg)}° ${compass(w.deg)}</span></div>` : ''}<div class="kv"><span>Frames</span><span>${s.heard} since ${utc(s.firstMs)} UTC</span></div>
         <div class="row"><button class="chip" data-j8do="chatwith" data-j8arg="${esc(s.call)}">MESSAGE</button><button class="chip" data-j8do="hbsnr" data-j8arg="${esc(s.call)}">ACK ${fmtSnr(s.snr)} dB</button>${s.grid ? `<button class="chip" data-j8do="map" data-j8arg="${esc(s.call)}">MAP</button>` : ''}</div></div>` : ''}
     </div>`;
@@ -476,8 +499,8 @@ function heardHtml(now: number): string {
 }
 function inboxHtml(list: Js8Entry[], now: number): string {
   const stored = st.entries.filter(e => e.meaning.kind === 'msgto' && !e.mine && e.meaning.dest && e.meaning.dest !== me());
-  if (!list.length && !stored.length) return `<div class="empty">${me() ? `Messages to ${esc(me())} land here` : 'Set your callsign in Settings, STATION, and messages to you land here'}</div>`;
-  return `${list.slice().reverse().map(e => bubble(e, now)).join('')}${stored.length ? `<div class="caption">KEPT FOR OTHERS</div>${stored.map(e => `<div class="j8-msg"><div class="j8-who"><b>${esc(e.meaning.from)}</b><i class="j8-kind">FOR ${esc(e.meaning.dest ?? '')}</i><span>${utc(e.ms)}</span></div><div class="j8-body">${esc(e.meaning.body)}</div><div class="row"><button class="chip" data-j8do="deliver" data-j8arg="${esc(e.id)}">DELIVER</button></div></div>`).join('')}` : ''}`;
+  if (!list.length && !stored.length) return '';   // FORK: no empty box: it is the top of CHAT now
+  return `${list.length ? '<div class="caption">FOR YOU</div>' : ''}${list.slice(-5) /* FORK: the newest; the rest are in their rooms */.reverse().map(e => bubble(e, now)).join('')}${stored.length ? `<div class="caption">KEPT FOR OTHERS</div>${stored.slice(-5).map(e => `<div class="j8-msg"><div class="j8-who"><b>${esc(e.meaning.from)}</b><i class="j8-kind">FOR ${esc(e.meaning.dest ?? '')}</i><span>${utc(e.ms)}</span></div><div class="j8-body">${esc(e.meaning.body)}</div><div class="row"><button class="chip" data-j8do="deliver" data-j8arg="${esc(e.id)}">DELIVER</button></div></div>`).join('')}` : ''}`;
 }
 function logHtml(): string {
   if (!st.activity.length) return '<div class="empty">Every frame decoded shows here: time, speed, SNR, DT, offset</div>';

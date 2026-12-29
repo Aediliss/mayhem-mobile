@@ -1986,3 +1986,12 @@ for "or later" first.
 - **Flags on who you hear** (`web/src/flags.ts`; `web/test/flags.test.ts`): the country's flag before every ham callsign (FT8 family, JS8, Ham Map, APRS, Logbook), ship (AIS, DSC) and aircraft (ADS-B, its log, UAT, and ACARS / VDL2 / HFDL when the address is known),
   in lists, cards and on the map. It comes from the callsign prefix, the MMSI or the aircraft's 24-bit address, offline; one that does not say gets none. They are the system's own emoji, so Windows shows the two letters instead.
   License: address blocks as in tar1090's `flags.js` (GPL-2.0-or-later, checked in its LICENSE). Verified: every place in the callsign and MMSI tables has a flag, and the pages in Chrome with made-up contacts. **Hardware test:** FT8 on 20 m, or ADS-B: flags match the countries shown.
+- **JS8 in plain words, and the band picked for you in more places** (the maintainer's ask of 2026-12-29: JS8 and other modules treated like Ham Radio, and a cleaner UI):
+  - **JS8** (`web/src/js8-ui.ts`, `js8-words.ts`; `js8-words.test.ts`): AUTO BAND tries the bands and stays on the one with the most messages. Messages read as plain words with the country, age, strength and band; the text as sent is a tap away. Automatic check-ins
+    fold into one line. Three tabs (CHAT, STATIONS, LOG; MAP and WATERFALL too on a phone) in place of seven parts under one another; messages for you come first; groups and sending are folded. A message is kept to the band it was heard on: halves from two bands no longer join.
+  - **AUTO BAND for WSPR, JT65 and JT9** (`hamfind/hop.ts`; `hamfind-rules.test.ts`): it moves between their slots, one whole slot a band.
+  - **HFDL** (`dsp/hfdl/silence.ts`; `turns.test.ts`): 100 s of silence and it tries the next likeliest frequencies, and says so.
+  - **Military** (`dsp/military/turns.ts`; `turns.test.ts`): a radio too narrow for every picked HF frequency takes turns, the open bands more often.
+  - **Phones** (`ui/tidy.ts`; `tidy.test.ts`): the setup rows of 19 pages fold behind one button that says what is chosen.
+  Verified: the tests, and the page in Chrome with a made-up HackRF that hears only noise (AUTO BAND in JS8 and WSPR moves on, HFDL moves on after 101 s, Military takes its turns with the span set to 2.4 MHz). Nothing here has been on a real radio.
+  **Hardware test:** an antenna for HF, evening: AUTO BAND in JS8 should end on 40 or 20 m with messages arriving, and Flight Msgs, HFDL should stop moving once it hears a squitter.

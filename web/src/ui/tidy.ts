@@ -3,8 +3,8 @@
  * (bands, spans, channel grids, the Wichita-area lists) sits behind one button that says what is set now.
  *
  * It runs after a page has drawn itself and only MOVES the page's own rows into a drop-down, inside the same column, so
- * their handlers and the page's own refreshes keep working. Nothing is moved on a narrow screen. PAGES says what goes
- * where; a page that isn't in it only gets the compact card (styles.css, .view.td).
+ * their handlers and the page's own refreshes keep working. A phone gets the button too (PHONE), opening in place, so the
+ * bands and channel grids no longer fill its first screen; nothing else is moved there. PAGES says what goes where; a page that isn't in it only gets the compact card (styles.css, .view.td).
  */
 export const TIDY_WIDE = '(min-width: 1000px), (min-width: 720px) and (max-height: 700px)';   // the second: a car's browser window
 
@@ -56,7 +56,7 @@ export const PAGES: Record<string, Page> = {
   beacons: { map: true }, iridium: { map: true }, droneid: { map: true }, adsl: { map: true }, dsc: { map: true },
   // the rest
   devices: { label: '@.hs@0', tuck: ['.hs@0'], beside: ['#r433-stats'] },
-  js8: { label: '@.hs@0', tuck: ['.hs@0', '.ctlrow@0'], beside: ['#j8-clock'] },
+  js8: { label: '@.hs@0', tuck: ['.hs@0', '.ctlrow@0'], beside: ['#j8-auto'] },
   atsc: { label: 'Local TV', beside: ['.ctlrow@0'], near: true },
   cell: { label: '@.ctlrow@1', tuck: ['.ctlrow@0', '.ctlrow@1'], beside: ['#cl-head'] },
   trains: { label: '@.ctlrow@0', tuck: ['.ctlrow@0'], beside: ['#tr-lamps'] },
@@ -70,6 +70,8 @@ export const PAGES: Record<string, Page> = {
   dect: { label: '@.chipgrid@0', or: 'Channels', tuck: ['.ctlrow@0', '.chipgrid@0'], beside: ['=#dect-scan', '#dect-stats'] },
   halow: { label: '@.chipgrid@0', or: 'Channels', tuck: ['.ctlrow@0', '.chipgrid@0'], beside: ['=#hl-scan', '#hl-stats'] },
 };
+/** The pages whose setup rows go behind the button on a phone as well. */
+export const PHONE = new Set(['js8', 'ham-digi', 'ham-rx', 'hamplus', 'aprs', 'acars', 'hfdl', 'ert', 'cell', 'btle', 'wlan', 'atsc3', 'atvx', 'fpv', 'nr', 'dect', 'halow', 'devices', 'analyzer']);
 /** Pages with a layout of their own that this leaves alone. */
 const PLAIN = new Set(['launcher', 'settings', 'firmware', 'transmit', 'troll', 'spectrum']);
 
@@ -111,7 +113,7 @@ export function untidy(view: HTMLElement): void {
   for (const u of undo.reverse()) u();
   undo = []; close = null; openFor = '';
   view.querySelectorAll('.td-box, .td-join').forEach(e => e.remove());
-  view.classList.remove('td', 'tdmap', 'tdleft');
+  view.classList.remove('td', 'tp', 'tdmap', 'tdleft');
 }
 let close: (() => void) | null = null;
 
@@ -119,19 +121,20 @@ let close: (() => void) | null = null;
 export function tidy(view: HTMLElement, app: string, wide = matchMedia(TIDY_WIDE).matches): void {
   close = null; undo = [];
   if (openFor !== app) openFor = '';
-  const p = PAGES[`${app}-${view.dataset.tab}`] ?? PAGES[app], c = view.querySelector<HTMLElement>(':scope > section.controls');
+  const id = PAGES[`${app}-${view.dataset.tab}`] ? `${app}-${view.dataset.tab}` : app, p = PAGES[id], phone = !wide && PHONE.has(id), c = view.querySelector<HTMLElement>(':scope > section.controls');
   const v = view.querySelector<HTMLElement>(':scope > section.visual');
-  if (!wide || PLAIN.has(app) || !c || !v) return;
-  view.classList.add('td');
-  view.classList.toggle('tdmap', !!p?.map);
+  view.classList.remove('td', 'tp', 'tdmap', 'tdleft');   // a window resized since, drawn afresh
+  if ((!wide && !phone) || PLAIN.has(app) || !c || !v) return;
+  view.classList.add(phone ? 'tp' : 'td');
+  view.classList.toggle('tdmap', !phone && !!p?.map);
   const div = (cls: string) => { const d = document.createElement('div'); d.className = cls; return d; };
-  const under = p?.left && c.querySelector<HTMLElement>(p.left);
+  const under = !phone && p?.left && c.querySelector<HTMLElement>(p.left);
   if (under) {
     const h = under.previousElementSibling as HTMLElement | null;   // its heading goes with it
     if (h?.classList.contains('caption') && !h.id) move(h, () => v.append(h));
     move(under, () => v.append(under)); view.classList.add('tdleft');
   }
-  if (p?.join) {
+  if (!phone && p?.join) {
     const js = p.join.map(s => find(c, s)).filter((e): e is HTMLElement => !!e), one = div('td-join');
     if (js.length > 1) { js[0].before(one); js.forEach(e => move(e, () => one.append(e))); }
   }
@@ -140,16 +143,17 @@ export function tidy(view: HTMLElement, app: string, wide = matchMedia(TIDY_WIDE
   // find everything first: once rows move, '.row@1' would mean another row
   const pick = (sels: string[] = []) => sels.map(s => { const alone = s.startsWith('='), e = find(c, alone ? s.slice(1) : s); return e && (alone ? e : rowOf(c, e)); }).filter((e): e is HTMLElement => !!e);
   const from = p.label.startsWith('@') ? find(c, p.label.slice(1)) : null, group = from && rowOf(c, from);
-  const beside = pick(p.beside), rows = [...new Set(pick(p.tuck))].filter(r => !beside.includes(r));
-  if (!rows.length && !p.near) return;
+  const all = pick(p.beside), beside = phone ? pick(p.beside?.filter(s => s.startsWith('='))) : all, rows = [...new Set(pick(p.tuck))].filter(r => !all.includes(r));
+  const near = !phone && p.near;
+  if (!rows.length && !near) return;
 
   const box = div('td-box'), line = div('td-line'), panel = div('td-panel'), b = document.createElement('button');
   b.className = 'fl-setupb td-b'; b.type = 'button'; b.setAttribute('aria-controls', 'td-panel'); panel.id = 'td-panel';
   // a heading right over a row that moves goes with it; the row a lone button left goes if nothing is left in it
   for (const r of rows) { const h = r.previousElementSibling as HTMLElement | null; if (h?.classList.contains('caption') && !h.id && !beside.includes(h)) move(h, () => panel.append(h)); move(r, () => panel.append(r)); }
-  if (p.near) {
-    const near = div('td-near'); panel.append(near);
-    near.append(...[...c.children].filter(e => NEAR.some(k => e.classList.contains(k))));   // there already when a narrow window grew
+  if (near) {
+    const cards = div('td-near'); panel.append(cards);
+    cards.append(...[...c.children].filter(e => NEAR.some(k => e.classList.contains(k))));   // there already when a narrow window grew
   }
   const left = new Set(beside.map(e => e.parentElement).filter((e): e is HTMLElement => !!e && e !== c));
   line.append(b);
@@ -167,7 +171,7 @@ export function tidy(view: HTMLElement, app: string, wide = matchMedia(TIDY_WIDE
   const show = (on: boolean) => {
     openFor = on ? app : '';
     panel.hidden = !on; b.setAttribute('aria-expanded', String(on));
-    if (on) { c.scrollTop = 0; panel.style.maxHeight = `${Math.max(160, c.getBoundingClientRect().bottom - line.getBoundingClientRect().bottom - 14)}px`; }
+    if (on && !phone) { c.scrollTop = 0; panel.style.maxHeight = `${Math.max(160, c.getBoundingClientRect().bottom - line.getBoundingClientRect().bottom - 14)}px`; }
   };
   b.onclick = () => show(panel.hidden);
   close = () => { if (!panel.hidden) { show(false); if (panel.contains(document.activeElement)) b.focus(); } };
@@ -178,7 +182,8 @@ export function tidy(view: HTMLElement, app: string, wide = matchMedia(TIDY_WIDE
   listening = true;
   // Esc or a tap elsewhere in the page closes it; the app's own dialogs are outside the view
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && openFor && document.querySelector('.td-panel:not([hidden])')) { close?.(); e.stopPropagation(); } }, true);
-  document.addEventListener('pointerdown', e => { const t = e.target as HTMLElement; if (openFor && t.closest('#view') && !t.closest('.td-box')) close?.(); }, true);
+  // (not on a phone, where it opens in place: closing would move what is under the finger)
+  document.addEventListener('pointerdown', e => { const t = e.target as HTMLElement; if (openFor && document.querySelector('#view.td') && t.closest('#view') && !t.closest('.td-box')) close?.(); }, true);
 }
 
 /** Where a Wichita-area card goes: the drop-down's own place on a wide screen, else null (the top of the column). */
