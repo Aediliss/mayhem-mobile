@@ -4,7 +4,7 @@
  * NOAA is asked only while a page with such buttons is open.
  */
 import { BANDS } from '../bands.js';
-import { COND_WORD, condition, fetchSky, type BandSky, type CondWhy } from '../band-report.js';
+import { COND_WORD, condition, fetchSky, type BandSky, type Cond, type CondWhy } from '../band-report.js';
 
 const EVERY_MS = 15 * 60_000, RETRY_MS = 2 * 60_000;
 const BUTTONS = '[data-band],[data-ft8f],[data-j8dial],[data-sstvf],[data-wefaxf]';
@@ -39,6 +39,8 @@ export function bandMark(hz: number): { attr: string; tag: string } {
   const c = condNow(hz);
   return c ? { attr: ` data-cond="${c.cond}" title="${COND_WORD[c.cond]} now, ${c.why}"`, tag: `<i class="bc">${COND_WORD[c.cond]}</i>` } : { attr: '', tag: '' };
 }
+/** How a frequency is doing now, null when there is no report. */
+export function bandCond(hz: number): Cond | null { void ask(); return condNow(hz)?.cond ?? null; }
 /** Changes when what the notes say may have. */
 export const bandStamp = (): string => (sky ? `${sky.ms}|${Math.floor(Date.now() / EVERY_MS)}` : '');
 

@@ -100,6 +100,7 @@ import { AnalogIds, analogIdText } from './dsp/hamid/analog.js';
 import { GeoscanDecoder } from './dsp/geoscan.js';
 import { CwDecoder, RttyDecoder, Psk31Decoder, type DigitalDecoder } from './dsp/ham/digital.js';
 import { Ft8Decoder } from './dsp/ham/ft8.js';
+import { BandLook } from './hamfind/look.js';   // FORK: Ham Radio's FIND
 import { Ft4Decoder } from './dsp/ham/ft4.js';   // FORK: FT4
 import { WsprDecoder } from './dsp/ham/wspr.js';   // FORK: WSPR
 import { Fst4Decoder, Fst4wDecoder } from './dsp/ham/fst4w.js';   // FORK: FST4W, FST4
@@ -615,6 +616,7 @@ let squelchDb = 0, sqFloor = NaN, sqOpen = true, sqLastReport = 0, chPow = 0, ch
 /** FORK: what gates the audio. While SCAN looks for a channel (`scanning`) nothing is let through. */
 const chanSq = new ChannelSquelch(); let scanning = false;
 /** FORK: SCAN's channels: each one's dB over the noise goes to the page with every spectrum row (scanner/). */
+const hamLook = new BandLook((id, look) => post({ type: 'hamLook', id, look }));   // FORK: FIND (hamfind/)
 let scanWatch: { id: number; chans: { hz: number; mode: string }[] } = { id: 0, chans: [] };
 // Is what we are hearing actually a person? The hunting app needs this to tell a dispatcher from a data link.
 const voice = new VoiceDetector();
@@ -687,6 +689,7 @@ self.onmessage = (e: MessageEvent) => {
       if (typeof m.scanning === 'boolean') { scanning = m.scanning; if (scanning) sqOpen = false; }   // FORK
       if (typeof m.voice === 'boolean') { voiceOn = m.voice; if (!voiceOn) voice.reset(); }
       break;
+    case 'hamLook': hamLook.start(m.id as number, m.plan, m.every as number); break;   // FORK: FIND
     case 'scanWatch': scanWatch = { id: m.id as number, chans: m.chans as { hz: number; mode: string }[] }; break;   // FORK: SCAN
     case 'audioPort': audioPort = m.port as MessagePort; break;
     case 'app': if (processor === droneid) dropQueued(); /* FORK: the next app must not hear the drone band */ demodHold = false; if (m.app !== 'js8') js8On = false; processor = makeProcessor(m.app as string, m); break;
@@ -935,6 +938,7 @@ function process(iq: Int8Array): void {
   if (nSamp < 4) return;
   dspSamples += nSamp;
   const p = processor;
+  if (hamLook.on && p === ham) hamLook.push(iq, rate, centreHz);   // FORK: FIND
   if (p && (p !== lastProc || rate !== lastProcRate)) { try { p.reset(rate); } catch (e) { emit({ type: 'log', line: `processor reset: ${(e as Error).message}` }); } lastProc = p; lastProcRate = rate; }
   else if (!p) lastProc = null;
   if (mode !== prevMode) { prevI = prevQ = deemph = amDc = wph = 0; dcFmI = dcFmQ = 0; lpI1 = lpI2 = lpQ1 = lpQ2 = 0; decAcc = 0; decCnt = 0; s1I = s1Q = 0; s1n = 0; chanDec = null; audioLen = 0; rsN = 0; audioRs = null; rdsN = 0; sameN = 0; fmSt.reset(); deemphD = 0; stereoHeard = false; stRs = null; /* FORK */ if (mode !== 'WFM') { rds.reset(); hd.reset(); } prevMode = mode; }

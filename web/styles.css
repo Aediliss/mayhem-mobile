@@ -5753,3 +5753,16 @@ main .scan-chans { overflow-y: auto; border-top: 1px solid var(--line); }
 /* the generator's panel is taller than the screen: the rows take their content's height and the view scrolls */
 .view.siggen { grid-template-rows: auto auto; grid-auto-rows: auto; }
 .view.siggen > .controls { height: auto; max-height: none; overflow: visible; }
+
+/* FORK: Ham Radio: FIND STATIONS (hamfind/ui.ts), and the fine controls folded */
+.hf { display: block; margin: 6px 0; }
+.hf.on { padding: 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.hf-go { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 13px 14px; border: 1px solid var(--accent); border-radius: var(--r); background: color-mix(in srgb, var(--accent) 20%, var(--surface)); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.hf-go b { font-size: 16px; letter-spacing: 1px; }
+.hf-go small { color: var(--muted); font-size: 12px; }
+.hf-note:empty { display: none; }
+.hf-list { margin-top: 6px; }
+main .hf-list { max-height: 260px; overflow-y: auto; }
+#ft-auto > .hint { flex: 1; margin: 0; }
+.hf-more { margin-top: 6px; }
+.hf-more > summary { padding: 9px 2px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 1px; cursor: pointer; }
