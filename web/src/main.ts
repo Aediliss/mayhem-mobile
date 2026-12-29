@@ -203,7 +203,7 @@ import type { Js8Speed } from './dsp/js8/modes.js';
 import { GeoMap, type GeoItem, type RadarCell, type GeoShape, type GeoImage, mapStart, saveLastPos, lastKnownPos, zoneGuess, GEO_ROUGH_M } from './geomap.js';
 import type { StationSnap, ProgramRow } from './dsp/hd/station.js';
 import { hdChannelLevels, hdLookPlan, hdMergeLevels, hdStrongStations, hdStrongest, hdVisitOrder, hdWindows, HD_BAND_HI, HD_BAND_LO, HD_REST_MS, type HdLookPlan } from './hdscan.js';
-import { CLEAN_APPS, agcWindow, openGains, readGainPref, type GainPref, type Gains } from './agc.js';   // FORK
+import { CLEAN_APPS, agcWindow, openGains, proVga, readGainPref, type GainPref, type Gains } from './agc.js';   // FORK
 import { parseTrafficInfo, parseRadarInfo, tileBounds, trafficTile, radarImage, type TrafficInfo, type RadarInfo } from './dsp/hd/lot.js';
 import type { HdAudioStatus } from './dsp/hd/audio.js';
 import { programTypeName, dataTypeName, locationValid, clockCheck, localTimeHint, utcOffsetText, BLEND_NAMES, type SisSummary } from './dsp/hd/sis.js';
@@ -1199,7 +1199,7 @@ function loraAgc(rms: number, now: number, lo: number, hi: number): void {
  */
 function boardGains(lna: number, vga: number, amp: boolean): [number, number, boolean] {
   if (!isPro()) return [lna, vga, amp];
-  return [40, Math.min(amp ? 56 : 62, vga + 28), amp];
+  return [40, proVga(state.app ?? '', vga, amp), amp];   // FORK
 }
 function configure(mode: Mode, freq: number, rate: number, lna: number, vga: number, amp: boolean, app: string, extra: Record<string, unknown> = {}): void {
   worker?.postMessage({ type: 'app', app: 'none' });

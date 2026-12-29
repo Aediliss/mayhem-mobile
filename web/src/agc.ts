@@ -33,3 +33,12 @@ export function openGains(app: Gains, pref: GainPref | null): Gains {
   if (pref && !pref.agc) return { lna: pref.lna, vga: pref.vga, amp: pref.amp };
   return { lna: Math.max(app.lna, 32), vga: Math.max(app.vga, 32), amp: pref?.ampSet ? pref.amp : app.amp };
 }
+
+/** The VGA a HackRF Pro opens an app at. The voice-channel apps start low and let the automatic gain climb: opened at 56
+ *  with the amp on, strong stations made a false P25 repeater on 145.39 MHz (16 dB over the noise) before the gain had
+ *  come down; at 38 it was not there (measured 2026-12-28). */
+export const PRO_CLEAN_VGA = 36;
+export function proVga(app: string, vga: number, amp: boolean): number {
+  const v = Math.min(amp ? 56 : 62, vga + 28);
+  return CLEAN_APPS.has(app) ? Math.min(PRO_CLEAN_VGA, v) : v;
+}
