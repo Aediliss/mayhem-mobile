@@ -58,13 +58,14 @@ export class Tx {
    * carrier at ±devHz, with an optional CTCSS tone at ±600 Hz. `mic` is a ring the AudioWorklet fills; the fill
    * callback reads it 40x oversampled (1.92 Msps).
    */
-  fmVoice(freqHz: number, devHz: number, ctcssHz: number, mic: { read: () => number }): boolean {
+  fmVoice(freqHz: number, devHz: number, ctcssHz: number, mic: { read: () => number; /** FORK: whether the over has ended by itself (a roger beep after the button came up) */ done?: () => boolean }): boolean {
     const R = 1_920_000, UP = 40;
     let ph = 0, tph = 0, hold = 0, sub = 0, pre = 0;
     const inc = 2 * Math.PI * OFFSET / R, tInc = 2 * Math.PI * ctcssHz / R;
     return this.begin(`FM voice ${(freqHz / 1e6).toFixed(4)} MHz`, freqHz, R, OFFSET, (buf) => {
       const n = buf.length >> 1;
       for (let i = 0; i < n; i++) {
+        if (sub === 0 && mic.done?.()) return 2 * i;   // FORK
         if (sub === 0) { const a = mic.read(); pre = 0.7 * pre + (a - 0.7 * pre); hold = Math.max(-1, Math.min(1, pre * 2.5)); }   // pre-emphasis + limiter
         if (++sub >= UP) sub = 0;
         const tone = ctcssHz > 0 ? 0.12 * Math.sin(tph) : 0;
@@ -334,7 +335,7 @@ export class Tx {
     const bits: boolean[] = [];
     for (const b of bytes) for (let i = 7; i >= 0; i--) bits.push(((b >>> i) & 1) === 1);
     const spb = RATE / 1200;
-    const tones = bits.map(b => b ? 1200 : 1800);
+    const tones = bits.map((b, i) => b === (bits[i - 1] ?? true) ? 1200 : 1800);   // FORK: was b ? 1200 : 1800; radios read 1200 Hz as the bit before again, 1800 Hz as the other one
     return this.fmTones(`MDC-1200 ${unitId.toString(16).toUpperCase()} op=${op.toString(16).toUpperCase()}`, freqHz, tones, spb, 2500);
   }
 

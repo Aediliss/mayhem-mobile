@@ -106,8 +106,10 @@ Copy how `btle`, `ais` or `pager` are wired:
    NOT compatible. Record it in `docs/ROADMAP.md`. Unclear → implement from the spec. Every port gets a line in
    `src/credits.ts` (project, authors, license).
 5. **Transmit is allowed** (the maintainer lifted the receive-only rule on 2026-12-24: the app may carry upstream's TX, e.g.
-   ProtoPirate EMULATE, the Evil Crow flasher). Still never decode voice marked encrypted; DECT / cellular stay
-   identity and metadata only. (Testing on the maintainer's own radio is still receive-only: don't actually transmit.)
+   ProtoPirate EMULATE, the Evil Crow flasher). Voice marked encrypted is played only with a key the
+   user typed in that matches its key ID (the maintainer's ask of 2026-12-29); no built-in keys, no key search or recovery, and
+   keys stay on the device (never in logs, exports, links or recordings). DECT / cellular stay identity and metadata only.
+   No transmitting on trunked systems (registration, affiliation, requests). (Testing on the maintainer's own radio is still receive-only: don't actually transmit.)
 6. Every decoder: a test in `web/test/` (synthetic round trip and/or a redistributable recording).
 7. One roadmap item per commit / small branch. Tick it in `docs/ROADMAP.md` with a verification note and the
    real-hardware test to run.

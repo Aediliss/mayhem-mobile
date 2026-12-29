@@ -9,7 +9,7 @@ import { secText } from '../src/dsp/fleet/view.js';
 
 const HEX = 'C0FFEE00'.repeat(8), k = (kind: string, kid: string, key: string) => parseKey(kind, kid, key) as VoiceKey;
 const ks = [k('p25-aes', '4D2', HEX), k('dmr-aes256', '7', HEX), k('p25-adp', '', 'C0FFEE0011'), k('dmr-basic', '', '77')];
-const P: DvPttPrefs = { mode: 'p25', src: '7001', dst: '1201', group: true, code: {}, to: '', rpt1: '', rpt2: '', text: '', key: '' };
+const P: DvPttPrefs = { mode: 'p25', src: '7001', dst: '1201', group: true, code: {}, to: '', rpt1: '', rpt2: '', text: '', key: '', msg: '', tms: false, fm: { burst: false, roger: false, dtmf: '', mdc: '' } };
 const iv = () => Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8), mic = { available: () => 0, read: () => 0 };
 
 test('keys are kept, read back checked, and never written on the page', () => {

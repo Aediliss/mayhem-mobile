@@ -135,6 +135,12 @@ export const CREDITS: [boolean, string][] = [
   [false, "P25 talker names in the low speed data: the format as RadioFoundry learned it from the air (MIT: The RadioFoundry Authors), found through the DM32-nxdn-p25 radio firmware by lyra XE1POC (GPL-3.0-or-later)"],
   [false, "P25 Motorola patches and positions, NXDN direct frequencies: message layouts as OP25, SDRTrunk (Dennis Sheirer), DSD-FME (lwvmobile) and the DM32-nxdn-p25 radio firmware read them (no code used)"],
   [false, "WIRES-X room lists after the directory reader for the DM32-nxdn-p25 radio firmware (GPL-3.0-or-later: Jeff Gustafson; reply compatibility 9V1BF)"],
+  // FORK: the second set from that firmware: keys, digital voice transmit, the DM-32 app
+  [false, "Digital voice transmit framing and rules, DMR text, registration, alarm and zone sharing layouts, the Fusion position record, FM over tones, MDC-1200's line code, the DM-32's programming protocol, memory map and codeplug: RadioFoundry's sources and notes (MIT: The RadioFoundry Authors), with its universal loader program included unchanged"],
+  [false, "M17 and D-STAR transmit and codeplug modules, AES voice keys for P25 and NXDN: the DM32-nxdn-p25 radio firmware by lyra XE1POC (GPL-3.0-or-later)"],
+  [false, "Voice encoders: the AMBE steps in the order of OP25's ambe_encoder by Max H. Parke KA1RBI (GPL-3.0-or-later), Codec 2 3200 after codec2 by David Rowe (LGPL-2.1)"],
+  [false, "DMR basic privacy's table as published in DSD-FME by lwvmobile (ISC); AES, DES and ARC4 from FIPS 197, FIPS 46-3 and the published descriptions, checked with their test vectors"],
+  [false, "DM-32UV original firmware codeplug layout and protocol after qdmr by Hannes Matuschek DM3MAT (GPL-3.0-or-later)"],
   // FORK: the Firmware tool's SD card copy
   [false, "SD card copy: PortaPack Mayhem's USB serial shell by Bernd Herzog and the Mayhem contributors (GPL-2.0-or-later, the commands and their answers), over ChibiOS's shell by Giovanni Di Sirio (Apache-2.0)"],
   // FORK: the iPhone app's HackRF

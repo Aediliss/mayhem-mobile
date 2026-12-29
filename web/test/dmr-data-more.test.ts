@@ -121,7 +121,7 @@ test('alarms, call alerts and radio checks are named, standard or Motorola', () 
 // ------------------------------------------------------------------------------------------------ off the air
 /** A packet and a signaling block as a radio sends them, off a discriminator at 48 kHz. */
 function onAir(): { hz: Float32Array; on: Float32Array } {
-  const f = new DmrFramer({ src: 9996543, dst: 235, group: false, code: 1, call: '', to: '', rpt1: '', rpt2: '', text: '', cipher: null }) as unknown as { data(dt: number, b: number[]): number[] };
+  const f = new DmrFramer({ src: 9996543, dst: 235, group: false, code: 1, call: '', to: '', rpt1: '', rpt2: '', text: '', cipher: null });
   const crc = (b: number[], mask: number) => { const c = crcCcitt(b, 10) ^ (mask * 0x101); return [...b, c >> 8, c & 255]; };
   const body = [0, 1, 0, 98, 98, ...AHOJ, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0].slice(0, 32), c = dmrCrc32(body, 32), whole = [...body, c & 255, (c >>> 8) & 255, (c >>> 16) & 255, c >>> 24];
   const alarm = f.data(3, crc([0xa7, 0x10, 0, 0, 0, 0x0c, 0x1c, 0x98, 0x88, 0xff], 0xa5));

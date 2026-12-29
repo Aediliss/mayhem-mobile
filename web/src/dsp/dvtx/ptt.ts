@@ -26,13 +26,32 @@ export function dvProblem(m: DvMode, c: CallSetup): string {
 export interface MicSource { available(): number; read(): number }
 const TAPS = lowpassTaps(3500 / DV_RATE, 95), FRAME = 960;
 
-export class DvPtt {
+/** A signal at 48 kHz (frequency and carrier) turned into the radio's IQ. */
+export abstract class IqOut {
+  private ph = 0; private sub = 0; private f0 = 0; private f1 = 0; private a0 = 0; private a1 = 0;
+  /** The next 48 kHz sample's frequency (Hz) and carrier (0 to 1), given to [set]; false when the transmission is over. */
+  protected abstract next(): boolean;
+  protected set(hz: number, on: number): void { this.f0 = this.f1; this.a0 = this.a1; this.f1 = hz; this.a1 = on; }
+  /** Fills [buf] with IQ, the carrier [offsetHz] above the radio's own frequency; the bytes written, 0 at the end. */
+  fill(buf: Int8Array, offsetHz: number, amp: number): number {
+    const n = buf.length >> 1, UP = DV_IQ_RATE / DV_RATE, w = 2 * Math.PI / DV_IQ_RATE;
+    for (let i = 0; i < n; i++) {
+      if (this.sub === 0 && !this.next()) return 2 * i;
+      const x = this.sub / UP; if (++this.sub === UP) this.sub = 0;
+      this.ph += w * (offsetHz + this.f0 + (this.f1 - this.f0) * x); if (this.ph > Math.PI) this.ph -= 2 * Math.PI; else if (this.ph < -Math.PI) this.ph += 2 * Math.PI;
+      const a = amp * (this.a0 + (this.a1 - this.a0) * x);
+      buf[2 * i] = Math.round(a * Math.cos(this.ph)); buf[2 * i + 1] = Math.round(a * Math.sin(this.ph));
+    }
+    return 2 * n;
+  }
+}
+
+export class DvPtt extends IqOut {
   private readonly t: DvTransmission; private hz: Float32Array; private on: Float32Array; private at = 0;
   private readonly hist = new Float32Array(TAPS.length); private hp = 0;
   private ended = false; private sent = 0; private wait = 3;
-  private ph = 0; private sub = 0; private f0 = 0; private f1 = 0; private a0 = 0; private a1 = 0;
   /** [maxS]: the longest one press may talk. */
-  constructor(mode: DvMode, c: CallSetup, private readonly mic: MicSource, private readonly maxS = 180) { this.t = new DvTransmission(mode, c); const s = this.t.start(); this.hz = s.hz; this.on = s.on; }
+  constructor(mode: DvMode, c: CallSetup, private readonly mic: MicSource, private readonly maxS = 180) { super(); this.t = new DvTransmission(mode, c); const s = this.t.start(); this.hz = s.hz; this.on = s.on; }
   /** The microphone's samples, down to 8 kHz. */
   private take(n: number): Float32Array {
     const o = new Float32Array(Math.floor(n / 6)), L = TAPS.length;
@@ -50,7 +69,7 @@ export class DvPtt {
     hz.set(this.hz.subarray(this.at)); hz.set(a.hz, rest); hz.set(b.hz, n); on.set(this.on.subarray(this.at)); on.set(a.on, rest); on.set(b.on, n); this.add({ hz, on });
   }
   /** The next 48 kHz sample's frequency and carrier; false when the transmission is over. */
-  private next(): boolean {
+  protected next(): boolean {
     while (this.at >= this.hz.length) {
       if (this.ended) return false;
       if (this.sent > this.maxS * DV_RATE) { this.release(false); continue; }
@@ -58,18 +77,6 @@ export class DvPtt {
       const have = this.mic.available(), ready = have >= this.wait * FRAME; this.wait = ready ? 1 : 3;
       this.add(this.t.speak(ready ? this.take(FRAME) : new Float32Array(160)));
     }
-    this.f0 = this.f1; this.a0 = this.a1; this.f1 = this.hz[this.at]; this.a1 = this.on[this.at++]; this.sent++; return true;
-  }
-  /** Fills [buf] with IQ, the carrier [offsetHz] above the radio's own frequency; the bytes written, 0 at the end. */
-  fill(buf: Int8Array, offsetHz: number, amp: number): number {
-    const n = buf.length >> 1, UP = DV_IQ_RATE / DV_RATE, w = 2 * Math.PI / DV_IQ_RATE;
-    for (let i = 0; i < n; i++) {
-      if (this.sub === 0 && !this.next()) return 2 * i;
-      const x = this.sub / UP; if (++this.sub === UP) this.sub = 0;
-      this.ph += w * (offsetHz + this.f0 + (this.f1 - this.f0) * x); if (this.ph > Math.PI) this.ph -= 2 * Math.PI; else if (this.ph < -Math.PI) this.ph += 2 * Math.PI;
-      const a = amp * (this.a0 + (this.a1 - this.a0) * x);
-      buf[2 * i] = Math.round(a * Math.cos(this.ph)); buf[2 * i + 1] = Math.round(a * Math.sin(this.ph));
-    }
-    return 2 * n;
+    this.set(this.hz[this.at], this.on[this.at++]); this.sent++; return true;
   }
 }

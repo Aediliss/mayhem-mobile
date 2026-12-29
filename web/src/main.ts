@@ -202,6 +202,8 @@ import { bindVoiceKeys, loadVoiceKeys } from './ui/voice-keys.js';   // FORK
 import { bindDvPtt, dvStart, loadDvPtt } from './ui/dv-ptt.js';   // FORK
 import { dvMode } from './dsp/dvtx/modulator.js';   // FORK
 import type { DvPtt } from './dsp/dvtx/ptt.js';   // FORK
+import { DmrSend, dmrSendProblem, type DmrSendJob } from './dsp/dvtx/dmrsend.js';   // FORK
+import { FmOver } from './dsp/dvtx/fmover.js';   // FORK
 import { renderJs8, js8Dial, js8SetDial, js8Speeds, js8OnDecodes, js8OnWaterfall, refreshJs8, type Js8Host } from './js8-ui.js';
 import type { Js8Decode } from './dsp/js8/decoder.js';
 import type { Js8Speed } from './dsp/js8/modes.js';
@@ -4037,7 +4039,13 @@ function releaseMic(): void {
 const micReader = { available: () => micRing ? (micW - micR + micRing.length) % micRing.length : 0 /* FORK */, read: () => { if (!micRing || micR === micW) return 0; const v = micRing[micR]; micR = (micR + 1) % micRing.length; return v; } };
 let pttButton: HTMLElement | null = null;
 /** FORK: the digital mode picked on the PTT page, and the call being sent in it. */
-const dvPtt = loadDvPtt(); let dvCall: DvPtt | null = null;
+const dvPtt = loadDvPtt(); let dvCall: DvPtt | FmOver | null = null;
+/** FORK: a DMR text, call alert or radio check from the PTT page. */
+function dmrSend(j: DmrSendJob): void {
+  if (tx.needsPrompt) { showTxSafetyPrompt(); return; }
+  const why = dmrSendProblem(j), f = state.ham.freq; if (why) { txStatus(why); return; }
+  tx.digitalVoice(`DMR ${j.kind === 'text' ? 'text' : j.kind === 'alert' ? 'call alert' : 'radio check'} ${(f / 1e6).toFixed(4)} MHz`, f, new DmrSend(j));
+}
 /** FORK: the press being held, and the microphone it opened. The first press only answers the browser's question. */
 let micAsked = false;   // once a visit: a browser that always says 'prompt' must not block every press
 const pttHold = new PttHold(async (): Promise<MicOpened> => {
@@ -4065,7 +4073,8 @@ function pttStart(freqHz?: number, toneHz?: number, button?: HTMLElement): void 
       if (tx.digitalVoice(s.label, hz, s.ptt)) { dvCall = s.ptt; h.ptt.on = true; pttButton = button ?? q('#ptt'); if (pttButton) { pttButton.classList.add('on'); pttButton.textContent = `TX ${dvMode(dvPtt.mode)?.name ?? ''} ${(hz / 1e6).toFixed(4)}`; } }
       return;
     }
-    if (tx.fmVoice(f, h.ptt.dev, tone, micReader)) { h.ptt.on = true; pttButton = button ?? q('#ptt'); if (pttButton) { pttButton.classList.add('on'); pttButton.textContent = `TX ${(f / 1e6).toFixed(4)}${tone ? ` · ${tone.toFixed(1)} Hz` : ''}`; } }
+    const t = dvPtt.fm, over = freqHz === undefined && (t.burst || t.roger || t.dtmf || t.mdc) ? new FmOver(micReader, t) : null;   // FORK: tones around the over, on the PTT page only
+    if (tx.fmVoice(f, h.ptt.dev, tone, over ?? micReader)) { dvCall = over; /* FORK */ h.ptt.on = true; pttButton = button ?? q('#ptt'); if (pttButton) { pttButton.classList.add('on'); pttButton.textContent = `TX ${(f / 1e6).toFixed(4)}${tone ? ` · ${tone.toFixed(1)} Hz` : ''}`; } }
   });
 }
 function pttStop(): void { const h = state.ham; const dv = dvCall; dvCall = null; dv?.release(); /* FORK: first, while the microphone's last words are still there; the call then closes itself */ pttHold.release(); /* FORK: was releaseMic() */ if (!h.ptt.on) return; if (!dv) tx.stop(); h.ptt.on = false; const b = pttButton; if (b) { b.classList.remove('on'); b.textContent = b.id === 'sat-ptt' ? 'PUSH TO TALK · UPLINK' : 'PUSH TO TALK'; } }
@@ -4151,9 +4160,10 @@ function renderPtt(view: HTMLElement, tabs: string): void {
   qa<HTMLButtonElement>('[data-tone]', view).forEach(b => { b.classList.toggle('on', Number(b.dataset.tone) === h.ptt.tone); b.onclick = () => { h.ptt.tone = Number(b.dataset.tone); qa('[data-tone]').forEach(x => x.classList.toggle('on', x === b)); }; });
   qa<HTMLButtonElement>('[data-txg]', view).forEach(b => { b.classList.toggle('on', Number(b.dataset.txg) === tx.gain); b.onclick = () => { tx.gain = Number(b.dataset.txg); qa('[data-txg]').forEach(x => x.classList.toggle('on', x === b)); }; });
   const ampb = $('tx-amp'); ampb.classList.toggle('on', tx.amp); ampb.onclick = () => { tx.amp = !tx.amp; ampb.classList.toggle('on', tx.amp); };
+  tx.onStatus = txStatus;   // FORK: whatever stops or ends a transmission is said on this page too
   // FORK: the digital voice modes
   const fmOnly = () => { $('fm-ptt').hidden = dvPtt.mode !== 'fm'; }; fmOnly();
-  bindDvPtt($('dv-ptt'), dvPtt, loadVoiceKeys, fmOnly, () => dispatchKeysDialog(() => render('ham')));
+  bindDvPtt($('dv-ptt'), dvPtt, loadVoiceKeys, fmOnly, () => dispatchKeysDialog(() => render('ham')), dmrSend);
   const ptt = $('ptt');
   ptt.onpointerdown = (e) => { e.preventDefault(); ptt.setPointerCapture(e.pointerId); pttStart(); };
   ptt.onpointerup = ptt.onpointercancel = () => pttStop();

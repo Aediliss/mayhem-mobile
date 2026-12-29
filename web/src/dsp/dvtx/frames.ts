@@ -149,7 +149,8 @@ export class DmrFramer implements Framer {
     this.mi = k && !this.mask ? (((k.iv[0] << 24) | (k.iv[1] << 16) | (k.iv[2] << 8) | k.iv[3]) >>> 0) || 1 : 0;
     this.lc = [c.group ? 0 : 3, 0, k ? 0x40 : 0, ...id(c.dst), ...id(c.src)]; this.frag = embedded(this.lc);
   }
-  private data(dt: number, bytes: number[]): Levels {
+  /** One data burst: its type and twelve octets. */
+  data(dt: number, bytes: number[]): Levels {
     const p = Array.from(bptcEncode(bytes)), st = field(golay208Encode(((this.c.code & 15) << 4) | dt), 20);
     return [...levels([...p.slice(0, 98), ...st.slice(0, 10), ...hexBits(DMR_SYNC.msData), ...st.slice(10), ...p.slice(98)]), ...OFF];
   }
