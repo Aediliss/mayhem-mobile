@@ -211,7 +211,7 @@ import type { Js8Speed } from './dsp/js8/modes.js';
 import { GeoMap, type GeoItem, type RadarCell, type GeoShape, type GeoImage, mapStart, saveLastPos, lastKnownPos, zoneGuess, GEO_ROUGH_M } from './geomap.js';
 import type { StationSnap, ProgramRow } from './dsp/hd/station.js';
 import { hdChannelLevels, hdLookPlan, hdMergeLevels, hdStrongStations, hdStrongest, hdVisitOrder, hdWindows, HD_BAND_HI, HD_BAND_LO, HD_REST_MS, type HdLookPlan } from './hdscan.js';
-import { CLEAN_APPS, agcWindow, openGains, proVga, readGainPref, type GainPref, type Gains } from './agc.js';   // FORK
+import { CLEAN_APPS, GainHold, agcWindow, openGains, proVga, readGainPref, type GainPref, type Gains } from './agc.js';   // FORK
 import { parseTrafficInfo, parseRadarInfo, tileBounds, trafficTile, radarImage, type TrafficInfo, type RadarInfo } from './dsp/hd/lot.js';
 import type { HdAudioStatus } from './dsp/hd/audio.js';
 import { programTypeName, dataTypeName, locationValid, clockCheck, localTimeHint, utcOffsetText, BLEND_NAMES, type SisSummary } from './dsp/hd/sis.js';
@@ -1008,6 +1008,7 @@ const manualGains = (lna: number, vga: number, amp: boolean) => {
   setAgc(false); setGains(lna, vga, amp); saveGains();
 };
 let agcLast = 0, agcSaidMax = 0;
+const hopGain = new GainHold();   // FORK
 /**
  * Automatic gain: keep the ADC level (iqRMS over the once/sec health sample) between AGC_LO and AGC_HI counts.
  * That is where the HackRF's 8-bit converter has both headroom and resolution — under ~2 counts the FFT is
@@ -1058,6 +1059,7 @@ function agcStep(rms: number): void {
     if (now2 !== was) log(`AGC: ${was} → ${now2} (level ${rms.toFixed(1)} counts)`);
     return;
   }
+  if (state.app === 'ham' && hamHop.on && !hopGain.may(state.hamLo, rms, lo, hi, now)) return;   // FORK: AUTO BAND needs a steady gain
   if (rms < lo) {
     if (state.vga < 62) setGains(state.lna, state.vga + (rms < 2 ? 8 : 2), state.amp);
     else if (state.lna < 40) setGains(state.lna + 8, state.vga, state.amp);

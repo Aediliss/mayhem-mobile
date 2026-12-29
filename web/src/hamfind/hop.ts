@@ -46,7 +46,7 @@ export class BandHop {
   private total = 0; private stayFrom = 0;
   private go(b: HopBand, now: number): HopBand { this.at = b; this.visit(now); return b; }
   private settle(now: number): HopBand | null {
-    const was = this.at, all = this.order(); let best = was;
+    const was = this.at, all = this.order(); let best = all[0];   // nothing heard anywhere: wait on the likeliest band, not the last one tried
     for (const b of all) if ((this.rate.get(b.id) ?? 0) > (this.rate.get(best.id) ?? 0)) best = b;
     this.phase = 'stay'; this.at = best; this.n = 0; this.total = 0; this.stayFrom = now;
     this.stayTill = now + SETTLE_FOR_MS; this.quietAt = now + (QUIET_SLOTS + 1) * this.plan.periodMs;

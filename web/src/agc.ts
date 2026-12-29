@@ -42,3 +42,21 @@ export function proVga(app: string, vga: number, amp: boolean): number {
   const v = Math.min(amp ? 56 : 62, vga + 28);
   return CLEAN_APPS.has(app) ? Math.min(PRO_CLEAN_VGA, v) : v;
 }
+
+/** After the gain went up and had to come down again, it waits until the level has been low for this long before it climbs. */
+export const RISE_HOLD_MS = 12_000;
+/**
+ * AUTO BAND's gain: interference that comes and goes made it swing 8 dB every second on 160 m (HackRF Pro, 2026-12-29), all
+ * through the slots FT8 needs steady. Down at once, and up freely on a new band, until a rise proves too much.
+ */
+export class GainHold {
+  private key = NaN; private rose = false; private turned = false; private fullAt = 0;
+  /** Whether the gain may move now. `key`: where the radio is; a new place starts afresh. */
+  may(key: number, rms: number, lo: number, hi: number, now: number): boolean {
+    if (key !== this.key) { this.key = key; this.rose = this.turned = false; }
+    if (rms > hi) this.turned = this.turned || this.rose;
+    if (rms >= lo) this.fullAt = now;
+    else { if (this.turned && now - this.fullAt < RISE_HOLD_MS) return false; this.rose = true; }
+    return true;
+  }
+}
