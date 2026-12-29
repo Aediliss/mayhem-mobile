@@ -43,6 +43,8 @@ const SPECIAL: [RegExp, string, string][] = [
   [/^FT\dW/, 'Crozet Islands', 'AF'], [/^FT\dX/, 'Kerguelen Islands', 'AF'], [/^FT\dZ/, 'Amsterdam & St Paul Is.', 'AF'], [/^RI1AN/, 'Antarctica', 'AN'],
   [/^[AKNW]L\d/, 'Alaska', 'NA'], [/^[AKNW]H[67]/, 'Hawaii', 'OC'], [/^[KNW]P[34]/, 'Puerto Rico', 'NA'], [/^[KNW]P2/, 'US Virgin Islands', 'NA'],
 ];
+/** FORK: every place the tables above name, so the flags (flags.ts) can be checked against them. */
+export const callCountries = (): string[] => [...new Set([...P.map(p => p[1]), ...SPECIAL.map(p => p[1])])];
 const US_AREAS: Record<string, string> = { '1': 'New England', '2': 'New York / New Jersey', '3': 'Pennsylvania / Delaware / Maryland / DC', '4': 'Southeast', '5': 'South Central', '6': 'California', '7': 'Northwest / Mountain', '8': 'Michigan / Ohio / West Virginia', '9': 'Illinois / Indiana / Wisconsin', '0': 'Midwest' };
 
 /** FORK: "W1AW/2NJ": a US call signing its call area and state together, as the ARRL's W1AW does on tour. Read as a prefix,

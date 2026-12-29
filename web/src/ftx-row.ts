@@ -8,6 +8,7 @@ import { cleanCall } from './ham-spots.js';
 import { ftxContact } from './ftx-line.js';
 import { qsoBand } from './logbook.js';
 import type { Ft8Row } from './ham-rows.js';
+import { callFlag, flagHtml } from './flags.js';
 import { escapeHtml as esc } from './util/html.js';
 
 /** The start of a decode's slot in ms, from the UTC time in its row (HHMM or HHMMSS): the last time the clock said that. */
@@ -53,6 +54,6 @@ export function ftxListHtml(rows: Ft8Row[], now: { mode: string; dial: number },
 }
 export function ftxRowHtml(r: Ft8Row, i: number, w: Who | null, dist: (km: number) => string): string {
   const far = w?.km != null ? `${dist(w.km)} ${compass(w.deg)}` : '';
-  return `<div class="li tap fx ${i % 2 ? 'alt' : ''} ${/^CQ /.test(r.text) ? 'gold' : ''}" data-ft8i="${i}"><span>${esc(r.utc)}</span><span class="n">${esc(String(r.snr))}</span><span class="n fx-dt">${r.dt.toFixed(1)}</span><span class="n fx-hz">${esc(String(r.hz))}</span><b>${esc(r.text)}</b><span class="fx-who">${w?.note ? `<i class="${w.note === 'worked' ? 'old' : 'new'}">${w.note}</i>` : ''}${esc([w?.country, far].filter(Boolean).join(' · '))}</span></div>`;
+  return `<div class="li tap fx ${i % 2 ? 'alt' : ''} ${/^CQ /.test(r.text) ? 'gold' : ''}" data-ft8i="${i}"><span>${esc(r.utc)}</span><span class="n">${esc(String(r.snr))}</span><span class="n fx-dt">${r.dt.toFixed(1)}</span><span class="n fx-hz">${esc(String(r.hz))}</span><b>${esc(r.text)}</b><span class="fx-who">${w?.note ? `<i class="${w.note === 'worked' ? 'old' : 'new'}">${w.note}</i>` : ''}${flagHtml(callFlag(w?.call))}${esc([w?.country, far].filter(Boolean).join(' · '))}</span></div>`;
 }
 export const FTX_HEAD = '<div class="li fx fx-head"><span>UTC</span><span class="n">SNR</span><span class="n fx-dt">DT</span><span class="n fx-hz">Hz</span><b>MESSAGE</b><span class="fx-who">FROM</span></div>';

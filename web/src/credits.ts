@@ -13,6 +13,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "Audio (WFM / NFM / AM), proc_wfm_audio, proc_nfm_audio, proc_am_audio: Jared Boone (ShareBrained Technology), Furrtek"],
   [false, "Waterfall + spectrum, spectrum_collector: Jared Boone"],
   [false, "ADS-B, proc_adsbrx, adsb.cpp: Jared Boone, Furrtek · after dump1090 by Salvatore Sanfilippo"],
+  [false, "Country flags of aircraft, the address blocks as kept in tar1090 by Matthias Wirth (GPL-2.0-or-later), after dump1090 by FlightAware"],   // FORK
   [false, "AIS, proc_ais, ais_packet: Jared Boone"],
   [false, "APRS, proc_aprsrx, aprs_packet: Jared Boone, Furrtek"],
   [false, "FLEX, proc_flex: Mayhem contributors · after multimon-ng by Thomas Sailer, Elias Oenal, Craig Shelley"],
