@@ -84,7 +84,6 @@ import { keepStorage } from './keep-storage.js';   // FORK
 import { aprsPosition } from './aprs-text.js';   // FORK
 import { captureNamed, captureStarting, downloadSigmf, removeCaptureMeta } from './capture-sigmf.js';   // FORK: SigMF in Capture
 import { FORK_NAME, UPSTREAM_NAME, FORK_WORDMARK, FORK_REPO, FORK_REPO_LABEL } from './fork.js';   // FORK: build identity
-import { initTxLock } from './learn/tx-lock.js';   // FORK: transmit lock until licensed (learn/)
 import { initWeatherRadio, localSameTag } from './local/weather-radio-ui.js';   // FORK: Wichita-area weather radio (local/)
 import { TIDY_WIDE, tidy, untidy } from './ui/tidy.js';   // FORK
 import { initLocalRepeaters } from './local/repeaters-ui.js';   // FORK: Wichita-area repeaters and nets (local/)
@@ -17339,7 +17338,6 @@ function init(): void {
   $('connect').onclick = () => { keepStorage(); /* FORK */ void connect(); };
   $('rm-openrec').onclick = () => void openRecording();   // FORK: play a recording
   $('rm-audioin').onclick = () => void openAudioIn();     // FORK: audio in
-  initTxLock({ tx, call: () => state.ham.station.call, license: () => state.ham.station.license });   // FORK: transmit lock until licensed (learn/)
   initWeatherRadio({ tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: Wichita-area weather radio (local/)
   initLocalRepeaters({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: Wichita-area repeaters and nets (local/)
   initLocalAirports({ open: a => open(a as AppId), tune: hz => tune(hz), setMode: m => setMode(m as Mode) });   // FORK: Wichita-area airports (local/)

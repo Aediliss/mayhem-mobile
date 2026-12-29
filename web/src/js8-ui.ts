@@ -1,6 +1,6 @@
 /**
  * The JS8 app: conversations, groups, stations heard, their map, the band activity waterfall, the inbox, and
- * sending through the licensed transmit path. Decodes come from the worker's JS8 receiver.
+ * sending through the app's one transmit path. Decodes come from the worker's JS8 receiver.
  */
 import { fmtDist } from './units.js';
 import { GeoMap, type GeoItem, mapStart, lastKnownPos, zoneGuess } from './geomap.js';

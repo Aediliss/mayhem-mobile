@@ -1,7 +1,7 @@
 /**
  * FORK: push to talk in a digital voice mode: what has to be right before anything is sent, and the stream the radio
- * takes: the microphone at 48 kHz in, 8-bit IQ at 1.92 Msps out. The app's own transmit lock (learn/tx-lock.ts), its
- * safety prompt and the hold-to-talk rule stand in front of this as they do for FM; nothing here goes around them.
+ * takes: the microphone at 48 kHz in, 8-bit IQ at 1.92 Msps out. The app's safety
+ * prompt and the hold-to-talk rule stand in front of this as they do for FM; nothing here goes around them.
  */
 import { lowpassTaps } from '../ham/filters.js';
 import { DV_RATE, DvTransmission, type DvMode } from './modulator.js';
