@@ -287,7 +287,8 @@ export class CallTracker {
     if (sec === 'enc' && sync && c.tg) this.encTgs.set(this.tgKey(c), this.now());
     c.sec = sec; c.secFrom = sec === 'unknown' ? c.secFrom : from; c.encrypted = sec === 'enc';
     if (sec === 'enc') { c.held = []; c.wait = []; if (this.playing === c.key) { this.playing = ''; this.onEnd?.(c); } }
-    else if (sec === 'clear' && (was !== 'clear' || (hinted && !c.protectedHint))) this.release(c);
+    // FORK: a call still marked protected keeps waiting; its first frames were played as babble when the mark came with its name
+    else if (sec === 'clear' && !c.protectedHint && (was !== 'clear' || hinted)) this.release(c);
   }
   /** The call's vocoder, before any of its frames were decoded (an NXDN call that turns out to be EFR). */
   setCodec(c: CallRow, codec: CodecId): void { const x = c as Call; if (x.codec !== codec && !x.codecInst) { x.codec = codec; x.held = []; } }
