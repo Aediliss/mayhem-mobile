@@ -195,7 +195,7 @@ export class OpenCps implements Cps {
 /** Finds out which firmware answers on the cable. The radio has to be switched on. */
 export async function connectCps(l: Line, p: Pace = {}): Promise<Cps> {
   const c = await OpenCps.open(l, p) ?? await OriginalCps.open(l, p);
-  if (!c) throw new CpsError('The radio did not answer. Switch it on, push the plug all the way in, and leave it on its main screen.');
+  if (!c) throw new CpsError('The radio did not answer. Switch it on, push the plug all the way in, and leave it on its main screen. If it was programmed a moment ago, switch it off and on first.');
   return c;
 }
 

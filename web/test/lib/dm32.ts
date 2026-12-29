@@ -104,7 +104,7 @@ export class FakeDm32 implements Line {
   // ---- the cable
   clear(): void { this.buf = new Uint8Array(0); }
   take(n: number): Uint8Array { const b = this.buf.slice(0, n); this.buf = this.buf.slice(n); return b; }
-  async close(): Promise<void> { this.closed = true; }
+  async close(): Promise<void> { this.closed = true; if (this.state === 'stock') this.start(), this.prog = 0; }   // DTR drops, which is how the original firmware leaves its programming mode
   private say(...b: (number[] | Uint8Array)[]): void { this.buf = concat(this.buf, ...b.map(x => Uint8Array.from(x))); }
   async write(b: Uint8Array): Promise<void> {
     if (this.state === 'off' || this.state === 'dead') return;

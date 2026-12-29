@@ -110,6 +110,7 @@ import { SpectrumUi } from './spectrum-ui.js';
 import { FirmwareUi } from './firmware-ui.js';
 import { EvilCrowUi } from './evilcrow-ui.js';
 import { FlipperUi } from './flipper-ui.js';
+import { Dm32Ui } from './ui/dm32-ui.js';   // FORK: the DM-32's codeplug and firmware
 import { setFlipperDecoder, autoConnectFlipper, flipperLink, flipperHz, tuneFlipper, onFlipperChange } from './flipper.js';
 import type { Burst } from './dsp/analyzer/capture.js';
 import { Tx, type SigMode } from './tx.js';
@@ -274,7 +275,7 @@ let myAntennas: MyAntenna[] = (() => { try {
   if (raw === null) return list;
   const l = addComet(list); localStorage.setItem(ANT_KEY, JSON.stringify(l)); return l;
 } catch { return loadAntennas(null); } })();
-type AppId = 'transmit' | 'siggen' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'airband' | 'military' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'protopirate' | 'spectrum' | 'analyzer' | 'liveeye' | 'duplex' | 'doppler' | 'lookingglass' | 'search' | 'capture' | 'evilcrow' | 'flipper' | 'firmware' | 'settings' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'jam' | 'gps' | 'survey' | 'antcheck' | 'fox' | 'nrf' | 'atvx' | 'dab' | 'drm' | 'amhd' | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' | 'halow';   // FORK: + droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, jam, gps, survey, fox, nrf, atvx, dab, drm, amhd, atsc3, btbr, dect, gsm, nr, goes, meteor, halow
+type AppId = 'transmit' | 'siggen' | 'troll' | 'ham' | 'hamplus' | 'cb' | 'airband' | 'military' | 'gmrs' | 'js8' | 'audio' | 'hd' | 'prowl' | 'sat' | 'satcom' | 'adsb' | 'uat' | 'ais' | 'aprs' | 'pager' | 'ert' | 'lora' | 'btle' | 'wlan' | 'vdl2' | 'hfdl' | 'acars' | 'trains' | 'fleet' | 'cell' | 'atsc' | 'sondes' | 'devices' | 'protopirate' | 'spectrum' | 'analyzer' | 'liveeye' | 'duplex' | 'doppler' | 'lookingglass' | 'search' | 'capture' | 'evilcrow' | 'flipper' | 'firmware' | 'settings' | 'droneid' | 'fpv' | 'iridium' | 'navaid' | 'adsl' | 'dsc' | 'beacons' | 'navtex' | 'jam' | 'gps' | 'survey' | 'antcheck' | 'fox' | 'nrf' | 'atvx' | 'dab' | 'drm' | 'amhd' | 'atsc3' | 'btbr' | 'dect' | 'gsm' | 'nr' | 'goes' | 'meteor' | 'halow' | 'dm32';   // FORK: + dm32, droneid, fpv, iridium, navaid, adsl, dsc, beacons, navtex, jam, gps, survey, fox, nrf, atvx, dab, drm, amhd, atsc3, btbr, dect, gsm, nr, goes, meteor, halow
 interface AppDef { id: AppId; title: string; blurb: string; cat: 'Receive' | 'Analyze' | 'Tools' | 'Transmit'; }
 
 const APPS: AppDef[] = [
@@ -350,6 +351,7 @@ const APPS: AppDef[] = [
   { id: 'evilcrow', title: 'Evil Crow', blurb: 'signal gen · capture · scan', cat: 'Tools' },
   { id: 'flipper', title: 'Flipper Zero', blurb: 'sub-GHz radio · USB', cat: 'Tools' },
   { id: 'firmware', title: 'Firmware', blurb: 'update · back up · recover', cat: 'Tools' },
+  { id: 'dm32', title: 'DM-32', blurb: 'channels · backup · firmware', cat: 'Tools' },   // FORK
   { id: 'settings', title: 'Settings', blurb: 'theme · about', cat: 'Tools' },
 ];
 /**
@@ -375,7 +377,7 @@ const FAMILY: Record<AppId, Family> = {
   iridium: 'space', goes: 'space', meteor: 'space',
   gsm: 'iot', nr: 'iot', nrf: 'iot', btbr: 'iot', dect: 'iot', halow: 'iot',
   jam: 'tool', gps: 'tool', survey: 'tool', fox: 'tool', antcheck: 'tool',
-  capture: 'util', evilcrow: 'util', flipper: 'util', firmware: 'util', settings: 'util',
+  capture: 'util', evilcrow: 'util', flipper: 'util', firmware: 'util', settings: 'util', dm32: 'util',   // FORK: + dm32
 };
 /** The families in the order the launcher groups them and the bar first lists them, each under its name. */
 const FAMILY_GROUPS: { fam: Family; title: string }[] = [
@@ -1432,6 +1434,7 @@ function open(app: AppId | null): void {
   if (app === 'firmware') { void openFirmware(); return; }
   if (app === 'evilcrow') { void openEvilCrow(); return; }
   if (app === 'flipper') { openFlipper(); return; }
+  if (app === 'dm32') { openDm32(); return; }   // FORK
   noteOpened(app);
   if (app === 'acars' || app === 'vdl2' || app === 'hfdl') { try { localStorage.setItem(FLIGHT_MSGS_KEY, app); } catch { /* no storage */ } }
   if (state.capturing) { worker?.postMessage({ type: 'capture', cmd: 'stop' }); state.capturing = false; }
@@ -16513,6 +16516,7 @@ function bindDesktop(): void {
     if (firmwareOpen()) { if (e.key === 'Escape') void closeFirmware(); return; }
     if (evilCrowOpen()) { if (e.key === 'Escape') void closeEvilCrow(); return; }
     if (flipperOpen()) { if (e.key === 'Escape') void closeFlipper(); return; }
+    if (dm32Open()) { if (e.key === 'Escape') void closeDm32(); return; }   // FORK
     if (state.app === 'analyzer' && analyzerUi.onKey(e)) { e.preventDefault(); return; }
     if (state.app === 'spectrum' && spectrumUi.onKey(e)) { e.preventDefault(); return; }
     // Any field you type into keeps its keys: a textarea or select passing a 'c' through would toggle CONNECT and
@@ -16655,7 +16659,7 @@ let versionText = 'dev build', releaseUrl = `${FORK_REPO}/commits/main`;   // FO
 
 // ---- the phone shell: the Android app's bars ---------------------------------------------------------------------
 /** Every app the bar can hold, in the native apps' default order: by what they do (receive, analyze, transmit, tools). */
-const BAR_DEFAULT: AppId[] = FAMILY_GROUPS.flatMap(g => APPS.filter(a => FAMILY[a.id] === g.fam && a.id !== 'settings' && a.id !== 'firmware' && a.id !== 'evilcrow' && a.id !== 'flipper' && !MERGED_INTO[a.id]).map(a => a.id));
+const BAR_DEFAULT: AppId[] = FAMILY_GROUPS.flatMap(g => APPS.filter(a => FAMILY[a.id] === g.fam && a.id !== 'settings' && a.id !== 'firmware' && a.id !== 'evilcrow' && a.id !== 'flipper' && a.id !== 'dm32' /* FORK */ && !MERGED_INTO[a.id]).map(a => a.id));
 const BAR_KEY = 'mm.bar';
 /** Settings, BAR: the order dragged, the apps ticked, and where Mayhem opens. */
 const barPrefs: BarState = (() => { try { return loadBar(localStorage.getItem(BAR_KEY), BAR_DEFAULT, groupOf); } catch { return loadBar(null, BAR_DEFAULT); } })();
@@ -16727,6 +16731,7 @@ function initShell(): void {
   $('ecmodal').onclick = (e) => { if (e.target === $('ecmodal')) void closeEvilCrow(); };
   $('fz-close').onclick = () => void closeFlipper();
   $('fzmodal').onclick = (e) => { if (e.target === $('fzmodal')) void closeFlipper(); };
+  $('dm-close').onclick = () => void closeDm32();   // FORK
   // A Flipper this browser may already open reconnects on load and receives straight into ProtoPirate.
   setFlipperDecoder((fsk, hit, slope) => ppUi.flipperFeed(fsk, hit, slope));
   autoConnectFlipper();
@@ -16846,6 +16851,23 @@ async function closeFlipper(): Promise<void> {
   if (!flipperOpen()) return;
   await flipperUi?.close();
   $('fzmodal').hidden = true;
+  refreshShell();
+}
+// ---- FORK: DM-32: the codeplug and the firmware of a Baofeng DM-32 on its programming cable (ui/dm32-ui.ts). It has a Web
+// Serial port of its own and leaves the SDR alone. A tap beside it does not close it: edits would go with it.
+const dm32Open = () => !$('dmmodal').hidden;
+let dm32Ui: Dm32Ui | null = null;
+function openDm32(): void {
+  closeSettings(); closeRadioPanel();
+  $('dmmodal').hidden = false;
+  dm32Ui ??= new Dm32Ui($('dmview'), { log });
+  refreshShell();
+  dm32Ui.open();
+}
+async function closeDm32(): Promise<void> {
+  if (!dm32Open() || dm32Ui?.busy) return;
+  $('dmmodal').hidden = true;
+  await dm32Ui?.close();
   refreshShell();
 }
 function closeSettings(): void {
