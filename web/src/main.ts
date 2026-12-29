@@ -2876,10 +2876,6 @@ function recentreView(): void {
     const lo = hamLoFor(h.freq), d = lo - state.hamLo; if (!d) return;
     scope?.shiftSpan(d / state.rate); state.hamLo = lo; if (radio) radio.targetFreqHz = lo;
     hamSend(); refreshReadout(); refreshHamUi();
-  } else if (state.app === 'js8') {   // FORK
-    const lo = hamLoFor(js8Dial()), d = lo - state.hamLo; if (!d) return;
-    scope?.shiftSpan(d / state.rate); state.hamLo = lo; if (radio) radio.targetFreqHz = lo;
-    js8Params(); refreshReadout();
   } else if (dialShifts() || state.app === 'hd') {
     const lo = state.app === 'hd' ? hdLoFor(state.freq) : dialLoHere(state.freq), d = lo - state.viewLo; if (!d) return;
     scope?.shiftSpan(d / state.rate); state.viewLo = lo; if (radio) radio.targetFreqHz = state.viewLo;
@@ -2968,7 +2964,6 @@ function slideSpan(hz: number, done = true, clamp = true): void {
   if (d) {
     scope?.shiftSpan(d / state.rate);
     if (hamRx()) { state.hamLo += d; if (radio) radio.targetFreqHz = state.hamLo; hamSend(); refreshReadout(); refreshHamUi(); }
-    else if (state.app === 'js8') { state.hamLo += d; if (radio) radio.targetFreqHz = state.hamLo; js8Params(); refreshReadout(); }   // FORK: the view slides, the dial stays
     // The launcher moves its view the same way the receiver does: the span slides and the tuned channel keeps
     // the frequency it had. Going through tune() instead would be clamped back inside the span, since a tap
     // there is deliberately not allowed to move the view.
