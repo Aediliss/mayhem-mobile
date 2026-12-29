@@ -17,3 +17,19 @@ export function agcWindow(rate: number, base: number, clean: boolean): [number, 
   const scale = Math.min(3.2, Math.sqrt(rate / base));
   return [Math.min(24, AGC_LO * scale), Math.min(34, AGC_HI * scale)];
 }
+
+export interface Gains { lna: number; vga: number; amp: boolean }
+/** The gain remembered between apps and visits. [ampSet]: the amplifier itself was switched by hand. */
+export interface GainPref extends Gains { agc: boolean; ampSet: boolean }
+/** A stored gain, checked. One saved before [ampSet] existed can't say who switched the amp, so it counts as not set. */
+export function readGainPref(v: unknown): GainPref | null {
+  const g = v as Partial<GainPref> | null;
+  if (!g || typeof g.lna !== 'number' || typeof g.vga !== 'number') return null;
+  return { lna: g.lna, vga: g.vga, amp: !!g.amp, agc: g.agc !== false, ampSet: g.ampSet === true };
+}
+/** What an app opens with: a gain set by hand as it is; with the automatic gain on, the app's own (at least 32 on
+ *  either stage), and only an amp switched by hand carried over. */
+export function openGains(app: Gains, pref: GainPref | null): Gains {
+  if (pref && !pref.agc) return { lna: pref.lna, vga: pref.vga, amp: pref.amp };
+  return { lna: Math.max(app.lna, 32), vga: Math.max(app.vga, 32), amp: pref?.ampSet ? pref.amp : app.amp };
+}

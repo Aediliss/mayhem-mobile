@@ -476,7 +476,7 @@ export class PagerHunter implements IqProcessor {
     const waiting = this.hunting && this.slots.length >= SLOTS && want.some(hz => !this.slots.some(s => Math.abs(s.hz - hz) < 10_000) && t - (this.tried.get(hz) ?? -Infinity) >= RETRY_MS);
     const failed = (s: Slot) => s.syncs === 0 && t - s.since > TRIAL_MS;
     const gone = this.slots.filter(s => !this.hunting ? !want.includes(s.hz)
-      : this.isCopy(s.hz) || failed(s) || !want.includes(s.hz) && t - s.lastSync > PROVEN_MS && (t - s.since > TRIAL_MS || (waiting && s.syncs === 0 && t - s.since > QUICK_MS)));
+      : this.isCopy(s.hz) || failed(s) || !want.includes(s.hz) && (s.syncs === 0 /* FORK: never synced is not proven, also in the page's first 3 minutes */ || t - s.lastSync > PROVEN_MS) && (t - s.since > TRIAL_MS || (waiting && s.syncs === 0 && t - s.since > QUICK_MS)));
     // only a carrier that never synced waits out RETRY_MS: a pager that went quiet is welcome back at once
     for (const s of gone) { this.slots = this.slots.filter(x => x !== s); if (this.hunting && s.syncs === 0) this.tried.set(s.hz, t); }
     for (const hz of gone.length ? wanted() : want) {
