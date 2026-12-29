@@ -31,7 +31,8 @@ import { SlcAssembler, type Slc } from './slc.js';
 import { nxdnScramblerXorBits, nxdnCrackKey } from '../../nxdnscrambler.js';
 import { tea1SlotIv } from '../../tea1crack.js';
 import type { TetraFrameNumbers } from '../../tea1.js';
-import { adpXor } from '../../p25adp.js';
+import { DmrCipher, maskOf, NxdnCipher, P25Cipher, P25HalfCipher, type Mask } from '../voicekey/call.js';   // FORK: in place of p25adp.js, whose keystream lay over the wrong bits
+import { P25_KEY_NAMES } from '../voicekey/keyring.js';   // FORK
 import { p25GpsLc } from './p25data.js';
 import { applyUnitData, type UnitData } from './unitdata.js';
 import { MotoAliasAssembler, motoAliasLcw, motoAliasMac, type MotoAliasPart } from './motoalias.js';
@@ -594,7 +595,7 @@ export class FleetProcessor implements IqProcessor {
     ch.dmr.onBurst = e => this.dmrBurst(c, ch, e);
     ch.dmr.onVoice = (slot, d, n) => this.dmrVoice(c, ch, slot, d, n);
     ch.p25v.onVoice = bits => this.p25Voice(c, bits, ch);
-    ch.p25v.onLduStart = duid => { if (duid === 0x5) { const call = this.calls.at(c.sys, c.hz, 0); if (call) this.calls.desSuperframe(call); } };
+    ch.p25v.onLduStart = duid => this.p25CipherOf(c, this.calls.at(c.sys, c.hz, 0)).ldu(duid);   // FORK
     ch.onFill = (lane, n) => this.fill(c, lane, n);
     ch.onNxdnSync = baud => this.nxdnSeen.set(c.key, { ms: this.now(), baud });
     ch.p25v.onLog = () => this.p25Lc(c, ch);
@@ -627,10 +628,11 @@ export class FleetProcessor implements IqProcessor {
     ch.p2.onVoice = (lch, fr) => {
       // an erasure keeps the timing of a call already on the air; it never starts or extends one
       if (!fr.length) { const call = this.calls.at(c.sys, c.hz, lch); if (call?.onAir) this.calls.frames(call, [fr]); return; }
-      const now = this.now(), call = this.calls.voice(c.sys, 'P25', c.hz, lch, 20, now, true); this.calls.frames(call, [fr]); this.pending = true;
+      const now = this.now(), call = this.calls.voice(c.sys, 'P25', c.hz, lch, 20, now, true); this.keyed(call, [fr], [this.p2CipherOf(c, lch, call).frame()]); this.pending = true;   // FORK: keyed
     };
+    ch.p2.onBurst = (lch, pos, four) => this.p2CipherOf(c, lch, this.calls.at(c.sys, c.hz, lch)).burst(pos, four);   // FORK
     ch.p2.onMac = m => this.p2Mac(c, m);
-    ch.p2.onEss = (lch, e) => { const call = this.calls.at(c.sys, c.hz, lch); if (call) { const adp = e.algId === 0xAA && !!this.calls.prefs.adpKey; this.calls.security(call, { enc: e.algId !== 0x80 && !adp, from: 'ESS', algId: e.algId, keyId: e.keyId, mi: e.mi }); } };
+    ch.p2.onEss = (lch, e) => { const call = this.calls.at(c.sys, c.hz, lch); if (call) { this.p2Key(c, lch, call, e, false);   /* FORK */ this.calls.security(call, { enc: e.algId !== 0x80, from: 'ESS', algId: e.algId, keyId: e.keyId, mi: e.mi }); } };
   }
   // ------------------------------------------------------------------------------------------------ NXDN
   /**
@@ -791,17 +793,20 @@ export class FleetProcessor implements IqProcessor {
         this.nxdnLearn(c, m.src ?? 0, m.dst, !!m.group, now);
         const call = this.calls.lc(c.sys, c.hz, 0, { group: !!m.group, dst: m.dst, src: m.src ?? 0, emergency: !!m.emergency, privacy: !!m.cipher }, now, 'NXDN');
         if (((m.voiceOpt ?? 0) & 7) === 3) this.calls.setCodec(call, 'imbe');
-        const nxEnc = !!m.cipher && !(m.cipher === 1 && (this.calls.prefs.nxdnKey ?? -1) >= 0);
-        this.calls.security(call, { enc: nxEnc, from: 'VCALL', algId: m.cipher, keyId: m.keyId });
+        this.nxKey(c, call, m.cipher ?? 0, m.keyId ?? 0);   // FORK
+        this.calls.security(call, { enc: !!m.cipher, from: 'VCALL', algId: m.cipher, keyId: m.keyId });
         if (call.sys && !c.sys) c.sys = call.sys;
-      } else if (m.type === 0x08 || m.type === 0x07 || m.type === 0x11) this.calls.terminate(c.sys, c.hz, 0, now);
+      } else if (m.type === 0x03 && m.iv) this.nxCipherOf(c, this.calls.at(c.sys, c.hz, 0)).iv(m.iv, m.via === 'sacch' ? 'sacch' : t.fn === 0 ? 'head' : 'facch');   // FORK
+      else if (m.type === 0x08 || m.type === 0x07 || m.type === 0x11) this.calls.terminate(c.sys, c.hz, 0, now);
       else if (m.type === 0x05 && m.ch && c.sys) { const s = this.systems.get(c.sys); if (s) this.nxdnControl(c, s, s.nxdnDfa ? nxdnDfaMsg(m) : m, '', now); }   // FORK: nxdnDfaMsg
       if (m.type !== 0x10) this.nxdnLog(c, m.name, `${t.rf === 2 ? 'RDCH' : t.typeD ? 'RTCH2' : 'RTCH'} · ${nxdnLine(m)}`, m.hex);
     }
     const halves = t.halves.filter((x): x is Uint8Array => !!x);
+    // FORK: the keystream runs through frames whose halves carry something else too
+    const nxCall = this.calls.at(c.sys, c.hz, 0), nxMasks = t.typeD || t.fn >= 2 ? this.nxCipherOf(c, nxCall).frame(t.part) : undefined;
     if (!halves.length) { this.pending = true; return; }
     const call = this.calls.voice(c.sys, 'NXDN', c.hz, 0, 0, now);
-    let nk = this.calls.prefs.nxdnKey ?? -1;
+    let nk = this.nxdnFound >= 0 && this.nxdnFound === this.calls.prefs.nxdnKey ? this.nxdnFound : this.calls.prefs.nxdnKey ? 0 : -1;   // FORK: a key the listener typed goes through [nxKey]; the raw path is only for one the search below named
     // auto-crack: accumulate scrambler-encrypted AMBE halves across voice frames, then brute-force the 15-bit key
     // once there are enough to pin it uniquely (a single frame leaves hundreds of FEC-clean keys; see nxdnCrackKey)
     if (nk < 0 && call.algId === 1 && call.codec !== 'imbe' && halves.some(h => h.length >= 72)) {
@@ -812,7 +817,7 @@ export class FleetProcessor implements IqProcessor {
         const found = nxdnCrackKey(buf);
         if (found >= 0) {
           nk = found;
-          this.calls.prefs.nxdnKey = found;
+          this.calls.prefs.nxdnKey = this.nxdnFound = found;   // FORK: nxdnFound
           this.nxdnCrackBuf.delete(c.sys);
           this.emit?.({ type: 'fleetKeyCracked', proto: 'NXDN', key: found });
           this.addLog({ ms: now, hz: c.hz, proto: 'NXDN', name: 'KEY RECOVERED', text: `NXDN scrambler key ${found} recovered by exhaustive search`, hex: '', ok: true });
@@ -822,14 +827,15 @@ export class FleetProcessor implements IqProcessor {
       }
     }
     // EHR: two 72-bit VCHs a half; EFR (the IMBE frame): one 144-bit VCH a half
-    const frames: Uint8Array[] = [];
+    const frames: Uint8Array[] = [], masks: Mask[] = [];   // FORK: masks
     for (const h of halves) {
       let d: Uint8Array;
-      if (nk >= 0 && call.algId === 1) { d = h.slice(); nxdnScramblerXorBits(d, 0, d.length, nk); } else d = h;
+      { const at = h === t.halves[0] ? 0 : 2; masks.push(nxMasks?.[at], nxMasks?.[at + 1]); }   // FORK
+      if (nk > 0 && call.algId === 1) { d = h.slice(); nxdnScramblerXorBits(d, 0, d.length, nk); } else d = h;
       if (call.codec === 'imbe') frames.push(d); else frames.push(d.slice(0, 72), d.slice(72));
     }
     call.voiceMs += 20 * frames.length;
-    this.calls.frames(call, frames);
+    if (nk > 0) this.calls.frames(call, frames); else this.keyed(call, frames, call.codec === 'imbe' ? (nxMasks ? frames.map(() => null) : undefined) : masks);   // FORK
     this.pending = true;
   }
   /** A call named on a carrier: a grant of the last moments to the same talkgroup or unit says which channel it is. */
@@ -876,6 +882,7 @@ export class FleetProcessor implements IqProcessor {
     if (d.dst >= 0 && (d.src || this.calls.onAirAt(c.sys, c.hz, 0))) {
       this.nxdnLearn(c, d.src, d.dst, d.group, now);
       const call = this.calls.lc(c.sys, c.hz, 0, { group: d.group, dst: d.dst, src: d.src, emergency: false, privacy: d.cipher > 0 }, now, 'NXDN');
+      if (d.cipher >= 0) this.nxKey(c, call, d.cipher, d.keyId);   // FORK
       if (d.cipher >= 0) this.calls.security(call, { enc: d.cipher > 0, from: 'SCCH', algId: d.cipher, keyId: d.keyId });
     }
   }
@@ -1087,6 +1094,7 @@ export class FleetProcessor implements IqProcessor {
     if (m.opcode === 1) {
       const p = p2Ptt(m.bytes);
       const call = this.calls.lc(sys, c.hz, lch, { group: true, dst: p.group, src: p.src, emergency: false, privacy: false }, now, 'P25', true);
+      this.p2Key(c, lch, call, p, true);   // FORK
       this.calls.security(call, { enc: p.algId !== 0x80, from: 'MAC', algId: p.algId, keyId: p.keyId, mi: p.mi });
       text += ` · TG ${p.group}${p.src ? ` ← ${p.src}` : ''} · ALGID ${h(p.algId, 2)} · KEY ${h(p.keyId, 4)}${p.algId !== 0x80 ? ` · MI ${p.mi.toUpperCase()}` : ''}`;
     } else if (m.opcode === 2) {
@@ -1689,6 +1697,7 @@ export class FleetProcessor implements IqProcessor {
         // a terminator labels the call it ends; on its own it is no call
         if (b.dt === 1 || this.calls.onAirAt(c.sys, c.hz, b.slot)) {
           if (b.dt === 1) this.learnLpcn(c, b.slot, lc, now);
+          if (b.dt === 1) this.dmrKey(c, b.slot, x => { x.reset(); x.private(lc.privacy, true); });   // FORK
           const call = this.calls.lc(c.sys, c.hz, b.slot, lc, now);
           if (call.sys && !c.sys) c.sys = call.sys;
           this.capVoice(c, b.slot, lc, now);
@@ -1713,7 +1722,7 @@ export class FleetProcessor implements IqProcessor {
     // a privacy indicator header (it follows the voice LC header of an encrypted call): the call it opens is encrypted
     // its fields (not in ETSI TS 102 361; read from public descriptions, not yet verified on air): algorithm ID in
     // octet 0, key ID in octet 2, a 32-bit MI in octets 3 to 6
-    if (b.dt === 0 && ok) { const y = b.bytes; this.calls.securityAt(c.sys, c.hz, b.slot, { enc: true, from: 'PI', pi: hex(y, 0, 10), algId: y[0], keyId: y[2], mi: hex(y, 3, 7) }); this.pending = true; }
+    if (b.dt === 0 && ok) { const y = b.bytes; this.dmrKey(c, b.slot, x => x.header(y[0], y[1], y[2], ((y[3] << 24) | (y[4] << 16) | (y[5] << 8) | y[6]) >>> 0));   /* FORK */ this.calls.securityAt(c.sys, c.hz, b.slot, { enc: true, from: 'PI', pi: hex(y, 0, 10), algId: y[0], keyId: y[2], mi: hex(y, 3, 7) }); this.pending = true; }
     // as on P25: a block failing its CRC on a voice channel is noise that looked like a burst
     if (!ok && c.role === 'voice' && b.dt !== 3) return;
     if (!ok && c.role === 'voice' && b.dt === 3 && !(b.bytes[1] === 0x10 && ((b.bytes[0] & 0x3f) === 0x09 || (b.bytes[0] & 0x3f) === 0x3d))) return;
@@ -1742,31 +1751,41 @@ export class FleetProcessor implements IqProcessor {
    * One IMBE frame out of a P25 voice frame. Until a grant or the link control says what the call is, its frames wait
    * in the call (the LDU1 that names it arrives after its own nine frames, which used to be thrown away).
    */
-  private readonly adpKs = new Map<number, { ks: Uint8Array; idx: number }>();
   private p25Voice(c: Carrier, bits: Uint8Array, ch?: Chan): void {
-    const call = this.calls.at(c.sys, c.hz, 0);
+    const call = this.calls.at(c.sys, c.hz, 0), m = this.p25CipherOf(c, call).frame();   // FORK
     if (!call) return;
-    const ak = this.calls.prefs.adpKey;
-    if (ak && call.algId === 0xAA && call.mi) {
-      let st = this.adpKs.get(c.key);
-      if (!st || st.idx >= 162) {
-        const mi = new Uint8Array(call.mi.length / 2);
-        for (let i = 0; i < mi.length; i++) mi[i] = parseInt(call.mi.slice(i * 2, i * 2 + 2), 16);
-        const key5 = new Uint8Array(5);
-        for (let i = 0; i < 5; i++) key5[i] = parseInt(ak.slice(i * 2, i * 2 + 2), 16);
-        st = { ks: adpXor(new Uint8Array(162), key5, mi), idx: 0 };
-        this.adpKs.set(c.key, st);
-      }
-      const off = st.idx, fb = new Uint8Array(bits.length);
-      for (let i = 0; i < bits.length; i++) {
-        const kb = (st.ks[off + (i >> 3)] >> (7 - (i & 7))) & 1;
-        fb[i] = bits[i] ^ kb;
-      }
-      st.idx += 18;
-      this.calls.frames(call, [fb]); ch?.voiced(2);
-      return;
-    }
-    this.calls.frames(call, [bits]); ch?.voiced(2);
+    this.keyed(call, [bits], [m]); ch?.voiced(2);   // FORK: keyed
+  }
+  // ------------------------------------------------------------------------------------------------ FORK: the listener's keys
+  /** Each voice channel's cipher, and the call it last served: another call starts with a clean one. */
+  private readonly ciphers = new Map<string, { x: { reset(): void }; call: CallRow | null }>();
+  /** The scrambler key the search below named, -1 for none. */
+  private nxdnFound = -1;
+  private cipherOf<T extends { reset(): void }>(k: string, make: () => T, call: CallRow | undefined): T {
+    let e = this.ciphers.get(k); if (!e) { if (this.ciphers.size > 400) this.ciphers.clear(); e = { x: make(), call: null }; this.ciphers.set(k, e); }
+    if (call && e.call !== call) { if (e.call) e.x.reset(); e.call = call; }
+    return e.x as T;
+  }
+  private p25CipherOf(c: Carrier, call?: CallRow): P25Cipher { return this.cipherOf(`1:${c.key}`, () => new P25Cipher(this.calls.keyFor('P25')), call); }
+  private p2CipherOf(c: Carrier, lch: number, call?: CallRow): P25HalfCipher { return this.cipherOf(`2:${c.key}:${lch}`, () => new P25HalfCipher(this.calls.keyFor('P25')), call); }
+  private nxCipherOf(c: Carrier, call?: CallRow): NxdnCipher { return this.cipherOf(`n:${c.key}`, () => new NxdnCipher(this.calls.keyFor('NXDN')), call); }
+  /** Frames on to their call, each with the mask to lift off it; one that is encrypted and cannot be opened now is left out. */
+  private keyed(call: ReturnType<CallTracker['voice']>, frames: Uint8Array[], masks: Mask[] | undefined): void {
+    const out: Uint8Array[] = [];
+    frames.forEach((f, i) => { const m = masks?.[i]; if (m === null) return; const g = f.slice(); if (m) maskOf.set(g, m); out.push(g); });
+    if (out.length) this.calls.frames(call, out);
+  }
+  private p25Named(alg: number, kid: number): string { return `${P25_KEY_NAMES[alg] ?? ''} · KEY 0x${h(kid, 4)}`; }
+  private p2Key(c: Carrier, lch: number, call: ReturnType<CallTracker['voice']>, e: { algId: number; keyId: number; mi: string }, now: boolean): void {
+    const x = this.p2CipherOf(c, lch, call); x.sync(e.algId, e.keyId, e.mi, now); this.calls.cipher(call, x.open ? this.p25Named(e.algId, e.keyId) : '', x.why);
+  }
+  private nxKey(c: Carrier, call: ReturnType<CallTracker['voice']>, type: number, kid: number): void {
+    const x = this.nxCipherOf(c, call); x.vcall(type, kid);
+    const full = type > 0 && call.codec === 'imbe'; this.calls.cipher(call, x.open && !full ? x.name : '', full ? 'encrypted full rate voice can\'t be opened here' : x.why);
+  }
+  private dmrKey(c: Carrier, slot: number, f: (x: DmrCipher) => void): void {
+    const call = this.calls.at(c.sys, c.hz, slot), x = this.cipherOf(`d:${c.key}:${slot}`, () => new DmrCipher(this.calls.keyFor('DMR')), call); f(x);
+    if (call) this.calls.cipher(call, x.open ? x.name : '', x.why);
   }
   /** Erasures for voice that did not come when due ([Chan.onFill]): only for a call on the air, never making one. */
   private fill(c: Carrier, lane: number, n: number): void {
@@ -1784,11 +1803,11 @@ export class FleetProcessor implements IqProcessor {
   /** The encryption sync of an LDU2, or a call header: algorithm, key, message indicator. 0x80 is in the clear. */
   private p25Sec(c: Carrier, from: 'LDU2' | 'HDU', es: { algId: number; keyId: number; mi: string }): void {
     const now = this.now(), clear = es.algId === 0x80;
-    const adpDecrypting = es.algId === 0xAA && !!this.calls.prefs.adpKey;
-    // P25 DES-OFB: decrypt only when a key is set and bound to this call's key ID (or to any) — a non-matching call stays encrypted, not noise.
-    const desDecrypting = es.algId === 0x81 && !!this.calls.prefs.desKey && (this.calls.prefs.desKid === undefined || this.calls.prefs.desKid === es.keyId);
-    const call = this.calls.securityAt(c.sys, c.hz, 0, { enc: !clear && !adpDecrypting && !desDecrypting, from, algId: es.algId, keyId: es.keyId, mi: es.mi });
-    if (adpDecrypting) { const st = this.adpKs.get(c.key); if (st) st.idx = 162; }
+    // FORK: the header's indicator is for the superframe that follows, an LDU2's for the one after it
+    const on = this.calls.at(c.sys, c.hz, 0), x = this.p25CipherOf(c, on);
+    if (from === 'HDU') x.reset(); x.sync(es.algId, es.keyId, es.mi, from === 'HDU');
+    if (on) this.calls.cipher(on, x.open ? this.p25Named(es.algId, es.keyId) : '', x.why);
+    const call = this.calls.securityAt(c.sys, c.hz, 0, { enc: !clear, from, algId: es.algId, keyId: es.keyId, mi: es.mi });
     if (call) this.pending = true;
     const name = from === 'HDU' ? 'HEADER' : 'ENCRYPTION SYNC';
     this.addLog({ ms: now, hz: c.hz, proto: 'P25', name, text: `NAC ${h(Math.max(0, c.nac), 3)} · ${name} · ALGID ${h(es.algId, 2)} · KEY ${h(es.keyId, 4)} · MI ${es.mi.toUpperCase()}`, hex: '', ok: true });
@@ -1895,6 +1914,7 @@ export class FleetProcessor implements IqProcessor {
     if (n > 0) {
       const e = readEmb(d);
       if (e.ok && (c.cc < 0 || e.cc === c.cc)) {
+        this.dmrKey(c, slot, x => x.private(e.pi && call.said.lc !== 0));   // FORK
         this.calls.security(call, { enc: e.pi, from: 'EMB' });
         // bursts B to E also carry the embedded LC in four fragments: who is talking to whom, the privacy bit, the alias
         const k = `${c.key}:${slot}`, asm = this.embAsm.get(k) ?? (() => { const x = new EmbLcAssembler(); this.embAsm.set(k, x); return x; })();
@@ -1904,7 +1924,7 @@ export class FleetProcessor implements IqProcessor {
         else if (p?.kind === 'alias') this.embAlias(c, slot, p.part, p.bytes);
       }
     }
-    this.calls.frames(call, voiceFrames(d)); ch?.voiced(slot);
+    { const fr = voiceFrames(d); let m: Mask[] | undefined; this.dmrKey(c, slot, x => { if (call.said.lc === 1 || call.said.pi) x.private(true); m = x.burst(n, fr, n === 5 ? embBits(d) : null); }); this.keyed(call, fr, m); } ch?.voiced(slot);   // FORK
     this.pending = true;
   }
   /** Packet data being put together, per carrier and slot. */
@@ -2545,7 +2565,7 @@ export class FleetProcessor implements IqProcessor {
   clear(): void {
     this.carriers.clear(); this.systems.clear(); this.sites.clear(); this.units.clear(); this.tgs.clear(); this.grants = []; this.log.length = 0; this.logSeen.clear();
     this.chans.clear(); this.blocks = 0; this.colorNext = 0; this.calls.clear(); this.pendingGrants = []; this.nxdnPending = []; this.oswParsers.clear(); this.oswLearners.clear(); this.pdus.clear(); this.chanPlans.clear(); this.edacsMode.clear(); this.edacsLast.clear(); this.ppBand.clear();
-    this.nxdnCrackBuf.clear();
+    this.nxdnCrackBuf.clear(); this.ciphers.clear();   // FORK: ciphers
     this.tea1Slots = []; this.tea1SlotsSys = ''; this.tea1Announced = false;
     this.post(true);
   }

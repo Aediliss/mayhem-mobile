@@ -85,6 +85,8 @@ export class P2Rx {
   onSync: (paired: boolean) => void = () => undefined;
   /** One AMBE+2 frame (72 bits, descrambled, as sent) of a logical channel; an empty frame is an erasure (a lost burst). */
   onVoice: (lch: number, frame: Uint8Array) => void = () => undefined;
+  /** FORK: a voice burst, before its frames: its place (0 to 4) among the channel's five in the superframe, and whether it is one of four. */
+  onBurst: (lch: number, pos: number, four: boolean) => void = () => undefined;
   /** A MAC PDU that passed its CRC. */
   onMac: (m: P2Mac) => void = () => undefined;
   /** The encryption sync of a logical channel's voice superframe, once its Reed-Solomon code passed. */
@@ -265,6 +267,7 @@ export class P2Rx {
     if (four) this.stats.v4++; else this.stats.v2++;
     const at = four ? [11, 48, 96, 133] : [11, 48];
     if (!this.seq) { this.findSeed(st, slot, at); if (!this.seq) return; }
+    this.onBurst(lch, slot >> 1, four);   // FORK
     for (const f of at) {
       const fr = this.bits(st, f, 36, true, slot);
       this.stats.frames++; if (c0Clean(fr)) this.stats.c0clean++;
