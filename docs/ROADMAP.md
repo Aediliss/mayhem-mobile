@@ -1933,3 +1933,5 @@ for "or later" first.
   for every app, and with the AGC driving nothing turned it back on. Now only an amp switched by hand carries over while the AGC is on; a fully manual gain still wins everywhere, and Pagers says so when that leaves the amp off. Also: in the first 3 minutes after the page loads,
   short bursts of interference no longer hold all four pager receivers for 20 seconds.
   **Hardware test:** in APRS tap AGC off and on, then open Pagers: the amp is on and pages come.
+- **Repeaters logged a repeater that isn't there as it opened** (`web/src/agc.ts` `proVga`; `web/test/agc.test.ts`): on a HackRF Pro it opened at VGA 56, and before the automatic gain came down a strong station had made a false signal on 145.39 MHz. Repeaters, GMRS, Airband and Dispatch now open at VGA 36 there and climb.
+  **Hardware test:** open Repeaters on a strong antenna: nothing appears on 145.390 in the first ten seconds, and real repeaters and Dispatch calls still decode.

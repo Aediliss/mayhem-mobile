@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLEAN_APPS, agcWindow, openGains, readGainPref } from '../src/agc.js';
+import { CLEAN_APPS, agcWindow, openGains, proVga, readGainPref } from '../src/agc.js';
 
 test('automatic gain: the window widens with the span, but a HackRF Pro hunting voice channels stays under the level where it makes false signals', () => {
   assert.deepEqual(agcWindow(2e6, 2e6, false), [7, 22]);
@@ -25,4 +25,10 @@ test('saved gain: what was set by hand still wins', () => {
   assert.equal(openGains(PAGER, readGainPref({ lna: 8, vga: 20, amp: false, agc: true, ampSet: true })).amp, false);
   assert.equal(readGainPref({ amp: true }), null);
   assert.equal(readGainPref(null), null);
+});
+
+test('a HackRF Pro opens the voice-channel apps under the gain where false repeaters appear, the others as before', () => {
+  for (const app of CLEAN_APPS) for (const amp of [true, false]) assert.ok(proVga(app, 32, amp) <= 38);
+  assert.equal(proVga('pager', 40, true), 56);
+  assert.equal(proVga('ais', 32, false), 60);
 });
