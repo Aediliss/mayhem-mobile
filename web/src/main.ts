@@ -225,6 +225,7 @@ import { screenOn } from './screen-on.js';   // FORK
 import { hubSites, hubSondes, nextLaunchMs, type HubSite, type HubSonde } from './sondehub.js';
 import { productsOf, radarBlocks, textOf, parseMetar, stationOf, hazardBlocks, icingOf, overlayOf, suaOf, type Metar, type RadarBlock, type HazardBlock, type Overlay } from './dsp/uat/fisb.js';
 import { decodeDownlink, type UatTarget } from './dsp/uat/traffic.js';
+import { callFlag, flagHtml, icaoFlag, mmsiFlag, setFlag } from './flags.js';   // FORK
 import { mmsiInfo, shipTypeName, navStatusName, atonTypeName } from './ais-info.js';
 import { BANDS, NON_HAM, bandOf, segmentOf, repeaterInput, serviceTitle } from './bands.js';
 import { ftxContact } from './ftx-line.js';   // FORK
@@ -3885,7 +3886,7 @@ function callInfoHtml(info: CallInfo | null, call: string): string {
   const worked = state.ham.log.entries.filter(q => parseCall(q.call).base === p.base).sort((a, b) => b.ts - a.ts);
   const parts: string[] = [];
   if (info) {
-    parts.push(`<b>${esc(info.base)}</b>${info.prefix && info.prefix !== info.base.slice(0, info.prefix.length) ? ` (operating from ${esc(info.prefix)})` : ''}`);
+    parts.push(`${flagHtml(callFlag(info.call)) /* FORK */}<b>${esc(info.base)}</b>${info.prefix && info.prefix !== info.base.slice(0, info.prefix.length) ? ` (operating from ${esc(info.prefix)})` : ''}`);
     if (info.name) parts.push(esc(info.name + (info.class ? ` · ${info.class}` : '')));
     if (info.country) parts.push(`${esc(info.country)}${info.continent ? ` · ${esc(info.continent)}` : ''}${info.cq ? ` · CQ ${info.cq}` : ''}${info.itu ? ` · ITU ${info.itu}` : ''}${info.utc !== undefined ? ` · UTC${-info.utc >= 0 ? '+' : '−'}${Math.abs(info.utc)}` : ''}`);
     if (info.qth) parts.push(esc(info.qth));
@@ -3971,11 +3972,11 @@ function logMap(): void {
   for (const e of h.log.entries) {
     if (!/^[A-R]{2}\d{2}([A-X]{2})?/i.test(e.grid)) continue;
     const p = gridToLatLon(e.grid); if (!p) continue;
-    items.push({ id: e.id, lat: p.lat, lon: p.lon, label: e.call, kind: 'qso' });
+    items.push({ id: e.id, lat: p.lat, lon: p.lon, label: e.call, flag: callFlag(e.call)?.emoji /* FORK */, kind: 'qso' });
     if (me) lines.push([[me.lat, me.lon], [p.lat, p.lon]]);
   }
   const info = h.log.info;
-  if (info && (info.grid || (info.lat !== undefined && info.lon !== undefined))) { const p = info.grid ? gridToLatLon(info.grid) : { lat: info.lat!, lon: info.lon! }; if (p) items.push({ id: 'lookup', lat: p.lat, lon: p.lon, label: info.call, kind: 'object' }); }
+  if (info && (info.grid || (info.lat !== undefined && info.lon !== undefined))) { const p = info.grid ? gridToLatLon(info.grid) : { lat: info.lat!, lon: info.lon! }; if (p) items.push({ id: 'lookup', lat: p.lat, lon: p.lon, label: info.call, flag: callFlag(info.call)?.emoji /* FORK */, kind: 'object' }); }
   geo.setLines(lines);
   geo.update(items, h.log.editing || 'lookup');
 }
@@ -3993,7 +3994,7 @@ function logRefreshList(): void {
   // FORK: search, and every contact within reach
   const hits = searchLog(e, logFind), more = hits.length - logShow, count = q('#log-count'), find = q('#log-find'); if (find) find.hidden = !e.length;
   if (count) { count.hidden = !logFind.trim() || !e.length; count.textContent = `${hits.length} of ${e.length} match`; }
-  list.innerHTML = e.length && !hits.length ? '<div class="empty">no contact has all of these words</div>' : e.length ? hits.slice(0, logShow).map((x, i) => { const d = new Date(x.ts); return `<div class="li tap ${i % 2 ? 'alt' : ''} ${x.id === h.log.editing ? 'gold' : ''}" data-qso="${esc(x.id)}"><span class="row2"><span><b>${esc(x.call)}</b> ${d.toISOString().slice(0, 16).replace('T', ' ')}z · ${esc(qsoFreq(x))} ${esc(x.mode)}${logUnsaved.has(x.id) ? ' <b class="unsaved">NOT SAVED</b>' : ''}${x.rstS || x.rstR ? ` · ${esc(x.rstS || '—')}/${esc(x.rstR || '—')}` : ''}</span><span>${esc([x.name, x.qth, x.grid, x.country].filter(Boolean).join(' · '))} <button class="x" data-del="${esc(x.id)}" title="delete">✕</button></span></span></div>`; }).join('') + (more > 0 ? `<button id="log-more" class="act grow">SHOW ${Math.min(more, LOG_PAGE)} MORE · ${more} older</button>` : '') : '<div class="empty">no contacts yet — work someone and LOG IT, or import an ADIF</div>';
+  list.innerHTML = e.length && !hits.length ? '<div class="empty">no contact has all of these words</div>' : e.length ? hits.slice(0, logShow).map((x, i) => { const d = new Date(x.ts); return `<div class="li tap ${i % 2 ? 'alt' : ''} ${x.id === h.log.editing ? 'gold' : ''}" data-qso="${esc(x.id)}"><span class="row2"><span>${flagHtml(callFlag(x.call)) /* FORK */}<b>${esc(x.call)}</b> ${d.toISOString().slice(0, 16).replace('T', ' ')}z · ${esc(qsoFreq(x))} ${esc(x.mode)}${logUnsaved.has(x.id) ? ' <b class="unsaved">NOT SAVED</b>' : ''}${x.rstS || x.rstR ? ` · ${esc(x.rstS || '—')}/${esc(x.rstR || '—')}` : ''}</span><span>${esc([x.name, x.qth, x.grid, x.country].filter(Boolean).join(' · '))} <button class="x" data-del="${esc(x.id)}" title="delete">✕</button></span></span></div>`; }).join('') + (more > 0 ? `<button id="log-more" class="act grow">SHOW ${Math.min(more, LOG_PAGE)} MORE · ${more} older</button>` : '') : '<div class="empty">no contacts yet — work someone and LOG IT, or import an ADIF</div>';
   qa<HTMLElement>('[data-qso]', list).forEach(r => r.onclick = (ev) => { if ((ev.target as HTMLElement).dataset.del) return; logEdit(r.dataset.qso!); });
   const mb = q('#log-more'); if (mb) mb.onclick = () => { logShow += LOG_PAGE; logRefreshList(); };   // FORK
   logMap();
@@ -5532,7 +5533,7 @@ function dscWho(mmsi: string | undefined): string {
   if (!mmsi) return '';
   const n = Number(mmsi), v = state.aisTable.find(x => x.mmsi === n), info = mmsiInfo(n);
   const coast = mmsi.startsWith('00') ? 'coast station' : mmsi.startsWith('0') ? 'group' : '';
-  return `${esc(mmsi)}${v?.name ? ` <b>${esc(v.name)}</b>` : ''}${info.flag ? ` · ${esc(info.flag)}` : ''}${coast ? ` · ${coast}` : ''}${v ? ` <button class="chip" data-dscship="${n}">SHIPS</button>` : ''}`;
+  return `${flagHtml(mmsiFlag(n)) /* FORK */}${esc(mmsi)}${v?.name ? ` <b>${esc(v.name)}</b>` : ''}${info.flag ? ` · ${esc(info.flag)}` : ''}${coast ? ` · ${coast}` : ''}${v ? ` <button class="chip" data-dscship="${n}">SHIPS</button>` : ''}`;
 }
 function refreshDsc(): void {
   if (state.app !== 'dsc') return;
@@ -7010,7 +7011,7 @@ function acarsCard(r: AcRow, now: number, sel: string): string {
   const chips = [li ? acChip(kindLabelOf(li.kind), 'k') : '', r.ins.phase ? acChip(r.ins.phase, 'ph') : '', r.ins.pos ? acChip(`POS ${bleAgo(now - r.ins.posMs)}`) : '',
     v?.station ? acChip(`GS ${v.station}`) : '', ...r.ins.airports.filter(a => a !== r.ins.orig && a !== r.ins.dest).slice(0, 3).map(a => acChip(a))].join('');
   return `<div class="mt-card ${sel === r.key ? 'sel' : ''} ${live ? '' : 'dim'}" data-acp="${esc(r.key)}" style="--flash:${flash.toFixed(2)}">`
-    + `<div class="mt-h"><span class="mt-id">${esc(acTitle(r))}</span><span class="mt-k"><b>${esc(head)}</b><small class="${ads ? 'pos' : ''}">${esc(sub)}</small></span><span class="mt-live ${live ? 'on' : ''}"><i></i>${live ? 'LIVE' : bleAgo(age)}</span></div>`
+    + `<div class="mt-h"><span class="mt-id">${flagHtml(icaoFlag(r.icao || ads?.icao)) /* FORK */}${esc(acTitle(r))}</span><span class="mt-k"><b>${esc(head)}</b><small class="${ads ? 'pos' : ''}">${esc(sub)}</small></span><span class="mt-live ${live ? 'on' : ''}"><i></i>${live ? 'LIVE' : bleAgo(age)}</span></div>`
     + (nums.length ? `<div class="ac-ads">${esc(nums.join(' · '))}<small>${esc(bleAgo(now - r.ins.numsMs))}</small></div>` : '')
     + `<div class="mt-clk"><b>${count}</b><small>${esc(what)}</small><em>${mhz}</em></div>`
     + (chips ? `<div class="ac-chips">${chips}</div>` : '')
@@ -13746,6 +13747,8 @@ function uatOnDown(bytes: Uint8Array): void {
   uatData.planes.set(t.address, p);
   if (!was) uatLog(`AIRCRAFT ${p.callsign ?? p.address} · ${uatSource(p.qualifier)}${p.altFt !== undefined ? ` · ${p.altFt.toLocaleString('en-US')} ft` : ''}`);
 }
+/** FORK: only an aircraft's own ICAO address says its country, not one it made up or a ground vehicle's. */
+const uatFlag = (p: UatPlane) => p.qualifier === 0 || p.qualifier === 2 ? icaoFlag(p.address) : null;
 const uatSource = (q: number) => ['UAT', 'UAT', 'TIS-B', 'TIS-B', 'vehicle', 'beacon', 'ADS-R', '?'][q] ?? '?';
 function uatAge(ms: number, now: number): string {
   const s = (now - ms) / 1000;
@@ -13788,7 +13791,7 @@ function uatPlaneCard(p: UatPlane, now: number): string {
   const live = now - p.at < 30_000;
   const vs = p.vertFpm ? `${p.vertFpm > 0 ? '▲' : '▼'} ${Math.abs(p.vertFpm).toLocaleString('en-US')} ft/min` : 'level';
   return `<div class="mt-card ${uatUi.sel === `ac:${p.address}` ? 'sel' : ''} ${live ? '' : 'dim'}" data-ua="ac:${esc(p.address)}">`
-    + `<div class="mt-h"><span class="mt-id">${esc(p.callsign ?? p.address)}</span><span class="mt-k"><b>${uatSource(p.qualifier)}</b><small>${esc(p.address)}</small></span><span class="mt-live ${live ? 'on' : ''}"><i></i>${uatAge(p.at, now)}</span></div>`
+    + `<div class="mt-h"><span class="mt-id">${flagHtml(uatFlag(p)) /* FORK */}${esc(p.callsign ?? p.address)}</span><span class="mt-k"><b>${uatSource(p.qualifier)}</b><small>${esc(p.address)}</small></span><span class="mt-live ${live ? 'on' : ''}"><i></i>${uatAge(p.at, now)}</span></div>`
     + `<div class="mt-clk"><b>${p.altFt !== undefined ? p.altFt.toLocaleString('en-US') : '—'}</b><small>FT${p.onGround ? ' · ON THE GROUND' : ''}</small><em>${esc(vs)}</em></div>`
     + `<div class="lr-name">${p.speedKt !== undefined ? `${p.speedKt} kt` : 'speed —'}${p.trackDeg !== undefined ? ` · heading ${p.trackDeg}° ${compass(p.trackDeg)}` : ''}</div>`
     + (from ? `<div class="lr-last">${esc(from.text)} from you</div>` : '') + '</div>';
@@ -14072,7 +14075,7 @@ function refreshUat(force = false): void {
     const paths: { pts: [number, number][]; faint?: boolean }[] = [];
     if (uatUi.layers.traffic) for (const p of d.planes.values()) {
       if (p.lat === undefined || p.lon === undefined) continue;
-      items.push({ id: `ac:${p.address}`, lat: p.lat, lon: p.lon, heading: p.trackDeg, label: `${p.callsign ?? p.address}${p.altFt !== undefined ? ` ${Math.round(p.altFt / 100)}` : ''}`, kind: 'plane' });
+      items.push({ id: `ac:${p.address}`, lat: p.lat, lon: p.lon, heading: p.trackDeg, flag: uatFlag(p)?.emoji /* FORK */, label: `${p.callsign ?? p.address}${p.altFt !== undefined ? ` ${Math.round(p.altFt / 100)}` : ''}`, kind: 'plane' });
       if (p.track.length > 1) paths.push({ pts: p.track, faint: uatUi.sel !== `ac:${p.address}` });
     }
     geo?.setPaths(paths);
@@ -15247,12 +15250,12 @@ function refreshAis(): void {
   const list = q('#ais-list'), mapEl = q('#ais-map'), logEl = q('#ais-log'); if (!list || !mapEl || !logEl) return;
   list.hidden = state.aisView !== 'list'; mapEl.hidden = state.aisView !== 'map'; logEl.hidden = state.aisView !== 'log';
   if (paused.has('ais')) { qa<HTMLElement>('[data-mmsi]', list).forEach(d => d.classList.toggle('gold', Number(d.dataset.mmsi) === state.aisSel)); renderShipCard(state.aisTable.find(v => v.mmsi === state.aisSel)); return; }
-  list.innerHTML = state.aisTable.length ? state.aisTable.map((v, i) => `<div class="li row2 tap ${i % 2 ? 'alt' : ''} ${v.mmsi === state.aisSel ? 'gold' : ''}" data-mmsi="${v.mmsi}"><b>${esc(v.name || String(v.mmsi))}</b><span>${v.name ? v.mmsi + ' · ' : ''}${v.lat !== undefined && v.lon !== undefined ? `${v.lat.toFixed(3)},${v.lon.toFixed(3)}` : 'no fix'}${v.sog !== undefined ? ` · ${v.sog.toFixed(1)} kn` : ''}${shipTypeName(v.shipType) ? ` · ${esc(shipTypeName(v.shipType))}` : ''}</span></div>`).join('') : emptyState('ais');
+  list.innerHTML = state.aisTable.length ? state.aisTable.map((v, i) => `<div class="li row2 tap ${i % 2 ? 'alt' : ''} ${v.mmsi === state.aisSel ? 'gold' : ''}" data-mmsi="${v.mmsi}"><b>${flagHtml(mmsiFlag(v.mmsi)) /* FORK */}${esc(v.name || String(v.mmsi))}</b><span>${v.name ? v.mmsi + ' · ' : ''}${v.lat !== undefined && v.lon !== undefined ? `${v.lat.toFixed(3)},${v.lon.toFixed(3)}` : 'no fix'}${v.sog !== undefined ? ` · ${v.sog.toFixed(1)} kn` : ''}${shipTypeName(v.shipType) ? ` · ${esc(shipTypeName(v.shipType))}` : ''}</span></div>`).join('') : emptyState('ais');
   qa<HTMLElement>('[data-mmsi]', list).forEach(d => d.onclick = () => { state.aisSel = Number(d.dataset.mmsi); const v = state.aisTable.find(x => x.mmsi === state.aisSel); if (v?.lat !== undefined) state.aisView = 'map'; refreshAis(); });
   renderShipCard(state.aisTable.find(v => v.mmsi === state.aisSel));
   if (state.aisView === 'map') geo?.invalidate();
   geo?.setEmpty(state.aisTable.some(v => v.lat !== undefined) ? '' : 'NOTHING HEARD YET', mapEmptySub('ships and buoys appear here as their AIS position reports come in'));
-  geo?.update(state.aisTable.filter(v => v.lat !== undefined && v.lon !== undefined).map(v => ({ id: String(v.mmsi), lat: v.lat!, lon: v.lon!, heading: shipHeading(v), label: v.name || String(v.mmsi), kind: (v.cls === 'AtoN' ? 'aton' : v.cls === 'base' ? 'object' : 'ship') as GeoItem['kind'] })), String(state.aisSel));
+  geo?.update(state.aisTable.filter(v => v.lat !== undefined && v.lon !== undefined).map(v => ({ id: String(v.mmsi), lat: v.lat!, lon: v.lon!, heading: shipHeading(v), label: v.name || String(v.mmsi), flag: mmsiFlag(v.mmsi)?.emoji /* FORK */, kind: (v.cls === 'AtoN' ? 'aton' : v.cls === 'base' ? 'object' : 'ship') as GeoItem['kind'] })), String(state.aisSel));
 }
 /** Ham Map's layers, in the order of their chips: APRS packets, and the FT8 and JS8 stations that sent a grid. */
 const HAM_LAYERS: [HamLayer, string][] = [['aprs', 'APRS'], ['ft8', 'FT8'], ['js8', 'JS8']];
@@ -15292,8 +15295,8 @@ function refreshAprs(): void {
   if (paused.has('aprs')) { qa<HTMLElement>('[data-call]', list).forEach(d => d.classList.toggle('gold', d.dataset.call === sel)); card(); return; }
   const now = Date.now();
   const rows = [
-    ...aprs.map(s => ({ ms: s.lastMs, html: (alt: string) => `<div class="li row2 tap ${alt} ${s.call === sel ? 'gold' : ''}" data-call="${esc(s.call)}"><b><span class="hm-mode hm-aprs">APRS</span>${esc(s.call)}${s.kind !== 'station' ? ` <small>${s.kind} by ${esc(s.owner ?? '?')}</small>` : ''}</b><span>${esc(aprsSymbolName(s.table, s.symbol))}${s.lat !== undefined && s.lon !== undefined ? ` · ${s.lat.toFixed(3)},${s.lon.toFixed(3)}` : ''}${s.speed ? ` · ${Math.round(s.speed)} kn` : ''}</span></div>` })),
-    ...spots.map(s => ({ ms: s.lastMs, html: (alt: string) => `<div class="li row2 tap ${alt} ${s.id === sel ? 'gold' : ''}" data-call="${esc(s.id)}"><b><span class="hm-mode hm-${s.mode.toLowerCase()}">${s.mode}</span>${esc(s.call)}</b><span>${esc([s.grid, bandLabel(s.dial), snrText(s.snr), ageText(now - s.lastMs)].filter(Boolean).join(' · '))}</span></div>` })),
+    ...aprs.map(s => ({ ms: s.lastMs, html: (alt: string) => `<div class="li row2 tap ${alt} ${s.call === sel ? 'gold' : ''}" data-call="${esc(s.call)}"><b><span class="hm-mode hm-aprs">APRS</span>${flagHtml(callFlag(s.kind === 'station' ? s.call : s.owner)) /* FORK */}${esc(s.call)}${s.kind !== 'station' ? ` <small>${s.kind} by ${esc(s.owner ?? '?')}</small>` : ''}</b><span>${esc(aprsSymbolName(s.table, s.symbol))}${s.lat !== undefined && s.lon !== undefined ? ` · ${s.lat.toFixed(3)},${s.lon.toFixed(3)}` : ''}${s.speed ? ` · ${Math.round(s.speed)} kn` : ''}</span></div>` })),
+    ...spots.map(s => ({ ms: s.lastMs, html: (alt: string) => `<div class="li row2 tap ${alt} ${s.id === sel ? 'gold' : ''}" data-call="${esc(s.id)}"><b><span class="hm-mode hm-${s.mode.toLowerCase()}">${s.mode}</span>${flagHtml(callFlag(s.call)) /* FORK */}${esc(s.call)}</b><span>${esc([s.grid, bandLabel(s.dial), snrText(s.snr), ageText(now - s.lastMs)].filter(Boolean).join(' · '))}</span></div>` })),
   ].sort((a, b) => b.ms - a.ms);
   list.innerHTML = rows.length ? rows.map((r, i) => r.html(i % 2 ? 'alt' : '')).join('') : emptyState('aprs');
   qa<HTMLElement>('[data-call]', list).forEach(d => d.onclick = () => {
@@ -15306,8 +15309,8 @@ function refreshAprs(): void {
   const plotted = aprs.some(s => s.lat !== undefined) || spots.length > 0;
   geo?.setEmpty(plotted ? '' : 'NOTHING HEARD YET', mapEmptySub('APRS stations, and FT8 and JS8 stations that send a grid, appear here as they are heard'));
   geo?.update([
-    ...aprs.filter(s => s.lat !== undefined && s.lon !== undefined).map(s => ({ id: s.call, lat: s.lat!, lon: s.lon!, heading: s.course, label: s.call, kind: (s.kind === 'station' ? 'station' : 'object') as GeoItem['kind'] })),
-    ...spots.map(s => ({ id: s.id, lat: s.lat, lon: s.lon, label: s.call, kind: 'qso' as const, color: SPOT_COLOR[s.mode] })),
+    ...aprs.filter(s => s.lat !== undefined && s.lon !== undefined).map(s => ({ id: s.call, lat: s.lat!, lon: s.lon!, heading: s.course, label: s.call, flag: callFlag(s.kind === 'station' ? s.call : s.owner)?.emoji /* FORK */, kind: (s.kind === 'station' ? 'station' : 'object') as GeoItem['kind'] })),
+    ...spots.map(s => ({ id: s.id, lat: s.lat, lon: s.lon, label: s.call, flag: callFlag(s.call)?.emoji /* FORK */, kind: 'qso' as const, color: SPOT_COLOR[s.mode] })),
   ], sel);
   geo?.setShapes(spots.filter(s => s.mode !== 'DV' /* FORK: an exact position, no square */).map(s => ({ id: s.id, pts: gridRing(s.grid), line: false, color: SPOT_COLOR[s.mode], sel: s.id === sel, label: `${s.call} ${s.grid}` })));
   const at = isSpotId(sel) ? hamSpots.get(sel) : undefined, home = hamHome();
@@ -15332,7 +15335,7 @@ function renderSpotCard(s: HamSpot | undefined): void {
     lines.push(`<div class="accard-op">${esc(s.text)}</div>`);
     card.innerHTML = `
       <div class="accard-bar">
-        <b>${esc(s.call)}</b><span class="accard-hex">${s.mode}</span>
+        <b>${flagHtml(callFlag(s.call)) /* FORK */}${esc(s.call)}</b><span class="accard-hex">${s.mode}</span>
         <span class="accard-btns"><button class="chip" data-spmap title="center the map on it">MAP</button><button class="chip" data-spclose title="close">✕</button></span>
       </div>
       <div class="accard-body"><div class="accard-id">${lines.join('')}</div></div>
@@ -15482,7 +15485,7 @@ function refreshAdsbJournal(): void {
   syncRows(listEl, rows, j => j.icao, 'jicao', (icao) => {
     const row = document.createElement('div');
     row.className = 'jrow tap'; row.dataset.jicao = icao;
-    row.innerHTML = '<div class="jmid"><div class="jhead"><b data-r="call"></b> <span class="jhex" data-r="hex"></span><span class="acnote" data-r="cat" hidden></span></div><div class="jsub" data-r="why"></div></div><div class="jnum"><small data-r="last"></small><small data-r="seen"></small></div>';
+    row.innerHTML = '<div class="jmid"><div class="jhead"><span class="cflag" role="img" data-r="flag" hidden></span><b data-r="call"></b> <span class="jhex" data-r="hex"></span><span class="acnote" data-r="cat" hidden></span></div><div class="jsub" data-r="why"></div></div><div class="jnum"><small data-r="last"></small><small data-r="seen"></small></div>';
     row.onclick = () => { const p = state.aircraft.find(x => x.icao === icao); state.adsbSel = icao; if (p) { state.adsbView = 'map'; refreshAdsb(); if (p.lat !== undefined && p.lon !== undefined) geo?.center(p.lat, p.lon); } };
     return row;
   }, journalRowFill, '<div class="jempty">No flights logged yet. Every aircraft the radio hears lands here, notable or not.</div>');
@@ -15490,6 +15493,7 @@ function refreshAdsbJournal(): void {
 function journalRowFill(row: HTMLElement, j: JournalEntry): void {
   const set = (k: string, v: string) => { const e = row.querySelector<HTMLElement>(`[data-r="${k}"]`); if (e && e.textContent !== v) e.textContent = v; };
   const nc = j.cat ? NOTABLE_CAT[j.cat] : null;
+  setFlag(row.querySelector('[data-r="flag"]'), icaoFlag(j.icao));   // FORK
   set('call', j.call || j.icao.toUpperCase());
   set('hex', j.call ? j.icao.toUpperCase() : '');
   const cat = row.querySelector<HTMLElement>('[data-r="cat"]');
@@ -15516,6 +15520,7 @@ function acRowFill(row: HTMLElement, a: Aircraft): void {
     th.innerHTML = photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : glyph('adsb', 'currentColor', 26);
   }
   const call = (a.flight ?? '').trim();
+  setFlag(row.querySelector('[data-r="flag"]'), icaoFlag(a.icao));   // FORK
   set('call', call || a.icao.toUpperCase());
   set('hex', call ? a.icao.toUpperCase() : '');
   const why = a.squawk ? squawkMeaning(a.squawk) : '';
@@ -15566,7 +15571,7 @@ function refreshAdsb(): void {
   syncRows(el, ordered, a => a.icao, 'icao', (icao) => {
     const row = document.createElement('div');
     row.className = 'acrow tap'; row.dataset.icao = icao;
-    row.innerHTML = '<div class="acth"></div><div class="acmid"><div><b data-r="call"></b> <span class="achex" data-r="hex"></span><span class="acsq" data-r="sq"></span><span class="acnote" hidden></span></div><div class="acid" data-r="id"></div><div class="acop" data-r="op"></div></div><div class="acnum"><b><span data-r="alt"></span> <i data-r="vr"></i></b><span data-r="gs"></span><small data-r="far"></small></div>';
+    row.innerHTML = '<div class="acth"></div><div class="acmid"><div><span class="cflag" role="img" data-r="flag" hidden></span><b data-r="call"></b> <span class="achex" data-r="hex"></span><span class="acsq" data-r="sq"></span><span class="acnote" hidden></span></div><div class="acid" data-r="id"></div><div class="acop" data-r="op"></div></div><div class="acnum"><b><span data-r="alt"></span> <i data-r="vr"></i></b><span data-r="gs"></span><small data-r="far"></small></div>';
     row.onclick = () => {
       state.adsbSel = row.dataset.icao!; const p = state.aircraft.find(x => x.icao === state.adsbSel);
       if (p?.lat !== undefined && p.lon !== undefined) { if (!adsbFull) state.adsbView = 'map'; refreshAdsb(); geo?.center(p.lat, p.lon); } else refreshAdsb();
@@ -15575,7 +15580,7 @@ function refreshAdsb(): void {
   }, acRowFill, emptyState('adsb'));
   if (state.adsbView === 'map' || adsbFull) geo?.invalidate();
   geo?.setEmpty(state.aircraft.some(a => a.lat !== undefined) ? '' : 'NOTHING HEARD YET', mapEmptySub('aircraft appear here once each one sends its position'));
-  geo?.update(state.aircraft.filter(a => a.lat !== undefined && a.lon !== undefined).map(a => { const h = notableOf(a); return { id: a.icao, lat: a.lat!, lon: a.lon!, heading: a.track, label: (a.flight ?? '').trim() || a.icao.toUpperCase(), kind: 'plane' as const, color: h ? NOTABLE_CAT[h.cat].color : undefined }; }), state.adsbSel);
+  geo?.update(state.aircraft.filter(a => a.lat !== undefined && a.lon !== undefined).map(a => { const h = notableOf(a); return { id: a.icao, lat: a.lat!, lon: a.lon!, heading: a.track, label: (a.flight ?? '').trim() || a.icao.toUpperCase(), flag: icaoFlag(a.icao)?.emoji /* FORK */, kind: 'plane' as const, color: h ? NOTABLE_CAT[h.cat].color : undefined }; }), state.adsbSel);
 }
 // ---- AIS vessel card: everything the station has said about itself ----------------------------------------------------
 let shipCardKey = '';
@@ -15603,7 +15608,7 @@ function renderShipCard(v: Vessel | undefined): void {
     { const d = dscFor(v.mmsi); if (d) lines.push(`<div class="accard-op">DSC ${esc(new Date(d.ms).toTimeString().slice(0, 5))}: ${esc(dscLine(d.call).replace(/^DSC /, ''))}</div>`); }   // FORK: its last DSC call
     card.innerHTML = `
       <div class="accard-bar">
-        <b>${esc(v.name || `MMSI ${v.mmsi}`)}</b><span class="accard-hex">${v.name ? `MMSI ${v.mmsi}` : 'no name yet'}</span>
+        <b>${flagHtml(mmsiFlag(v.mmsi)) /* FORK */}${esc(v.name || `MMSI ${v.mmsi}`)}</b><span class="accard-hex">${v.name ? `MMSI ${v.mmsi}` : 'no name yet'}</span>
         <span class="accard-btns"><button class="chip" data-shipmap title="center the map on it" ${v.lat === undefined ? 'hidden' : ''}>MAP</button><button class="chip" data-shipclose title="close">✕</button></span>
       </div>
       <div class="accard-body"><div class="accard-id">${lines.join('')}</div></div>
@@ -15653,7 +15658,7 @@ function renderStationCard(s: AprsStation | undefined): void {
     const wx = s.wx ? ['TEMP', 'WIND', 'GUST', 'HUMIDITY', 'PRESSURE', 'RAIN 1H', 'RAIN 24H'] : [];
     card.innerHTML = `
       <div class="accard-bar">
-        <b>${esc(s.call)}</b><span class="accard-hex">${esc(s.kind === 'station' ? 'APRS' : s.kind)}</span>
+        <b>${flagHtml(callFlag(s.kind === 'station' ? s.call : s.owner)) /* FORK */}${esc(s.call)}</b><span class="accard-hex">${esc(s.kind === 'station' ? 'APRS' : s.kind)}</span>
         <span class="accard-btns"><button class="chip" data-stmap title="center the map on it" ${s.lat === undefined ? 'hidden' : ''}>MAP</button><button class="chip" data-stclose title="close">✕</button></span>
       </div>
       <div class="accard-body"><div class="accard-id">${lines.join('')}</div></div>
@@ -15734,7 +15739,7 @@ function renderAcCard(a: Aircraft | undefined): void {
     const side = info?.photo ? `<img class="accard-photo" src="${esc(info.photo)}" alt="">` : '';
     card.innerHTML = `
       <div class="accard-bar">
-        <b>${esc(call || a.icao.toUpperCase())}</b><span class="accard-hex">${call ? esc(a.icao.toUpperCase()) : 'no callsign yet'}</span>
+        <b>${flagHtml(icaoFlag(a.icao)) /* FORK */}${esc(call || a.icao.toUpperCase())}</b><span class="accard-hex">${call ? esc(a.icao.toUpperCase()) : 'no callsign yet'}</span>
         <span class="accard-btns">${a.lat !== undefined ? '<button class="chip" data-acfly title="center the map on it">MAP</button>' : ''}<button class="chip" data-acclose title="close">✕</button></span>
       </div>
       <div class="accard-body">
