@@ -1,5 +1,5 @@
 /** FORK: byte helpers for the DM-32 tools: checksums and the small number formats its memories use. No DOM. */
-export function concat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
+export function concat(...parts: Uint8Array[]): Uint8Array {
   const o = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0;
   for (const p of parts) { o.set(p, at); at += p.length; }
   return o;
