@@ -6,7 +6,7 @@ export interface Ft8Row { utc: string; snr: number; dt: number; hz: number; text
 
 export function dmrSlotHtml(n: number, sl: SlotStatus, locked: boolean, audioSlot: number): string {
   const who = sl.tg || sl.src ? `${sl.group ? 'TG' : 'ID'} ${sl.tg} ← ${sl.src}${sl.alias ? ` “${sl.alias}”` : ''}` : 'no call seen';
-  return `<b>SLOT ${n}${sl.voice ? ' · ▶ VOICE' : ''}${locked && audioSlot === n ? ' · 🔊' : ''}</b><span>${esc(who)}</span><span class="dim">${esc(sl.last) || (locked ? 'idle' : '—')}${sl.cc >= 0 ? ` · CC ${sl.cc}` : ''}${sl.errs > 0.02 ? ` · ${(sl.errs * 100).toFixed(0)}% frame errors` : ''}</span>${sl.gps ? `<span class="dim">GPS ${sl.gps.lat.toFixed(5)}, ${sl.gps.lon.toFixed(5)}</span>` : ''}`;
+  return `<b>SLOT ${n}${sl.voice ? ' · ▶ VOICE' : ''}${locked && audioSlot === n ? ' · 🔊' : ''}</b><span>${esc(who)}</span><span class="dim">${esc(sl.last) || (locked ? 'idle' : '—')}${sl.cc >= 0 ? ` · CC ${sl.cc}` : ''}${sl.errs > 0.02 ? ` · ${(sl.errs * 100).toFixed(0)}% frame errors` : ''}</span>${sl.gps ? `<span class="dim">GPS ${sl.gps.lat.toFixed(5)}, ${sl.gps.lon.toFixed(5)}</span>` : ''}${sl.message ? `<span class="dim">${esc(sl.message)}</span>` : '' /* FORK */}`;
 }
 
 export function ft8RowHtml(r: Ft8Row, i: number): string {

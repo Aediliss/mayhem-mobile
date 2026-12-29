@@ -18,6 +18,8 @@ export interface VoiceCodec {
   readonly silent?: boolean;
   /** P25 DES-OFB: lift a per-frame keystream off the 88 IMBE parameter bits before synthesis (IMBE codec only; null clears it). */
   setDecrypt?(fn: ((id88: Uint8Array) => void) | null): void;
+  /** FORK: the last frame came through its codes clean and still held nothing speech can be: a sign of the wrong key. */
+  readonly wild?: boolean;
   reset(): void;
 }
 const registry = new Map<CodecId, () => VoiceCodec>();

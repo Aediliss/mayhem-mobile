@@ -22,6 +22,8 @@ export class SymbolRx {
   /** Eye opening of the last block: energy at the chosen phase over the mean of all phases. */
   eye = 1;
   envMean = 0; envVar = 0; power = 0;
+  /** FORK: the strongest the carrier was lately, and how many samples it has been gone: a radio on a simplex DMR channel sends every other 30 ms. */
+  private peak = 0; private low = 0;
   symbols = 0;
   /**
    * [diff] is the phase-step span as a fraction of a symbol. A whole symbol suits P25 and DMR; NXDN's outer levels turn
@@ -49,7 +51,9 @@ export class SymbolRx {
       const m2 = a * a + b * b, m = Math.sqrt(m2);
       pw += 0.0005 * (m2 - pw); envM += 0.0005 * (m - envM); envV += 0.0005 * ((m - envM) * (m - envM) - envV);
       if (this.n >= this.buf.length) this.grow();
-      this.buf[this.n++] = Math.atan2(im, re);
+      // FORK: with the carrier gone for more than 2 ms there is no symbol, only noise that would spoil the timing and the levels
+      this.peak = m > this.peak ? m : this.peak * 0.99999; this.low = m < 0.25 * this.peak ? this.low + 1 : 0;
+      this.buf[this.n++] = this.low > this.fs / 500 ? NaN : Math.atan2(im, re);
     }
     this.ph = ph; this.envMean = envM; this.envVar = envV; this.power = pw;
     const need = Math.ceil(this.sps * (BLOCK + 2)) + 2;
@@ -75,7 +79,7 @@ export class SymbolRx {
     for (let p = 0; p < 8; p++) {
       const off = p * T / 8;
       let e = 0;
-      for (let k = 0; k < nsym; k++) { const x = this.at(off + k * T) - this.center; e += x * x; }
+      for (let k = 0; k < nsym; k++) { const x = this.at(off + k * T) - this.center; if (x === x) e += x * x; }   // FORK: NaN
       sumE += e;
       if (e > bestE) { bestE = e; best = off; }
     }
@@ -88,7 +92,7 @@ export class SymbolRx {
     for (; t < len; t += T) vals.push(this.at(t));
     this.tNext = this.base + t;
     // eye levels: the outer quarter of each side
-    const sorted = Float32Array.from(vals).sort(), q = Math.max(1, Math.floor(sorted.length / 4));
+    const sorted = Float32Array.from(vals.filter(v => v === v)).sort(), q = Math.max(1, Math.floor(sorted.length / 4));
     let lo = 0, hi = 0; for (let i = 0; i < q; i++) { lo += sorted[i]; hi += sorted[sorted.length - 1 - i]; } lo /= q; hi /= q;
     const c = (hi + lo) / 2, l = (hi - lo) / 2;
     if (l > 0.2) {
@@ -99,7 +103,7 @@ export class SymbolRx {
       const lim = 2 * Math.PI * 2500 / this.fs; if (this.w > lim) this.w = lim; else if (this.w < -lim) this.w = -lim;
     }
     const sc = this.level > 0 ? 3 / this.level : 1;
-    for (const v of vals) { this.symbols++; this.onSymbol((v - this.center) * sc); }
+    for (const v of vals) { this.symbols++; this.onSymbol(v === v ? (v - this.center) * sc : 0); }   // FORK: NaN
     const used = Math.floor(len);
     buf.copyWithin(0, used, this.n); this.n -= used; this.base += used;
   }
@@ -113,7 +117,7 @@ class SyncMatch {
   push(s: number): void { this.ring[this.p] = s; this.p = (this.p + 1) % 24; }
   corr(sig: Int8Array): number {
     let c = 0, a = 0;
-    for (let k = 0; k < 24; k++) { const x = this.ring[(this.p + k) % 24]; c += x * sig[k]; a += x < 0 ? -x : x; }
+    for (let k = 0; k < 24; k++) { const x = this.ring[(this.p + k) % 24]; c += x * sig[k]; a += x < 0 ? -x : x || 3; }   // FORK: no carrier (0) matches nothing
     return a > 0 ? c / a : 0;
   }
   /** Mean magnitude of the window: a sync is all outer symbols. */
@@ -230,6 +234,8 @@ export class DmrFramer {
       // (the grid is set only by data bursts whose slot type came through clean, so a chance data sync moves nothing)
       const ph = (t - this.lastData) % 144;
       if (t - this.lastData < 9_600 && ph > 2 && ph < 142) return;
+      // FORK: nor is one off the grid of a voice call that is running
+      const vp = (t - this.confirmedAt) % 144; if (this.voiceLive && vp > 2 && vp < 142) return;
       this.syncs++; this.voice++; if (msVoice) this.ms++;
       if (this.voiceAt.some(a => Math.abs(t - a - 1728) <= 4)) this.confirmedAt = t;
       this.voiceAt.push(t); if (this.voiceAt.length > 4) this.voiceAt.shift();

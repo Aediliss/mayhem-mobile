@@ -65,6 +65,8 @@ export const FORK_GLYPHS: Record<string, G> = {
   survey: { d: 'M22 14 H78 V94 H22 Z M40 8 H60 V20 H40 Z M32 82 V66 M44 82 V50 M56 82 V58 M68 82 V40' },
   // an antenna beside the levels it brings in
   antcheck: { d: 'M30 94 V30 M10 10 L30 34 L50 10 M30 10 V30 M62 90 V66 M76 90 V48 M90 90 V28' },
+  // a handheld with its knob, screen and keys
+  dm32: { d: 'M28 24 H72 V94 H28 Z M36 24 V4 M58 24 V14 H68 V24 M36 32 H64 V52 H36 Z M36 64 H44 M46 64 H54 M56 64 H64 M36 74 H44 M46 74 H54 M56 74 H64 M36 84 H44 M46 84 H54 M56 84 H64' },
   // a Yagi pointed at the fox
   fox: { d: 'M8 50 H78 M22 30 V70 M38 34 V66 M54 38 V62 M70 42 V58 M80 38 L94 50 L80 62' },
 };

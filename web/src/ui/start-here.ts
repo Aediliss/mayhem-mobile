@@ -37,7 +37,7 @@ export function startHereHtml(connected: boolean): string {
       ${step(3, false, 'Try one of these first', 'They hear something almost anywhere, indoors:')}
     </ol>
     <div class="sh-try">${TRY.map(t => `<button class="sh-app" data-sh-app="${t.app}"><b>${t.title}</b><span>${t.what}</span></button>`).join('')}</div>
-    <p class="sh-foot">GOT IT hides this card; Settings, HOW IT WORKS brings it back. Hearing nothing? Each app's empty screen has tips. Most signals come in better at a window or outdoors. Nothing is transmitted until you add a callsign and license class in Settings.</p>
+    <p class="sh-foot">GOT IT hides this card; Settings, HOW IT WORKS brings it back. Hearing nothing? Each app's empty screen has tips. Most signals come in better at a window or outdoors.</p>
   </section>`;
 }
 

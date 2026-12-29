@@ -36,12 +36,14 @@ function frame(nac: number, duid: number, body: number[]): number[] {
   while (out.length % 36) out.push(out.length % 36 === 35 ? 2 : 0);
   return out;
 }
-/** A voice frame with its low speed data: LDU1 with link control [lc] (9 octets), or LDU2 in the clear. The voice is chance dibits. */
-export function ldu(nac: number, one: boolean, lsd: [number, number], lc?: ArrayLike<number>): number[] {
-  const es = new Uint8Array(12); es[9] = 0x80;
+/** An encryption sync: the message indicator (9 octets), the algorithm and the key ID. */
+export const encSync = (mi: ArrayLike<number>, alg: number, kid: number) => Uint8Array.from([...Array.from({ length: 9 }, (_, i) => mi[i] ?? 0), alg, kid >> 8, kid & 255]);
+/** A voice frame with its low speed data: LDU1 with link control [lc] (9 octets), or LDU2 in the clear or with [lc] as its encryption sync. The voice is chance dibits, or nine frames of 144 bits. */
+export function ldu(nac: number, one: boolean, lsd: [number, number], lc?: ArrayLike<number>, voice?: Uint8Array[]): number[] {
+  const es = Uint8Array.from(!one && lc?.length === 12 ? lc : encSync([], 0x80, 0)); let at = 0;
   const words = one ? hexSyms(lc ?? new Uint8Array(9), 12) : hexSyms(es, 8), side: number[] = [];
   for (const h of words) { const c = hamming(h); for (let i = 8; i >= 0; i -= 2) side.push((c >> i) & 3); }
-  const v = () => Array.from({ length: 72 }, () => chance() * 4 | 0), body: number[] = [...v(), ...v()];
+  const v = () => { const f = voice?.[at++]; return Array.from({ length: 72 }, (_, i) => f ? 2 * f[2 * i] + f[2 * i + 1] : chance() * 4 | 0); }, body: number[] = [...v(), ...v()];
   for (let k = 0; k < 6; k++) body.push(...side.slice(20 * k, 20 * k + 20), ...v());
   for (const o of lsd) { const c = lsdWord(o); for (let i = 14; i >= 0; i -= 2) body.push((c >> i) & 3); }
   return frame(nac, one ? 5 : 10, [...body, ...v()]);

@@ -389,8 +389,10 @@ export function decodeMdc(y: Float32Array, from: number, to: number, rate: numbe
   for (let ph = 0; ph < 8 && !out.length; ph++) {
     const t0 = ph * sps / 8, tb = new Uint8Array(nb);
     for (let k = 0; k < nb; k++) tb[k] = Cat(t0 + (k + 1) * sps) - Cat(t0 + k * sps) > 0 ? 1 : 0;
-    for (let diff = 0; diff < 2; diff++) {
-      const b = diff ? tb.map((x, k) => k ? x ^ tb[k - 1] : x) : tb;
+    // FORK: 2 is how radios send it: the lower tone repeats the bit before, the higher one changes it (tb is 1 for the higher)
+    let run = 0; const line = tb.map(x => (run ^= x));
+    for (let diff = 0; diff < 3; diff++) {
+      const b = diff === 2 ? line : diff ? tb.map((x, k) => k ? x ^ tb[k - 1] : x) : tb;
       for (let k = 40; k + 112 <= nb; k++) {
         if (k < skipUntil) continue;
         let err = 0, errInv = 0;

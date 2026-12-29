@@ -6,7 +6,8 @@
  * with it. Audio, where a vocoder is registered, is kept per call for replay. No DOM.
  */
 import { makeCodec, type CodecId, type VoiceCodec } from './codec.js';
-import { desOfbKeystream } from '../../p25des.js';
+import { cleanKeys, findKey, type KeyMode, type VoiceKey } from '../voicekey/keyring.js';   // FORK: every cipher's keystream comes from voicekey/, the P25 DES-OFB one too
+import { maskOf } from '../voicekey/call.js';
 
 /** Where a call was heard from: the talking unit's own position, or the latest of a talkgroup member's. */
 export interface CallPos { lat: number; lon: number; unit: number; ms: number; via: 'unit' | 'talkgroup'; verified: boolean }
@@ -53,8 +54,10 @@ export interface CallRow {
   alias: string;
   /** FORK: the talkgroups patched into the one this call is to (P25, patches.ts), or none. */
   patch: number[];
+  /** FORK: the cipher and key ID a key of the listener's opened, or ''; and why an encrypted call stays silent, or ''. */
+  opened: string; why: string;
 }
-interface Call extends CallRow { grantMs: number; voiceAt: number; audioAt: number; pcm: Float32Array[]; pcmN: number; codecInst: VoiceCodec | null; held: Uint8Array[]; hint: string; said: Said; wait: Float32Array[]; desMi: string; desPos: number; desKs: Uint8Array | null }
+interface Call extends CallRow { grantMs: number; voiceAt: number; audioAt: number; pcm: Float32Array[]; pcmN: number; codecInst: VoiceCodec | null; held: Uint8Array[]; hint: string; said: Said; wait: Float32Array[]; masked: number; wild: number }   // FORK: masked, wild: clean frames a key opened, and those that held no speech
 /** What each source on the air said: 1 encrypted, 0 clear, -1 nothing yet; [syncs] the last algorithm IDs read. */
 interface Said { grant: number; lc: number; syncs: number[]; from: string; pi: boolean; emb: number; history: boolean; histEnc: boolean; aie?: boolean }
 
@@ -65,6 +68,8 @@ export interface TgPrefs {
   tea1Key?: number; nxdnKey?: number; adpKey?: string;
   /** P25 DES-OFB (ALGID 0x81): the 64-bit key (16 hex) and the key ID it is bound to (undefined = any key ID). */
   desKey?: string; desKid?: number;
+  /** FORK: the listener's voice keys (voicekey/keyring.ts). */
+  voiceKeys?: VoiceKey[];
 }
 export const AUDIO_CAP_S = 120;
 /** While REC is on a call's audio is kept up to this long (30 minutes), not cut at the replay cap. */
@@ -87,21 +92,10 @@ const QUIET_HEARD_MS = 1_200, QUIET_GRANT_MS = 3_000, TRAIL_MS = 2_000, ID_AFTER
  * hands the audio to another call. Past this with no frame a call with speech takes over.
  */
 export const liveMs = (c: { proto: string; tdma: boolean }) => c.proto === 'P25' && !c.tdma ? 1_500 : 1_200;
-/**
- * The P25 Phase 1 message-indicator update LFSR (TIA-102.AAAD; matches OP25 cycle_p25_mi and DSD-FME LFSRP):
- * C(x) = x^64 + x^62 + x^46 + x^38 + x^27 + x^15 + 1, clocked 64 times. Advances the 64-bit DES-OFB IV (the first 8
- * MI octets) to the next voice superframe's IV, so a lost encryption sync can be predicted rather than desync the keystream.
- */
-function cycleMi(ivHex: string): string {
-  const M = (1n << 64n) - 1n;
-  let m = BigInt('0x' + ivHex);
-  for (let i = 0; i < 64; i++) { const fb = ((m >> 63n) ^ (m >> 61n) ^ (m >> 45n) ^ (m >> 37n) ^ (m >> 26n) ^ (m >> 14n)) & 1n; m = ((m << 1n) | fb) & M; }
-  return m.toString(16).padStart(16, '0');
-}
 
 const gridKey = (hz: number) => Math.round(hz / 6250) * 6250;
-/** The DES-OFB IV: the first 8 octets of the message indicator, read from its hex. */
-const ivOf = (miHex: string): Uint8Array => { const o = new Uint8Array(8); for (let i = 0; i < 8; i++) o[i] = parseInt(miHex.slice(i * 2, i * 2 + 2), 16) || 0; return o; };
+/** FORK: every key set: the list, and the ones the older boxes hold as keys for any key ID. */
+const ringOf = (p: TgPrefs): VoiceKey[] => cleanKeys([...(p.adpKey ? [{ kind: 'p25-adp', kid: -1, hex: p.adpKey }] : []), ...(p.desKey ? [{ kind: 'p25-des', kid: p.desKid ?? -1, hex: p.desKey }] : []), ...(p.nxdnKey ? [{ kind: 'nxdn-scr', kid: p.nxdnKey, hex: '' }] : []), ...(p.voiceKeys ?? [])]);
 /** How long the talkgroup of a call just heard keeps first claim on the audio: the reply in a conversation. */
 export const CONVERSATION_MS = 2_000;
 /** A call waiting out another talkgroup's conversation keeps this many frames (20 ms each) to play when its turn comes. */
@@ -113,6 +107,9 @@ export const outsideLock = (c: { sys: string; site: string }, lock: Lock | null 
 export class CallTracker {
   readonly calls: Call[] = [];
   prefs: TgPrefs = { mute: [], hold: '', prio: [], lock: null };
+  private ring: VoiceKey[] = [];   // FORK
+  /** FORK: the listener's key for a cipher and key ID, or null. */
+  readonly keyFor = (mode: KeyMode) => (alg: number, kid: number) => findKey(this.ring, mode, alg, kid);
   /** The call being heard: the first to bring audio keeps it until it ends; priority (then emergency) takes over. */
   playing = '';
   /** The talkgroup of the call last heard, and when it ended: its next call gets the audio first for a moment. */
@@ -157,8 +154,8 @@ export class CallTracker {
       key: `${p.sys}|${now}|${p.hz}|${p.slot}|${++this.made}`, sys: p.sys, proto: p.proto, tg: p.tg ?? 0, group: p.group ?? true, src: p.src ?? 0, srcs: p.src ? [p.src] : [], hz: p.hz, slot: p.slot,
       tdma: p.tdma ?? false, encrypted: false, emergency: p.emergency ?? false, startMs: now, lastMs: now, endMs: 0, onAir: true, voiceMs: 0, frames: 0,
       levelDb: 0, peakDb: 0, site: p.site ?? '', codec: p.codec, end: '', muted: false, prio: false, audioMs: 0, lcVerified: false, granted: false, kind: 'call', cwId: '',
-      outside: false, pos: null, sec: 'unknown', secFrom: '', algId: -1, keyId: -1, mi: '', pi: '', audioDb: 0, lpcn: p.lpcn ?? -1, chDerived: p.chDerived ?? false, protectedHint: false, decoded: 0, badFrames: 0, alias: '', patch: [],
-      grantMs: 0, voiceAt: 0, audioAt: 0, pcm: [], pcmN: 0, codecInst: null, held: [], hint: '', wait: [], desMi: '', desPos: 0, desKs: null, said: { grant: -1, lc: -1, syncs: [], from: '', pi: false, emb: -1, history: false, histEnc: false },
+      outside: false, pos: null, sec: 'unknown', secFrom: '', algId: -1, keyId: -1, mi: '', pi: '', audioDb: 0, lpcn: p.lpcn ?? -1, chDerived: p.chDerived ?? false, protectedHint: false, decoded: 0, badFrames: 0, alias: '', patch: [], opened: '', why: '',
+      grantMs: 0, voiceAt: 0, audioAt: 0, pcm: [], pcmN: 0, codecInst: null, held: [], hint: '', wait: [], masked: 0, wild: 0, said: { grant: -1, lc: -1, syncs: [], from: '', pi: false, emb: -1, history: false, histEnc: false },
     };
     this.label(c);
     this.calls.unshift(c);
@@ -258,8 +255,8 @@ export class CallTracker {
     let sec: CallSec = 'unknown', from = '';
     if (c.proto === 'P25') {
       const last = said.syncs.length ? said.syncs[said.syncs.length - 1] : -1;
-      // a call we hold a matching key for (DES-OFB 0x81 by key ID, or ADP 0xAA) decodes: do not mark it encrypted, or the hold/decode gate would block every frame past the first superframe
-      if (last >= 0) { sec = (last === 0x80 || (last === 0x81 && !!this.prefs.desKey && (this.prefs.desKid === undefined || this.prefs.desKid === c.keyId)) || (last === 0xAA && !!this.prefs.adpKey)) ? 'clear' : 'enc'; from = said.from; }
+      // FORK: a call the listener's own key opens ([cipher]) is let through like a clear one, its frames each under their mask
+      if (last >= 0) { sec = last === 0x80 || c.opened ? 'clear' : 'enc'; from = said.from; }
       // a Phase 2 talkgroup whose earlier calls were encrypted waits for its push to talk or ESS, and past a second
       // without either is taken as encrypted
       else if (said.histEnc) { sec = 'enc'; from = 'history'; }
@@ -278,10 +275,10 @@ export class CallTracker {
       c.protectedHint = false;
     } else if (c.proto === 'NXDN') {
       // a cipher type other than 00 is encrypted (scramble, DES, AES); 00 says clear (TS 1-A 6.5.27)
-      if (said.lc === 1) { sec = 'enc'; from = said.from; } else if (said.lc === 0) { sec = 'clear'; from = said.from; }
+      if (said.lc === 1) { sec = c.opened ? 'clear' : 'enc'; from = said.from; } else if (said.lc === 0)   /* FORK: opened */ { sec = 'clear'; from = said.from; }
       c.protectedHint = false;
     } else {
-      if (said.lc === 1 || said.pi || said.emb === 1) { sec = 'enc'; from = said.pi ? 'PI' : said.lc === 1 ? 'LC' : 'EMB'; }
+      if (said.lc === 1 || said.pi || said.emb === 1) { sec = c.opened ? 'clear' : 'enc';   /* FORK: opened */ from = said.pi ? 'PI' : said.lc === 1 ? 'LC' : 'EMB'; }
       // an EMB privacy bit of 0 does not make a call clear: Motorola's privacy leaves it 0, the LC's service options say it
       else if (said.lc === 0) { sec = 'clear'; from = 'LC'; }
       c.protectedHint = false;
@@ -290,10 +287,20 @@ export class CallTracker {
     if (sec === 'enc' && sync && c.tg) this.encTgs.set(this.tgKey(c), this.now());
     c.sec = sec; c.secFrom = sec === 'unknown' ? c.secFrom : from; c.encrypted = sec === 'enc';
     if (sec === 'enc') { c.held = []; c.wait = []; if (this.playing === c.key) { this.playing = ''; this.onEnd?.(c); } }
-    else if (sec === 'clear' && (was !== 'clear' || (hinted && !c.protectedHint))) this.release(c);
+    // FORK: a call still marked protected keeps waiting; its first frames were played as babble when the mark came with its name
+    else if (sec === 'clear' && !c.protectedHint && (was !== 'clear' || hinted)) this.release(c);
   }
   /** The call's vocoder, before any of its frames were decoded (an NXDN call that turns out to be EFR). */
   setCodec(c: CallRow, codec: CodecId): void { const x = c as Call; if (x.codec !== codec && !x.codecInst) { x.codec = codec; x.held = []; } }
+  /** FORK: what the call's cipher says now: [opened] the cipher and key ID when a key of the listener's opens it, else why it stays silent. */
+  cipher(c: Call, opened: string, why: string): void {
+    if (c.masked >= 9 && c.wild > c.masked * (c.codec === 'imbe' ? 0.08 : 0.015) && c.wild >= 3 && opened) why = 'this may be the wrong key';
+    c.why = why;
+    if (c.opened === opened) return;
+    // frames that waited came before anything said how to open them
+    if (opened) c.held = c.held.filter(f => maskOf.has(f));
+    c.opened = opened; c.masked = c.wild = 0; this.security(c, { enc: false, from: 'cipher' });
+  }
   /** Security of the call on the air on a channel, if there is one. */
   securityAt(sys: string, hz: number, slot: number, s: { enc: boolean; from: string; algId?: number; keyId?: number; mi?: string; pi?: string }): Call | undefined {
     const c = this.find(sys, hz, slot); if (c) this.security(c, s); return c;
@@ -337,45 +344,16 @@ export class CallTracker {
     if (!c.codecInst) c.codecInst = makeCodec(c.codec);
     const k = c.codecInst; if (!k) return;
     const now = this.now();
-    const des = this.desPrep(c);                          // P25 DES-OFB keystream ready for this call's current MI
     for (const f of frames) {
-      if (k.setDecrypt) {
-        const ks = c.desKs, base = 19 + 11 * c.desPos + 2 * ((c.desPos >= 8 ? 1 : 0) + (c.desPos >= 17 ? 1 : 0)); // voice frame f at keystream byte 19+11f, plus a 2-byte Low-Speed Data gap after VC8 and after VC17 (P25 encryption octet schedule, TIA-102.AAAD); O1 is consumed by MI expansion so voice starts at byte 19
-        if (des && ks && base + 11 <= ks.length) { c.desPos++; k.setDecrypt(id => { for (let j = 0; j < 88; j++) id[j] ^= (ks[base + (j >> 3)] >> (7 - (j & 7))) & 1; }); }
-        else k.setDecrypt(null);
-      }
+      const m = maskOf.get(f);   // FORK: the keystream over this frame, worked out as it came off the air
+      k.setDecrypt?.(m ? id => { for (let j = 0; j < m.length; j++) id[j] ^= m[j]; } : null);
       const pcm = k.decode(f); if (!pcm) continue;
+      if (m && !k.bad) c.masked++; if (m && k.wild) { c.masked++; c.wild++; }   // FORK
       if (k.bad) c.badFrames++;
       // only a frame that came through its codes and carries speech takes the audio: a weak call's muted and repeated
       // frames, and a keyed radio's silence frames, never do (the call heard is kept by any frame of its own)
       this.play(c, pcm, !k.bad && !k.silent, now);
     }
-  }
-  /** P25 DES-OFB (ALGID 0x81): whether the entered key is bound to this call's key ID (or to any key ID). */
-  private desApplies(c: Call): boolean {
-    const kp = this.prefs.desKey; if (!kp || c.algId !== 0x81) return false;
-    return this.prefs.desKid === undefined || this.prefs.desKid === c.keyId;
-  }
-  /** Whether this call's DES-OFB keystream is ready. The keystream and IV are built per superframe in [desSuperframe]. */
-  private desPrep(c: Call): boolean {
-    if (!this.desApplies(c)) { if (c.desKs) { c.desKs = null; c.desMi = ''; } return false; }
-    return !!c.desKs;
-  }
-  /**
-   * The start of a P25 voice superframe (an LDU1), where the DES-OFB IV is set and the frame position realigned. The IV
-   * is the message indicator the air carries for this superframe: the ESS of the previous LDU2, authoritative when it
-   * decoded; when it was lost, the previous IV advanced once by the P25 MI LFSR ([cycleMi]) predicts it, so a dropped
-   * encryption sync does not desync the keystream. Anchoring this to the LDU1 boundary (not to the MI changing) is what
-   * keeps the per-frame keystream offset aligned across lost syncs.
-   */
-  desSuperframe(c: Call): void {
-    if (!this.desApplies(c)) return;
-    const essMi = c.mi.length >= 16 ? c.mi.slice(0, 16) : '';
-    if (!c.desMi || !c.desKs) c.desMi = essMi;                // seed from the HDU, or the first ESS to decode
-    else if (essMi && essMi !== c.desMi) c.desMi = essMi;     // a fresh ESS message indicator this superframe: use it
-    else c.desMi = cycleMi(c.desMi);                          // no fresh ESS: predict the next IV with the LFSR
-    c.desKs = c.desMi.length >= 16 ? desOfbKeystream(this.prefs.desKey!, ivOf(c.desMi), 40) : null;
-    c.desPos = 0;
   }
   /** 20 ms of decoded audio of a call: kept with it, and heard when the call is the one playing. */
   private play(c: Call, pcm: Float32Array, good: boolean, now: number): void {
@@ -469,7 +447,8 @@ export class CallTracker {
     }
   }
   setPrefs(p: TgPrefs): void {
-    this.prefs = { mute: [...p.mute], hold: p.hold, prio: [...p.prio], lock: p.lock ? { ...p.lock } : null, force: p.force ? { ...p.force } : null, tea1Key: p.tea1Key, nxdnKey: p.nxdnKey, adpKey: p.adpKey, desKey: p.desKey, desKid: p.desKid };
+    this.prefs = { mute: [...p.mute], hold: p.hold, prio: [...p.prio], lock: p.lock ? { ...p.lock } : null, force: p.force ? { ...p.force } : null, tea1Key: p.tea1Key, nxdnKey: p.nxdnKey, adpKey: p.adpKey, desKey: p.desKey, desKid: p.desKid, voiceKeys: p.voiceKeys };
+    this.ring = ringOf(p);   // FORK
     for (const c of this.calls) this.label(c);
     const cur = this.calls.find(x => x.key === this.playing);
     if (cur && (cur.muted || cur.outside)) { this.playing = ''; this.onEnd?.(cur); }

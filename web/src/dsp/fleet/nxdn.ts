@@ -156,6 +156,8 @@ export interface NxdnMsg {
   callType?: number; group?: boolean; src?: number; dst?: number; emergency?: boolean; voiceOpt?: number;
   /** VCALL: cipher type (0 clear, 1 scramble, 2 DES, 3 AES) and key ID. */
   cipher?: number; keyId?: number;
+  /** FORK: VCALL_IV: the 64-bit initial vector. And how a traffic channel message came: a whole SACCH superframe, or a FACCH1. */
+  iv?: Uint8Array; via?: 'sacch' | 'facch';
   /** A channel number (VCALL_ASSGN, DCALL_ASSGN) and the call timer in seconds (0 unspecified). */
   ch?: number; timer?: number;
   site?: NxdnSite; adj?: NxdnAdj[];
@@ -189,6 +191,7 @@ export function nxdnParse(o: Uint8Array, on: 'cc' | 'tc', typeD = false): NxdnMs
     if (typeD) m.typeD = true;
   }
   if (on === 'tc' && (type === 0x01 || type === 0x09 || type === 0x38)) { m.cipher = o[7] >> 6; m.keyId = o[7] & 0x3f; }
+  if (on === 'tc' && type === 0x03 && !typeD) m.iv = Uint8Array.from({ length: 8 }, (_, i) => o[1 + i] ?? 0);   // FORK
   if (on === 'tc' && (type === 0x32 || type === 0x33)) m.status = o[7];
   // the assignments: Call Timer (6 bits) then the Channel (10 bits) in octets 7 and 8 (Figure 6.4-31)
   if (!typeD && (type === 0x04 || type === 0x05 || (on === 'cc' && (type === 0x0d || type === 0x0e)))) { m.timer = callTimer(o[7] >> 2); m.ch = ((o[7] & 3) << 8) | o[8]; }
@@ -272,6 +275,8 @@ export interface NxdnTraffic {
   rf: number; fn: number; opt: number; dir: number;
   /** The SACCH's radio access number (-1 when it did not come through), and whether this is a Type-D frame (an SCCH). */
   ran: number; typeD: boolean;
+  /** FORK: this frame's place in its SACCH (or SCCH) superframe, 0 to 3, or -1. */
+  part: number;
   /** The two halves of the VCH area (144 bits each, as sent), null where a FACCH1 took the half or none was sent. */
   halves: (Uint8Array | null)[];
   /** Messages read this frame: a SACCH superframe completed, a FACCH1 that passed its CRC. */
@@ -369,16 +374,17 @@ export class NxdnFramer {
       if (!u) return false;
       this.stats.udchOk++; this.lastGood = end; this.locked = true;
       const o = bytesOf(u, 8, 22), m = nxdnParse(o, 'tc');
-      const t: NxdnTraffic = { rf, fn, opt, dir, ran: -1, typeD: false, halves: [null, null], msgs: m.type === 0x0b ? [] : [m], scch: null, data: this.data.push(o) };
+      const t: NxdnTraffic = { rf, fn, opt, dir, ran: -1, typeD: false, part: -1 /* FORK */, halves: [null, null], msgs: m.type === 0x0b ? [] : [m], scch: null, data: this.data.push(o) };
       this.onTraffic(t);
       return true;
     }
     // a traffic channel: the SACCH (or a Type-D SCCH), then the VCHs or FACCH1s
-    const t: NxdnTraffic = { rf, fn, opt, dir, ran: -1, typeD: false, halves: [null, null], msgs: [], scch: null, data: [] };
+    const t: NxdnTraffic = { rf, fn, opt, dir, ran: -1, typeD: false, part: -1 /* FORK */, halves: [null, null], msgs: [], scch: null, data: [] };
     const sc = nxdnSacch(this.soft(v, 8, 30), true);
     let good = false;
     if (rf === 3 && sc.scch) {
-      t.typeD = true; t.scch = nxdnScch(sc.scch); this.stats.scchOk++; good = true;
+      t.typeD = true; t.scch = nxdnScch(sc.scch); this.stats.scchOk++; good = true; t.part = (t.scch.info - 1) & 3;   // FORK: part
+     
       // INFO1, INFO2, INFO3, INFO4 in turn, a frame apart (TS 1-E 6.3)
       const nearby = end - this.lastGood <= FRAME + 2 && end - this.lastGood >= FRAME - 2;
       this.scchNext = t.scch.info === 1 ? 2 : t.scch.info === this.scchNext && nearby ? this.scchNext + 1 : 0;
@@ -391,11 +397,12 @@ export class NxdnFramer {
       const sr = field(sc.sacch, 0, 8), q = 3 - (sr >> 6); t.ran = sr & 0x3f;
       // a superframe SACCH (functional channel 10 or 11): four quarters, the head first (Table 6.3-2)
       if (fn === 2 || fn === 3) {
+        t.part = q;   // FORK
         if (q === 0 || this.sfRan !== t.ran) { this.sf = [null, null, null, null]; this.sfRan = t.ran; }
         this.sf[q] = sc.sacch.slice(8, 26);
         if (q === 3 && this.sf.every(Boolean)) {
           const bits = new Uint8Array(72); this.sf.forEach((p, i) => bits.set(p!, 18 * i));
-          t.msgs.push(nxdnParse(bytesOf(bits, 0, 9), 'tc'));
+          t.msgs.push({ ...nxdnParse(bytesOf(bits, 0, 9), 'tc'), via: 'sacch' });   // FORK: via
           this.sf = [null, null, null, null]; this.locked = true;
         }
       }
@@ -408,7 +415,7 @@ export class NxdnFramer {
         const from = 38 + 72 * h, stolen = facchOnly ? h === 0 || opt === 0 : opt === 0 || (h === 0 ? opt === 1 : opt === 2);
         if (stolen) {
           const f = nxdnFacch1(this.soft(v, from, 72), true);
-          if (f) { this.stats.facchOk++; good = true; this.locked = true; t.msgs.push(nxdnParse(bytesOf(f, 0, 10), 'tc', t.typeD)); }
+          if (f) { this.stats.facchOk++; good = true; this.locked = true; t.msgs.push({ ...nxdnParse(bytesOf(f, 0, 10), 'tc', t.typeD), via: 'facch' }); }   // FORK: via
         } else if (!facchOnly) t.halves[h] = this.hard(v, from, 72);
       }
     }

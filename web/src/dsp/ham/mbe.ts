@@ -140,6 +140,8 @@ export class AmbeDecoder {
    * on air), C1 (23 bits), C2 (11 bits), C3 (14 bits), each row indexed with bit 0 as its least significant bit.
    * Returns 160 samples (8 kHz, ±1 full scale).
    */
+  /** FORK: lift a keystream off the 49 vocoder bits, in place, before synthesis (dsp/voicekey/). */
+  lift: ((d49: Uint8Array) => void) | null = null;
   decode(fr: [Uint8Array, Uint8Array, Uint8Array, Uint8Array]): Float32Array {
     const d = this.d;
     let errs = 0;
@@ -162,6 +164,7 @@ export class AmbeDecoder {
     for (let j = 10; j >= 0; j--) d[p++] = fr[2][j];
     for (let j = 13; j >= 0; j--) d[p++] = fr[3][j];
     this.errs = errs;
+    this.lift?.(d);   // FORK
     return this.process(errs);
   }
 

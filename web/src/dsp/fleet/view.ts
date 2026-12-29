@@ -18,7 +18,7 @@ const NXDN_CIPHER_NAMES = ['CLEAR', 'SCRAMBLE', 'DES', 'AES'];
 export const algName = (id: number) => id < 0 ? '' : P25_ALGS[id] ?? `ALGID 0x${hx(id, 2)}`;
 
 /** The call's security in words: 'CLEAR', 'ENCRYPTED' with the algorithm and key when heard, or '' when unknown. */
-export function secText(c: Pick<CallRow, 'encrypted' | 'sec' | 'algId' | 'keyId' | 'pi' | 'proto'>): string {
+export function secText(c: Pick<CallRow, 'encrypted' | 'sec' | 'algId' | 'keyId' | 'pi' | 'proto'> & { opened?: string }): string {   // FORK: opened
   if (c.encrypted) {
     const parts = ['ENCRYPTED'];
     // DMR: the privacy header's algorithm by name (DMR Association IDs) and its key
@@ -31,6 +31,7 @@ export function secText(c: Pick<CallRow, 'encrypted' | 'sec' | 'algId' | 'keyId'
     }
     return parts.join(' · ');
   }
+  if (c.opened) return `DECRYPTED · ${c.opened}`;   // FORK
   return c.sec === 'clear' ? 'CLEAR' : '';
 }
 /** Where the security came from, for the detail line. */

@@ -186,7 +186,7 @@ export function embDibits(cc: number, pi: boolean, lcss: number, g = QR167_GENS[
 }
 
 /**
- * DMR privacy algorithm IDs as a privacy header carries them, for display only (nothing here decrypts). ETSI TS 102 361
+ * DMR privacy algorithm IDs as a privacy header carries them, for display (FORK: the ciphers are in voicekey/). ETSI TS 102 361
  * leaves privacy undefined; these are the DMR Association's values: ARC4 (Enhanced Privacy), DES, AES-128, AES-256.
  */
 export const DMR_ALGS: Record<number, string> = { 0x21: 'ARC4', 0x22: 'DES', 0x24: 'AES-128', 0x25: 'AES-256' };
