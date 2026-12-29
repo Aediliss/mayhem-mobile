@@ -22,7 +22,7 @@ import { parseLc, voiceFrames, readEmb, embBits, EmbLcAssembler, parseEmbLc, Tal
 import { hasCodec, type CodecId } from './codec.js';
 import { TetraRx, type TetraSync } from './tetra.js';
 import { TetraMac, tetraCarrierHz, tetraDisconnectCause, tetraGrantName, tetraCommName, type TetraEvent, type TetraSysinfo, type TetraCmce, type TetraMacInfo } from './tetra-mac.js';
-import { NxdnRx, NxdnPlan, NXDN_CATEGORY, nxdnLine, nxdnId, type NxdnSite, type NxdnMsg, type NxdnTraffic, type NxdnScch, type NxdnAdj } from './nxdn.js';
+import { NxdnRx, NxdnPlan, nxdnParse, NXDN_CATEGORY, nxdnLine, nxdnId, type NxdnSite, type NxdnMsg, type NxdnTraffic, type NxdnScch, type NxdnAdj } from './nxdn.js';
 import { OswRx, OswParser, FmVoice, fitPlan, customPlan, oswOffsetText, OswLearner, PLAN_TOL_HZ, tgOf, tgStatus, oswHex, oswWordText, oswMhz, oswKhz, type Osw, type OswEvent, type OswPlan, type OswCustom } from './smartnet.js';
 import { MptRx, mptParse, mptIdText, mptTg, type MptWord, type MptEvent } from './mpt1327.js';
 import { EdacsRx, edacsParse, edacsEaHint, edacsStdHint, edacsAfs, type EdacsFrame, type EdacsEvent } from './edacs.js';
@@ -35,6 +35,8 @@ import { adpXor } from '../../p25adp.js';
 import { p25GpsLc } from './p25data.js';
 import { applyUnitData, type UnitData } from './unitdata.js';
 import { MotoAliasAssembler, motoAliasLcw, motoAliasMac, type MotoAliasPart } from './motoalias.js';
+import { nxdnDfaHz, nxdnDfaMsg, nxdnDfaOf, type NxdnDfa } from './nxdndfa.js';   // FORK
+import { PatchBook, patchMac, type PatchMsg } from './patches.js';   // FORK
 import { P2Rx, p2Messages, p2Ptt, p2EndPtt, MAC_OPS, type P2Mac, type P2Seed } from './p2.js';
 import { AnalogIds, analogIdText, type AnalogId } from '../hamid/analog.js';
 import { DmrPduAssembler, dmrPduContent, dmrPayloadBits, dpfName, rate1Bytes, type DmrPdu } from '../hamid/dmrpdu.js';
@@ -167,6 +169,8 @@ interface Sys {
   tetra?: TetraSys;
   /** NXDN: the channel plan learned from what was heard, and the symbol rate of the system's channels. */
   nxdnPlan?: NxdnPlan; nxdnBaud?: number;
+  /** FORK: NXDN sites that name frequencies (nxdndfa.ts), and the control channel's frequency that says which band. */
+  nxdnDfa?: NxdnDfa & { near: number };
   /** Motorola Type II: the channels granted (count). Each control channel has its own plan (Carrier.osw). */
   osw?: { chans: Map<number, number> };
   /** Capacity Plus: what the latest channel status said of each busy logical channel, and when it was heard. */
@@ -177,6 +181,8 @@ interface Sys {
   neighbors?: Map<string, { label: string; ch: number; ms: number }>;
   /** EDACS Extended Addressing: the site number. */
   siteNo?: number;
+  /** FORK: P25 Motorola patches (supergroups) announced. */
+  patches?: PatchBook;
 }
 /** A busy Capacity Plus logical channel: in voice or not, its talkgroup or the ID on it, when heard, its last grant. */
 interface CapLcn { voice: boolean; tg: number; ms: number; grantMs: number }
@@ -277,7 +283,9 @@ class Chan {
       if ((this.t & 31) === 0) this.fillDue();
       const n0 = this.p25.syncs;
       this.p25.push(s); this.dmr.push(s);
-      if (this.p25.syncs !== n0) this.p25v.sync(this.t); else this.p25v.push(slice(s), this.t);
+      // FORK: inside a voice frame a sync must be cleaner, as in hamid/p25id.ts: 24 symbols of voice near the sync come by
+      // every few seconds, and each one threw away the rest of its voice frame, 180 ms of speech
+      if (this.p25.syncs !== n0 && (this.p25.syncCorr > 0.95 || !this.p25v.status(this.t).locked)) this.p25v.sync(this.t); else this.p25v.push(slice(s), this.t);
       this.t++;
     };
     this.openedMs = now; this.quietSince = now;
@@ -411,7 +419,7 @@ export class FleetProcessor implements IqProcessor {
   /** How many good slots the TEA1 sieve wants before the user can start it. */
   private static readonly TEA1_WANT = 24;
 
-  constructor(private readonly emit: Emit | null) {}
+  constructor(private readonly emit: Emit | null) { this.calls.patchOf = (sys, tg) => this.systems.get(sys)?.patches?.members(tg, this.now()) ?? []; }   // FORK: patchOf
 
   reset(rate: number): void {
     this.rate = rate;
@@ -594,6 +602,7 @@ export class FleetProcessor implements IqProcessor {
     ch.p25v.onHdu = hd => this.p25Sec(c, 'HDU', hd);
     ch.p25.onPdu = p => this.unitData(c, p);
     ch.p25v.onLc = lc => { const g = p25GpsLc(lc, ch.p25v.status(ch.t).source); if (g) this.unitData(c, g); this.p25MotoAlias(c, 0, motoAliasLcw(lc), 1); };
+    ch.p25v.onName = name => this.p25Name(c, name);   // FORK
     ch.cw.onText = t => this.cwText(c, t);
     ch.osw.onOsw = (o, gap) => this.oswWord(c, ch, o, gap);
     ch.mpt.onWord = w => this.mptWord(c, ch, w);
@@ -700,6 +709,7 @@ export class FleetProcessor implements IqProcessor {
   private nxdnLog(c: Carrier, name: string, text: string, hex: string): void { this.addLog({ ms: this.now(), hz: c.hz, proto: 'NXDN', name, text: `${c.cls} · ${text}`, hex, ok: true }); }
   /** Where an NXDN channel is: heard, from the plan, or a guess used only where a carrier is live in the span. */
   private nxdnHz(s: Sys, ch: number, now: number): { hz: number; derived: boolean } {
+    if (s.nxdnDfa) return { hz: nxdnDfaHz(s.nxdnDfa, ch, s.nxdnDfa.near), derived: false };   // FORK
     const r = s.nxdnPlan?.resolve(ch);
     if (!r) return { hz: 0, derived: false };
     if (r.how === 'guess') {
@@ -712,14 +722,18 @@ export class FleetProcessor implements IqProcessor {
   private nxdnCac(c: Carrier, sr: number, msgs: NxdnMsg[], baud: number): void {
     const now = this.now();
     c.cls = baud === 2400 ? 'NXDN48' : 'NXDN96'; c.role = 'control'; c.lastDecodeMs = now; c.frames++; c.crcOk++; c.blocks++; this.blocks++; c.nxdnRan = sr & 0x3f;
-    for (const m of msgs) {
-      if (m.site) this.nxdnSite(c, m.site, baud);
+    for (let m of msgs) {
+      // FORK: under direct frequency assignment SITE_INFO names no channel numbers, and the other messages hold frequency numbers
+      if (m.site) { const o = Uint8Array.from(m.hex.match(/../g) ?? [], x => parseInt(x, 16)), dfa = nxdnDfaOf(o); this.nxdnSite(c, dfa ? { ...m.site, cc1: 0, cc2: 0, dfa } : m.site, baud); }
       const s = c.sys ? this.systems.get(c.sys) : undefined;
+      if (s?.nxdnDfa) m = nxdnDfaMsg(m);
       if (s) { s.lastMs = now; this.nxdnControl(c, s, m, c.nxdn ? `site ${c.nxdn.site}` : '', now); }
       if (m.type !== 0x10 && !m.site) this.nxdnLog(c, m.name, nxdnLine(m), m.hex);
     }
     this.pending = true;
   }
+  /** FORK: what a site calls its channels: the control channel's numbers, or that it names frequencies. */
+  private nxdnNames(x: NxdnSite): string { return x.dfa ? 'names frequencies, not channel numbers' : `control channel ${x.cc1}${x.cc2 ? ` and ${x.cc2}` : ''}`; }
   /** SITE_INFO (TS 1-A 6.4.3.1): the Location ID names the system and site, and the control channels. */
   private nxdnSite(c: Carrier, x: NxdnSite, baud: number): void {
     const now = this.now(), cat = NXDN_CATEGORY[x.category], key = `NXDN ${cat}-${x.system}`;
@@ -729,9 +743,10 @@ export class FleetProcessor implements IqProcessor {
     c.nxdn = { ...x, baud, service: c.nxdn?.service ?? x.service };
     // the control channel's own number: with one control channel named it is this one; with two, the one the plan puts here
     const plan = s.nxdnPlan!;
+    s.nxdnDfa = x.dfa ? { ...x.dfa, near: c.hz } : undefined;   // FORK
     if (x.cc1 && (!x.cc2 || x.cc2 === x.cc1)) plan.vote(x.cc1, c.hz);
     else if (x.cc1) for (const n of [x.cc1, x.cc2]) { const r = plan.resolve(n); if (r && r.how !== 'guess' && Math.abs(r.hz - c.hz) < 1_000) plan.vote(n, c.hz); }
-    this.addLog({ ms: now, hz: c.hz, proto: 'NXDN', name: 'SITE_INFO', text: `${c.cls} · SITE_INFO · ${cat} SYSTEM ${x.system} · SITE ${x.site} · control channel ${x.cc1}${x.cc2 ? ` and ${x.cc2}` : ''} · ${x.adjacent} adjacent sites · version ${x.version}`, hex: '', ok: true });
+    this.addLog({ ms: now, hz: c.hz, proto: 'NXDN', name: 'SITE_INFO', text: `${c.cls} · SITE_INFO · ${cat} SYSTEM ${x.system} · SITE ${x.site} · ${this.nxdnNames(x)} · ${x.adjacent} adjacent sites · version ${x.version}`, hex: '', ok: true });
     this.pending = true;
   }
   /** A control message of a known system: grants, registrations, neighbors, channels. */
@@ -741,7 +756,7 @@ export class FleetProcessor implements IqProcessor {
       const at = this.nxdnHz(s, m.ch, now), efr = ((m.voiceOpt ?? 0) & 7) === 3;
       this.nxdnPending = this.nxdnPending.filter(g => now - g.ms < 3_000);
       if (!this.nxdnPending.some(g => g.sys === s.key && g.ch === m.ch && g.dst === m.dst)) this.nxdnPending.push({ sys: s.key, ch: m.ch, src: m.src ?? 0, dst: m.dst, group: !!m.group, ms: now });
-      this.grant(s.key, { ms: now, lastMs: now, sys: s.key, kind: m.group ? 'grant' : 'u2u', tg: m.dst, group: !!m.group, src: m.src ?? 0, ch: `CH ${m.ch}`, hz: at.hz, slot: 0, tdma: false, emergency: !!m.emergency, encrypted: false, carrierHz: c.hz, site, lpcn: m.ch, chDerived: at.derived, efr }, m.type === 0x05);
+      this.grant(s.key, { ms: now, lastMs: now, sys: s.key, kind: m.group ? 'grant' : 'u2u', tg: m.dst, group: !!m.group, src: m.src ?? 0, ch: s.nxdnDfa ? `NO. ${m.ch}` : `CH ${m.ch}`, hz: at.hz, slot: 0, tdma: false, emergency: !!m.emergency, encrypted: false, carrierHz: c.hz, site, lpcn: s.nxdnDfa ? -1 : m.ch, chDerived: at.derived, efr }, m.type === 0x05);
       if (m.src) this.touchUnit(s.key, m.src, c, now, 'grant', msg, site, m.group ? m.dst : undefined);
       if (!m.group && m.dst) this.touchUnit(s.key, m.dst, c, now, 'u2u', msg, site);
     } else if ((m.type === 0x20 || m.type === 0x24) && m.unit && m.unit < 0xfff0) {
@@ -750,7 +765,7 @@ export class FleetProcessor implements IqProcessor {
       if (m.gid && m.gid < 0xfff0 && m.cause === 1) { u.groups.add(m.gid); this.tgFor(s.key, m.gid, now).members.add(m.unit); }
     } else if ((m.type === 0x22 || m.type === 0x23) && m.unit && m.unit < 0xfff0) this.touchUnit(s.key, m.unit, c, now, m.type === 0x22 ? 'registration clear' : 'registration command', msg, site);
     else if (m.type === 0x1b && m.adj) { c.nxdnAdj ??= new Map(); for (const a of m.adj) c.nxdnAdj.set(`${a.category}-${a.system}-${a.site}`, a); }
-    else if (m.type === 0x1a && m.cch && c.nxdn && m.cch.site === c.nxdn.site && m.cch.system === c.nxdn.system && m.cch.flags === 8 && m.cch.ch1 && !m.cch.ch2) s.nxdnPlan!.vote(m.cch.ch1, c.hz);
+    else if (m.type === 0x1a && m.cch && c.nxdn && !s.nxdnDfa && m.cch.site === c.nxdn.site && m.cch.system === c.nxdn.system && m.cch.flags === 8 && m.cch.ch1 && !m.cch.ch2) s.nxdnPlan!.vote(m.cch.ch1, c.hz);
     else if (m.type === 0x19 && c.nxdn && m.service !== undefined) c.nxdn.service = m.service;
   }
   /**
@@ -780,7 +795,7 @@ export class FleetProcessor implements IqProcessor {
         this.calls.security(call, { enc: nxEnc, from: 'VCALL', algId: m.cipher, keyId: m.keyId });
         if (call.sys && !c.sys) c.sys = call.sys;
       } else if (m.type === 0x08 || m.type === 0x07 || m.type === 0x11) this.calls.terminate(c.sys, c.hz, 0, now);
-      else if (m.type === 0x05 && m.ch && c.sys) { const s = this.systems.get(c.sys); if (s) this.nxdnControl(c, s, m, '', now); }
+      else if (m.type === 0x05 && m.ch && c.sys) { const s = this.systems.get(c.sys); if (s) this.nxdnControl(c, s, s.nxdnDfa ? nxdnDfaMsg(m) : m, '', now); }   // FORK: nxdnDfaMsg
       if (m.type !== 0x10) this.nxdnLog(c, m.name, `${t.rf === 2 ? 'RDCH' : t.typeD ? 'RTCH2' : 'RTCH'} · ${nxdnLine(m)}`, m.hex);
     }
     const halves = t.halves.filter((x): x is Uint8Array => !!x);
@@ -824,6 +839,7 @@ export class FleetProcessor implements IqProcessor {
     const g = this.nxdnPending[i]; this.nxdnPending.splice(i, 1);
     const s = this.systems.get(g.sys); if (!s?.nxdnPlan) return;
     if (!c.sys) c.sys = g.sys;
+    if (s.nxdnDfa) return;   // FORK: nothing to learn, the grant named the frequency
     if (s.nxdnPlan.vote(g.ch, c.hz)) {
       this.pending = true;
       this.addLog({ ms: now, hz: c.hz, proto: 'NXDN', name: 'CHANNEL', text: `${c.cls} · channel ${g.ch} is ${(c.hz / 1e6).toFixed(5)} MHz, from a grant and the voice that followed it`, hex: '', ok: true });
@@ -1096,6 +1112,22 @@ export class FleetProcessor implements IqProcessor {
           if (s && (t.kind === 'update' || t.kind === 'grant')) this.p25Apply(c, t, s, now);
           text += ` · ${tsbkLine(t)}`;
         } else if (x.b === 2) {
+          // FORK: Motorola patches: the patch, its grants, and the user of a patch call on this channel
+          const pm = patchMac(b);
+          if (pm) {
+            const ps = this.systems.get(sys || (this.calls.at('', c.hz, lch)?.sys ?? ''));
+            if (pm.patch) { if (ps) this.p25Patch(ps, pm.patch, now); text += ` · PATCH ${pm.patch.add ? 'ADD' : 'DELETE'} ${pm.patch.sg}: ${pm.patch.members.join(', ')}`; }
+            if (pm.grant) { if (ps) this.p25Apply(c, pm.grant, ps, now); text += ` · ${tsbkLine(pm.grant)}`; }
+            if (pm.user) {
+              const u = pm.user;
+              if (m.opcode === 4) {
+                const call = this.calls.lc(sys, c.hz, lch, { group: true, dst: u.sg, src: u.src, emergency: (u.svc & 0x80) !== 0, privacy: false }, now, 'P25', true);
+                if (u.svc & 0x40) this.calls.security(call, { enc: true, from: 'grant' });
+              }
+              text += ` · PATCH VOICE USER TG ${u.sg}${u.src ? ` ← ${u.src}` : ''}${u.svc & 0x80 ? ' · EMERGENCY' : ''}${u.svc & 0x40 ? ' · PROTECTED' : ''}`;
+            }
+            continue;
+          }
           const ta = motoAliasMac(b);
           this.p25MotoAlias(c, lch, ta, 2);
           text += ta ? ` · MOTOROLA TALKER ALIAS ${ta.kind === 'header' ? 'HEADER' : `BLOCK ${ta.n}`}` : ` · ${x.name} ${h(b[1] ?? 0, 2)}:${h(b[0], 2)}`;
@@ -1600,9 +1632,15 @@ export class FleetProcessor implements IqProcessor {
     const r = resolveChannel(ch, this.tablesFor(c, s));
     return r ? `${(r.hz / 1e6).toFixed(5)} MHz${r.tdma ? ` TDMA slot ${r.slot + 1}` : ''}` : `channel ${h(ch, 4)} (no table yet)`;
   }
+  /** FORK: a patch announced or deleted; the calls on the air are heard or muted by it. */
+  private p25Patch(s: Sys, m: PatchMsg, now: number): void {
+    s.patches ??= new PatchBook();
+    if (s.patches.push(m, now)) { this.calls.patched(s.key); this.pending = true; }
+  }
   private p25Apply(c: Carrier, t: Tsbk, s: Sys | null, now: number): void {
     const site = this.siteOf(c);
     if (!s) return;
+    if (t.patch) { this.p25Patch(s, t.patch, now); return; }   // FORK
     const tables = this.tablesFor(c, s);
     switch (t.kind) {
       case 'rfss': case 'net': if (site) { site.lra = t.lra ?? site.lra; site.cls = t.cls ?? site.cls; } break;
@@ -1798,6 +1836,17 @@ export class FleetProcessor implements IqProcessor {
     if (!fresh) return;
     this.pending = true;
     this.addLog({ ms: this.now(), hz: c.hz, proto: 'P25', name: 'TALKER ALIAS', text: `${phase === 2 ? `PHASE 2 · TS${lane + 1} · ` : ''}TALKER ALIAS · ${ta.text} · UNIT ${ta.unit}${ta.tg ? ` · TG ${ta.tg}` : ''}`, hex: '', ok: true });
+  }
+  /** FORK: the name in a P25 call's low speed data (p25lsd.ts): the talker's, once the call says who that is. */
+  private p25Name(c: Carrier, name: string): void {
+    const call = this.calls.at(c.sys, c.hz, 0); if (!call?.src) return;
+    // (a channel with no trunked system keeps its units under its NAC, as unitData does)
+    const sys = call.sys || c.sys || `P25 NAC ${h(Math.max(0, c.nac), 3)}`, ukey = `${sys}/${call.src}`, fresh = call.alias !== name || this.unitAlias.get(ukey) !== name;
+    call.alias = name; this.unitAlias.set(ukey, name);
+    const u = this.units.get(ukey); if (u) u.alias = name;
+    if (!fresh) return;
+    this.pending = true;
+    this.addLog({ ms: this.now(), hz: c.hz, proto: 'P25', name: 'TALKER NAME', text: `TALKER NAME · ${name} · UNIT ${call.src}${call.tg ? ` · TG ${call.tg}` : ''}`, hex: '', ok: true });
   }
   /**
    * A carrier not heard as DMR in the last 3 s has to prove it before a burst counts: the burst's own check passes (the
@@ -2292,8 +2341,9 @@ export class FleetProcessor implements IqProcessor {
       return cs.filter(c => c.nxdn).map(c => {
         const x = c.nxdn!, adj = [...(c.nxdnAdj?.values() ?? [])];
         return { key: `${s.key}/${x.site}`, label: `site ${x.site}`, rfss: -1, site: x.site, nac: c.nxdnRan ?? -1, ccHz: [c.hz], lastMs: c.lastMs, levelDb: c.levelDb,
-          neighbors: adj.map(a => { const r = plan?.resolve(a.ch); return { label: a.system === x.system && a.category === x.category ? `site ${a.site}` : `${NXDN_CATEGORY[a.category]} ${a.system} site ${a.site}`, hz: r && r.how !== 'guess' ? r.hz : 0, ch: `CH ${a.ch}`, sys: a.system, heard: cs.some(o => o.nxdn?.site === a.site && now - o.lastMs < 60_000) }; }),
-          secondary: [], time: `${c.cls} · control channel ${x.cc1}${x.cc2 ? ` and ${x.cc2}` : ''} · ${x.adjacent} adjacent sites`, callsign: c.callsign, carriers: [c.key], lcns, rest: -1, busy: [], idens: [], units: 0, lra: -1, cls: x.version };
+          neighbors: adj.map(a => { const r = s.nxdnDfa ? { hz: nxdnDfaHz(s.nxdnDfa, a.ch, s.nxdnDfa.near), how: 'heard' } : plan?.resolve(a.ch);   // FORK: nxdnDfa
+          return { label: a.system === x.system && a.category === x.category ? `site ${a.site}` : `${NXDN_CATEGORY[a.category]} ${a.system} site ${a.site}`, hz: r && r.how !== 'guess' ? r.hz : 0, ch: s.nxdnDfa ? `NO. ${a.ch}` : `CH ${a.ch}`, sys: a.system, heard: cs.some(o => o.nxdn?.site === a.site && now - o.lastMs < 60_000) }; }),
+          secondary: [], time: `${c.cls} · ${this.nxdnNames(x)} · ${x.adjacent} adjacent sites`, callsign: c.callsign, carriers: [c.key], lcns, rest: -1, busy: [], idens: [], units: 0, lra: -1, cls: x.version };
       });
     }
     if (!cs.length) return [];
@@ -2427,6 +2477,8 @@ export class FleetProcessor implements IqProcessor {
   }
   /** A P25 Phase 1 link control word (9 octets, checked) read on [hz], as the voice decoder hands it on (the tests). */
   feedP25Lc(hz: number, lc: Uint8Array): void { this.p25MotoAlias(this.carrierAt(hz), 0, motoAliasLcw(lc), 1); }
+  /** FORK: one message of an NXDN control channel (18 octets, CRC checked) heard on [hz], 4800 bit/s (the tests). */
+  feedNxdnCac(hz: number, o: Uint8Array): void { this.nxdnCac(this.carrierAt(hz), 1, [nxdnParse(o, 'cc')], 2400); }
   /** A Phase 2 MAC PDU (octets, CRC checked) on logical channel [lch] of [hz] (the tests). */
   feedP2Mac(hz: number, lch: number, bytes: Uint8Array): void { this.p2Mac(this.carrierAt(hz), { lch, slot: lch, bytes, opcode: bytes[0] >> 5, offset: (bytes[0] >> 2) & 7, facch: false }); }
   /** One recorded DMR data burst as its 144 dibits (rate 3/4 and rate 1 blocks are read from the dibits). */

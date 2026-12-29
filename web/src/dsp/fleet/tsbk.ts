@@ -16,6 +16,8 @@ export interface Tsbk {
   sys?: number; wacn?: number; rfss?: number; site?: number; lra?: number; cls?: number;
   ch?: number; ch2?: number; group?: number; group2?: number; src?: number; dst?: number; svc?: number;
   iden?: Iden; time?: string;
+  /** FORK: a Motorola patch announced or deleted (patches.ts). */
+  patch?: { add: boolean; sg: number; members: number[] };
 }
 
 const OPS: Record<number, string> = {
@@ -52,6 +54,23 @@ export function parseTsbk(b: ArrayLike<number>): Tsbk {
   const t: Tsbk = { op, mfid, last: (b[0] & 0x80) !== 0, prot: (b[0] & 0x40) !== 0, name: '', hex: hex(b, 0, 12), fields, kind: 'other' };
   const add = (k: string, v: string) => fields.push({ k, v });
   if (t.prot) { t.name = `PROTECTED BLOCK OPCODE ${h(op, 2)}`; add('PAYLOAD', hex(b, 2, 10)); return t; }
+  // FORK: Motorola patches (patches.ts): the patch itself, and its calls, which read as the standard grant and update
+  if (mfid === 0x90 && op <= 3) {
+    if (op <= 1) {
+      t.kind = 'patch'; t.name = op ? 'PATCH DELETE' : 'PATCH ADD';
+      t.patch = { add: op === 0, sg: f(0, 16), members: [...new Set([f(16, 16), f(32, 16), f(48, 16)])] };
+      add('SUPERGROUP', `${t.patch.sg}`); add('TALKGROUPS', t.patch.members.join(', '));
+    } else if (op === 2) {
+      t.kind = 'grant'; t.name = 'PATCH VOICE GRANT'; t.svc = f(0, 8); t.ch = f(8, 16); t.group = f(24, 16); t.src = f(40, 24);
+      add('SERVICE OPTIONS', `${h(t.svc, 2)} (${svcText(t.svc)})`); add('CHANNEL', chs(t.ch)); add('SUPERGROUP', `${t.group}`); add('SOURCE', `${t.src}`);
+    } else {
+      t.kind = 'update'; t.name = 'PATCH VOICE GRANT UPDATE'; t.ch = f(0, 16); t.group = f(16, 16);
+      add('CHANNEL A', chs(t.ch)); add('SUPERGROUP A', `${t.group}`);
+      const ch2 = f(32, 16), g2 = f(48, 16);
+      if (g2 && g2 !== t.group) { t.ch2 = ch2; t.group2 = g2; add('CHANNEL B', chs(ch2)); add('SUPERGROUP B', `${g2}`); }
+    }
+    return t;
+  }
   if (mfid !== 0) { t.name = `MFID ${h(mfid, 2)} OPCODE ${h(op, 2)}`; t.kind = 'vendor'; add('MANUFACTURER ID', h(mfid, 2)); add('PAYLOAD', hex(b, 2, 10)); return t; }
   t.name = OPS[op] ?? `OPCODE ${h(op, 2)}`;
   switch (op) {

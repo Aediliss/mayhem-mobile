@@ -48,6 +48,29 @@ export function viterbi(coded: ArrayLike<number>, K: number, g: number[]): { bit
   return { bits, errs: pm[0] };
 }
 
+/**
+ * FORK: the same decoder on soft bits, positive for a 0 and larger the surer: a doubtful bit costs little to go against.
+ * On a weak signal this is worth about 2 dB over deciding each bit first.
+ */
+export function viterbiSoft(coded: ArrayLike<number>, K: number, g: number[]): { bits: Uint8Array } {
+  const S = 1 << (K - 1), n = coded.length >> 1, m = (1 << K) - 1;
+  let pm = new Float64Array(S).fill(Infinity), nx = new Float64Array(S); pm[0] = 0;
+  const prev = new Uint8Array(n * S), o0 = new Int8Array(2 * S), o1 = new Int8Array(2 * S);
+  for (let r = 0; r < 2 * S; r++) { o0[r] = parity(r & m & g[0]) ? 1 : -1; o1[r] = parity(r & m & g[1]) ? 1 : -1; }
+  for (let i = 0; i < n; i++) {
+    const a = coded[2 * i], b = coded[2 * i + 1];
+    // the register r is the old state and the new bit; state ns is reached from ns >> 1, with either top bit
+    for (let ns = 0; ns < S; ns++) {
+      const p = ns >> 1, q = p | (S >> 1), x = pm[p] + o0[(p << 1) | (ns & 1)] * a + o1[(p << 1) | (ns & 1)] * b, y = pm[q] + o0[(q << 1) | (ns & 1)] * a + o1[(q << 1) | (ns & 1)] * b;
+      if (x <= y) { nx[ns] = x; prev[i * S + ns] = p; } else { nx[ns] = y; prev[i * S + ns] = q; }
+    }
+    const t = pm; pm = nx; nx = t;
+  }
+  const bits = new Uint8Array(n);
+  for (let i = n - 1, s = 0; i >= 0; i--) { bits[i] = s & 1; s = prev[i * S + s]; }
+  return { bits };
+}
+
 // ------------------------------------------------------------------------------------------------ Golay (24,12,8)
 /** Parity rows of the generator matrix, one per data bit d11..d0 (p11 is the parity word's top bit). */
 const G24 = [0xc75, 0x63b, 0xf68, 0x7b4, 0x3da, 0xd99, 0x6cd, 0x367, 0xdc6, 0xa97, 0x93e, 0x8eb];

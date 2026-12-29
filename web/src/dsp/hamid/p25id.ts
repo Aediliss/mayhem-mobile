@@ -32,8 +32,10 @@ export interface P25Id {
   inverted: boolean; lastSym: number;
   /** Packets read; the last position and text a unit sent, and which unit; the last packet in words. */
   packets: number; position: Position | null; text: string; dataUnit: number; data: string;
+  /** FORK: the talker's name from the low speed data, or ''. */
+  alias: string;
 }
-const blank = (): P25Id => ({ nac: -1, tg: 0, src: 0, group: true, emergency: false, encrypted: false, algId: -1, keyId: 0, lcf: -1, mfid: 0, lc: '', frames: 0, lcs: 0, voiceFrames: 0, calls: 0, inverted: false, lastSym: -1, packets: 0, position: null, text: '', dataUnit: 0, data: '' });
+const blank = (): P25Id => ({ nac: -1, tg: 0, src: 0, group: true, emergency: false, encrypted: false, algId: -1, keyId: 0, lcf: -1, mfid: 0, lc: '', frames: 0, lcs: 0, voiceFrames: 0, calls: 0, inverted: false, lastSym: -1, packets: 0, position: null, text: '', dataUnit: 0, data: '', alias: '' });   // FORK: alias
 const P25_SYNC = SYNCS.find(s => s.proto === 'P25' && s.src === '')!.s;
 const hex = (b: ArrayLike<number>) => Array.from(b, x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
 
@@ -55,6 +57,7 @@ export class P25Identity {
       this.onAudio(this.voice.decode(bits));
     };
     this.dec.onLc = lc => this.lc(lc);
+    this.dec.onName = name => { if (this.id.src) { this.id.alias = name; this.id.lastSym = this.t; } };   // FORK
     this.dec.onHdu = h => {
       const id = this.id; this.open = false; this.start(); id.src = 0; id.algId = h.algId; id.keyId = h.keyId; id.mfid = h.mfid;
       if (h.tg) id.tg = h.tg;
@@ -71,7 +74,7 @@ export class P25Identity {
     if (d.message) { id.text = d.message; id.dataUnit = d.unit; }
   }
   /** A new call: what the last one was is cleared. */
-  private start(): void { if (!this.open) { this.open = true; const id = this.id; id.calls++; id.encrypted = false; id.algId = -1; id.keyId = 0; id.emergency = false; } }
+  private start(): void { if (!this.open) { this.open = true; const id = this.id; id.calls++; id.encrypted = false; id.algId = -1; id.keyId = 0; id.emergency = false; id.alias = ''; } }   // FORK: alias
   /** Frames whose Network ID passed: the mode is named by these. */
   get checked(): number { return this.id.frames; }
 
@@ -110,7 +113,8 @@ export class P25Identity {
   }
 
   private lc(b: Uint8Array): void {
-    const id = this.id, lcf = b[0] & 0x3f, svc = b[2];
+    const id = this.id, svc = b[2];
+    let lcf = b[0] & 0x3f; if (lcf === 0x03 && b[1] > 1) lcf = -1;   // FORK: a manufacturer's 03 is no call between radios (Motorola's announces a patch)
     if (lcf === 0x00 || lcf === 0x03) {
       const src = (b[6] << 16) | (b[7] << 8) | b[8];
       if (id.src && src !== id.src) this.open = false;

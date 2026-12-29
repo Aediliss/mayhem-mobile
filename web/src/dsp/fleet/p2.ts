@@ -390,7 +390,9 @@ export function p2Messages(pdu: Uint8Array): P2Msg[] {
     const b = pdu[i] >> 6, mco = pdu[i] & 0x3f, key = `${b}:${mco}`;
     if (b === 0 && mco === 0) break;   // null information: the rest is fill
     // manufacturer messages (B1 B2 = 2): opcode, manufacturer ID, then the length in octets in the low six bits
-    const len = LEN[key] ?? (b === 2 && i + 2 < pdu.length ? pdu[i + 2] & 0x3f : 0);
+    // FORK: Motorola's abbreviated patch messages carry no length: the voice user (80) is 8 octets, the grant update (83) 7
+    const moto = pdu[i + 1] === 0x90 ? pdu[i] === 0x80 ? 8 : pdu[i] === 0x83 ? 7 : 0 : 0;
+    const len = LEN[key] ?? (moto || (b === 2 && i + 2 < pdu.length ? pdu[i + 2] & 0x3f : 0));
     if (!len || i + len > pdu.length) break;
     out.push({ b, mco, bytes: pdu.subarray(i, i + len), name: NAMES[key] ?? (b === 2 ? 'MANUFACTURER' : `MCO ${b}:${mco.toString(16).toUpperCase().padStart(2, '0')}`) });
     i += len;

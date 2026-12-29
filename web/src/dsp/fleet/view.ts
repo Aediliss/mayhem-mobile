@@ -175,7 +175,7 @@ export interface TgTile {
  * heard; [max] keeps the grid short.
  */
 export function tgTiles(tgs: { key: string; sys: string; tg: number; lastMs: number; grants: number }[],
-  calls: Pick<CallRow, 'sys' | 'tg' | 'group' | 'onAir' | 'encrypted' | 'kind' | 'emergency' | 'startMs' | 'endMs'>[],
+  calls: (Pick<CallRow, 'sys' | 'tg' | 'group' | 'onAir' | 'encrypted' | 'kind' | 'emergency' | 'startMs' | 'endMs'> & Partial<Pick<CallRow, 'patch'>>)[],   // FORK: patch
   prefs: { hold: string; mute: string[] }, now: number, max = 200): TgTile[] {
   const by = new Map<string, TgTile>();
   const tile = (sys: string, tg: number) => {
@@ -189,6 +189,8 @@ export function tgTiles(tgs: { key: string; sys: string; tg: number; lastMs: num
   for (const c of calls) {
     if (c.kind !== 'call' || !c.group || !c.tg) continue;
     const t = tile(c.sys, c.tg);
+    // FORK: a call to a patch is on the air for every talkgroup in it
+    for (const tg of c.patch ?? []) { const p = tile(c.sys, tg); p.live ||= c.onAir; p.lastMs = Math.max(p.lastMs, c.onAir ? now : c.endMs || c.startMs); }
     t.calls++; t.live ||= c.onAir; t.lastMs = Math.max(t.lastMs, c.onAir ? now : c.endMs || c.startMs);
     if (c.emergency && (c.onAir || now - c.endMs < EMERGENCY_PIN_MS)) t.emergency = true;
     const e = enc.get(t.key) ?? [0, 0]; e[1]++; if (c.encrypted) e[0]++; enc.set(t.key, e);

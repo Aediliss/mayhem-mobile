@@ -51,6 +51,8 @@ export interface CallRow {
   decoded: number; badFrames: number;
   /** The talker alias the radio sent (DMR, Motorola P25), or ''. */
   alias: string;
+  /** FORK: the talkgroups patched into the one this call is to (P25, patches.ts), or none. */
+  patch: number[];
 }
 interface Call extends CallRow { grantMs: number; voiceAt: number; audioAt: number; pcm: Float32Array[]; pcmN: number; codecInst: VoiceCodec | null; held: Uint8Array[]; hint: string; said: Said; wait: Float32Array[]; desMi: string; desPos: number; desKs: Uint8Array | null }
 /** What each source on the air said: 1 encrypted, 0 clear, -1 nothing yet; [syncs] the last algorithm IDs read. */
@@ -130,8 +132,18 @@ export class CallTracker {
   constructor(private readonly now: () => number) {}
 
   tgKey = (c: { sys: string; tg: number; group: boolean; src?: number }) => c.group ? `${c.sys}/${c.tg}` : `${c.sys}/u${c.tg}`;
-  muted(c: CallRow): boolean { return this.prefs.mute.includes(this.tgKey(c)) || (!!this.prefs.hold && this.prefs.hold !== this.tgKey(c)); }
-  private label(c: Call): void { c.muted = this.muted(c); c.prio = this.prefs.prio.includes(this.tgKey(c)); c.outside = outsideLock(c, this.prefs.lock); }
+  /** FORK: the talkgroups patched into a talkgroup now (the fleet sets it): a call to the patch is a call to each of them. */
+  patchOf: (sys: string, tg: number) => number[] = () => [];
+  /** FORK: whether a call is to the talkgroup [key], itself or through its patch. */
+  private isTo(c: CallRow, key: string): boolean { return key === this.tgKey(c) || (c.group && c.patch.some(tg => key === `${c.sys}/${tg}`)); }
+  /** FORK: patches changed on [sys]: its calls on the air are labeled again. */
+  patched(sys: string): void { for (const c of this.calls) if (c.onAir && c.sys === sys) this.label(c); }
+  muted(c: CallRow): boolean { return this.prefs.mute.includes(this.tgKey(c)) || (!!this.prefs.hold && !this.isTo(c, this.prefs.hold)); }   // FORK: isTo
+  private label(c: Call): void {
+    // FORK: a call keeps the patch it was heard with, also after the patch is gone
+    if (c.onAir && c.group) { const p = this.patchOf(c.sys, c.tg); if (p.length) c.patch = p; }
+    c.muted = this.muted(c); c.prio = this.prefs.prio.some(k => this.isTo(c, k)); c.outside = outsideLock(c, this.prefs.lock);
+  }
 
   private find(sys: string, hz: number, slot: number, onAir = true): Call | undefined {
     const k = gridKey(hz);
@@ -145,7 +157,7 @@ export class CallTracker {
       key: `${p.sys}|${now}|${p.hz}|${p.slot}|${++this.made}`, sys: p.sys, proto: p.proto, tg: p.tg ?? 0, group: p.group ?? true, src: p.src ?? 0, srcs: p.src ? [p.src] : [], hz: p.hz, slot: p.slot,
       tdma: p.tdma ?? false, encrypted: false, emergency: p.emergency ?? false, startMs: now, lastMs: now, endMs: 0, onAir: true, voiceMs: 0, frames: 0,
       levelDb: 0, peakDb: 0, site: p.site ?? '', codec: p.codec, end: '', muted: false, prio: false, audioMs: 0, lcVerified: false, granted: false, kind: 'call', cwId: '',
-      outside: false, pos: null, sec: 'unknown', secFrom: '', algId: -1, keyId: -1, mi: '', pi: '', audioDb: 0, lpcn: p.lpcn ?? -1, chDerived: p.chDerived ?? false, protectedHint: false, decoded: 0, badFrames: 0, alias: '',
+      outside: false, pos: null, sec: 'unknown', secFrom: '', algId: -1, keyId: -1, mi: '', pi: '', audioDb: 0, lpcn: p.lpcn ?? -1, chDerived: p.chDerived ?? false, protectedHint: false, decoded: 0, badFrames: 0, alias: '', patch: [],
       grantMs: 0, voiceAt: 0, audioAt: 0, pcm: [], pcmN: 0, codecInst: null, held: [], hint: '', wait: [], desMi: '', desPos: 0, desKs: null, said: { grant: -1, lc: -1, syncs: [], from: '', pi: false, emb: -1, history: false, histEnc: false },
     };
     this.label(c);
@@ -193,7 +205,7 @@ export class CallTracker {
   }
   /** A call to this talkgroup or unit is on the air. */
   onAirTo(sys: string, tg: number, group: boolean): boolean { return this.calls.some(c => c.kind === 'call' && c.onAir && c.sys === sys && c.tg === tg && c.group === group); }
-  private addSrc(c: Call, src: number): void { c.src = src; if (!c.srcs.includes(src)) { c.srcs.push(src); if (c.srcs.length > 12) c.srcs.shift(); } }
+  private addSrc(c: Call, src: number): void { if (src && c.src && src !== c.src) c.alias = '';   /* FORK: the last talker's name */ c.src = src; if (!c.srcs.includes(src)) { c.srcs.push(src); if (c.srcs.length > 12) c.srcs.shift(); } }
 
   /** Voice on a channel: a P25 voice frame (180 ms of speech) or a DMR voice burst (60 ms). */
   voice(sys: string, proto: CallProto, hz: number, slot: number, ms: number, now = this.now(), tdma = false): Call {

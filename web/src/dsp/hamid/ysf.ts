@@ -19,10 +19,11 @@
  * ([onVoiceFrame]): V/D mode 1 five 72-bit AMBE+2 frames in the VCHs, V/D mode 2 five 49-bit frames out of each VCH
  * and VeCH (voice.ts), Voice FR five 144-bit full rate frames (two in the sub header after the header). No DOM.
  */
-import { YSF_K, YSF_G, viterbi, golay24Decode, crc16Msb, packMsb, asciiField } from './fec.js';
+import { YSF_K, YSF_G, viterbiSoft, golay24Decode, crc16Msb, packMsb, asciiField } from './fec.js';
 import { parsePositionLine, type Position } from './gps.js';
 import { ysfVd2Voice, type HamVoiceFrame } from './voice.js';
 import { wiresxReply, type WiresX } from './wiresx.js';
+import { WiresxBlocks, wiresxRooms } from './wiresxlist.js';   // FORK
 
 /** Sync symbols of D471C9634D. */
 export const YSF_SYNC = (() => {
@@ -45,16 +46,17 @@ export function parseFich(w: number): YsfFich {
   return { fi: (w >>> 30) & 3, cs: (w >>> 28) & 3, cm: (w >>> 26) & 3, bn: (w >>> 24) & 3, bt: (w >>> 22) & 3, fn: (w >>> 19) & 7, ft: (w >>> 16) & 7, mr: (w >>> 11) & 7, voip: (w >>> 10) & 1, dt: (w >>> 8) & 3, sql: (w >>> 7) & 1, sc: w & 0x7f };
 }
 
-/** Dibits (sent order) of an interleaved, convolutionally coded block with [cols] columns of 20 rows → coded bits. */
-function deinterleave(d: ArrayLike<number>, cols: number): Uint8Array {
-  const n = d.length, bits = new Uint8Array(2 * n);
-  for (let i = 0; i < n; i++) { const v = d[(i % cols) * 20 + Math.floor(i / cols)]; bits[2 * i] = (v >> 1) & 1; bits[2 * i + 1] = v & 1; }
+/** FORK: levels (sent order, outer ones at ±3) of an interleaved, convolutionally coded block with [cols] columns of 20 rows →
+ *  soft coded bits, positive for 0: the first bit of a dibit is the sign, the second whether the level is an outer one. */
+function deinterleave(d: ArrayLike<number>, cols: number): Float32Array {
+  const n = d.length, bits = new Float32Array(2 * n);
+  for (let i = 0; i < n; i++) { const v = d[(i % cols) * 20 + Math.floor(i / cols)]; bits[2 * i] = Math.max(-3, Math.min(3, v)); bits[2 * i + 1] = Math.max(-2, 2 - Math.abs(v)); }
   return bits;
 }
 
-/** 100 FICH dibits → the 32 information bits, or null when Golay or the CRC fails. */
+/** 100 FICH symbols (levels) → the 32 information bits, or null when Golay or the CRC fails. */
 export function decodeFich(d: ArrayLike<number>): number | null {
-  const { bits } = viterbi(deinterleave(d, 5), YSF_K, YSF_G);
+  const { bits } = viterbiSoft(deinterleave(d, 5), YSF_K, YSF_G);
   const out = new Uint8Array(6);
   for (let g = 0; g < 4; g++) {
     let w = 0; for (let i = 0; i < 24; i++) w = (w << 1) | bits[24 * g + i];
@@ -67,10 +69,10 @@ export function decodeFich(d: ArrayLike<number>): number | null {
   return ((out[0] << 24) | (out[1] << 16) | (out[2] << 8) | out[3]) >>> 0;
 }
 
-/** One data unit (180 dibits → 20 bytes, or 100 → 10), de-whitened, or null when the CRC fails. */
+/** One data unit (180 symbols, as levels → 20 bytes, or 100 → 10), de-whitened, or null when the CRC fails. */
 export function decodeUnit(d: ArrayLike<number>): Uint8Array | null {
   const nBytes = d.length === 180 ? 20 : 10, cols = d.length === 180 ? 9 : 5;
-  const { bits } = viterbi(deinterleave(d, cols), YSF_K, YSF_G);
+  const { bits } = viterbiSoft(deinterleave(d, cols), YSF_K, YSF_G);
   const b = packMsb(bits, 0, nBytes + 2);
   if (crc16Msb(b, nBytes) !== ((b[nBytes] << 8) | b[nBytes + 1])) return null;
   const out = b.slice(0, nBytes);
@@ -96,12 +98,12 @@ export class YsfReceiver {
   private readonly ring = new Float64Array(20); private rp = 0;
   private sym: Float64Array | null = null; private sn = 0; private inv = 1;
   private t = 0; private lastSync = -1e9;
-  private dtBytes: (Uint8Array | null)[] = [];
+  private dtBytes: (Uint8Array | null)[] = []; private readonly blocks = new WiresxBlocks();   // FORK: blocks
   syncs = 0;
   readonly id: YsfId = { dest: '', src: '', down: '', up: '', rem: ['', '', '', ''], dgid: -1, sqlOn: false, dt: -1, callMode: -1, route: -1, voip: false, position: null, positionText: '', frames: 0, units: 0, inverted: false, active: false, wires: null };
 
   reset(): void {
-    this.ring.fill(0); this.rp = 0; this.sym = null; this.sn = 0; this.inv = 1; this.t = 0; this.lastSync = -1e9; this.dtBytes = []; this.syncs = 0;
+    this.ring.fill(0); this.rp = 0; this.sym = null; this.sn = 0; this.inv = 1; this.t = 0; this.lastSync = -1e9; this.dtBytes = []; this.syncs = 0; this.blocks.reset();   // FORK: blocks
     Object.assign(this.id, { dest: '', src: '', down: '', up: '', rem: ['', '', '', ''], dgid: -1, sqlOn: false, dt: -1, callMode: -1, route: -1, voip: false, position: null, positionText: '', frames: 0, units: 0, inverted: false, active: false, wires: null });
   }
 
@@ -129,14 +131,14 @@ export class YsfReceiver {
 
   private frame(f: Float64Array): void {
     const d = new Uint8Array(460); for (let i = 0; i < 460; i++) d[i] = slice4(f[i]);
-    const w = decodeFich(d.subarray(0, 100));
+    const w = decodeFich(f.subarray(0, 100));   // FORK: the levels, not the dibits
     if (w === null) return;
     const fi = parseFich(w);
     this.id.frames++; this.id.active = fi.fi !== 2;
     this.id.dgid = fi.sc; this.id.sqlOn = fi.sql === 0; this.id.dt = fi.dt; this.id.callMode = fi.cm; this.id.route = fi.mr; this.id.voip = fi.voip === 1;
     this.onFich(fi);
-    const p = d.subarray(100);
-    const blocks = (first: number) => { const o = new Uint8Array(180); for (let j = 0; j < 5; j++) o.set(p.subarray((2 * j + first) * 36, (2 * j + first) * 36 + 36), 36 * j); return o; };
+    const p = d.subarray(100), lv = f.subarray(100);   // FORK: lv, the levels for the data units
+    const blocks = (first: number) => { const o = new Float64Array(180); for (let j = 0; j < 5; j++) o.set(lv.subarray((2 * j + first) * 36, (2 * j + first) * 36 + 36), 36 * j); return o; };
     if (fi.fi === 0) this.newCall();
     if (fi.fi === 1) this.voice(fi, p);
     if (fi.fi === 0 || fi.fi === 2) {                       // header / terminator: CSD1 in DCH-1, CSD2 in DCH-2
@@ -146,13 +148,16 @@ export class YsfReceiver {
         const u = decodeUnit(blocks(0));
         if (fi.fn <= 2) this.csd(fi.fn + 1, u); else this.data(fi.fn - 3, u);
       } else if (fi.dt === 2) {                            // V/D mode 2: 40-bit DCH pieces, one 10-byte unit
-        const o = new Uint8Array(100); for (let j = 0; j < 5; j++) o.set(p.subarray(72 * j, 72 * j + 20), 20 * j);
+        const o = new Float64Array(100); for (let j = 0; j < 5; j++) o.set(lv.subarray(72 * j, 72 * j + 20), 20 * j);
         this.half(fi.fn, decodeUnit(o));
       } else if (fi.dt === 1) {                            // data full rate: two 20-byte units a frame
         const a = decodeUnit(blocks(0)), b = decodeUnit(blocks(1));
+        // FORK: a message of several blocks (a room list); its later blocks are no data units of the first
+        const m = this.blocks.push(fi, a, b), wx = m && wiresxRooms(m); if (wx) this.id.wires = wx;
+        if (fi.bn > 0) { this.id.units += Number(!!a) + Number(!!b); return; }
         if (fi.fn === 0) { this.csd(1, a); this.csd(2, b); } else if (fi.fn === 1) { this.csd(3, a); this.data(0, b); } else { this.data(2 * fi.fn - 3, a); this.data(2 * fi.fn - 2, b); }
       } else if (fi.dt === 3 && fi.fn === 0) {             // voice full rate: the sub header after the header carries CSD3
-        this.csd(3, decodeUnit(p.subarray(0, 180)));
+        this.csd(3, decodeUnit(lv.subarray(0, 180)));
       }
     }
   }
@@ -195,7 +200,7 @@ export class YsfReceiver {
     let s = '';
     const raw: number[] = [];
     for (let i = 0; i < this.dtBytes.length; i++) { const b = this.dtBytes[i]; if (!b) break; for (const v of b) { raw.push(v); if (v !== 0) s += String.fromCharCode(v); } }
-    const w = wiresxReply(raw); if (w) this.id.wires = w;
+    const w = wiresxReply(raw); if (w && !(w.kind === 'list' && this.id.wires?.rooms)) this.id.wires = w;   // FORK: a list read whole stays
     for (const line of s.split(/[\r\n]+/)) {
       const pos = parsePositionLine(line);
       if (pos) { this.id.position = pos; this.id.positionText = line.trim(); }

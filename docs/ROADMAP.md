@@ -105,6 +105,10 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | | Two-tone sequential receive named: Motorola Quick Call II (reeds, cap code, call kind, group call), GE Type 99 | Midian Electronics tone signaling charts (tables, timings); PGHscanner/qsl.net k3fs QC-II table (cross-check) | facts (frequencies, timings) only; no code copied |
 | [ ] | | GE Star (digital ANI) — **blocked** | the only frame description found is Matthew Kaufman's STAR Encoder/Decoder Library (github.com/atmatthewat/star-encode-decode) | **GPL-2.0-only ✘** ("version 2 of the GNU General Public License", no "or later"; README offers commercial terms on request) · no published spec |
 | [x] | | Alias import (RadioReference CSV / OP25 tags / SDRTrunk XML) → names in Dispatch | file formats only (RadioReference CSV export, OP25 tag TSV, SDRTrunk playlist XML) | no code used; formats implemented from their layout |
+| [x] | ★ | P25 Motorola patches (supergroups) in Dispatch: their calls, the talkgroups in them, and FOLLOW through them | layouts on which OP25, SDRTrunk, DSD-FME and the DM32-nxdn-p25 firmware agree | facts only, no code copied |
+| [x] | | P25 talker names in the low speed data, and Motorola's position link control (06) | RadioFoundry `docs/spec/p25.md` 4.2 and `p25_lsd.c`, through the DM32-nxdn-p25 firmware (`p25-soft-id.patch`) | RadioFoundry MIT ✔ (file headers); firmware GPL-3.0-or-later ✔ (LICENSE) |
+| [x] | | NXDN Type-C direct frequency assignment (DFA) in Dispatch | layouts as SDRTrunk `ChannelAccessInformation`, DSD-FME `nxdn_element.c` and the firmware's `nxdn-trunking.patch` agree | facts only, no code copied |
+| [ ] | | P25 link control words that announce patches on a voice channel (MFID 90, 01 / 03 / 04) | as the patches row | — |
 
 ## Phase 7 — Ham radio digital (extends Ham Radio → DIGITAL)
 
@@ -128,6 +132,7 @@ GPL-2.0-only.** "check" means not verified yet: verify before porting any code; 
 | [x] | | MFSK16 and MFSK32 in Ham Radio → DIGITAL | fldigi src/mfsk/mfsk.cxx, interleave.cxx, mfskvaricode.cxx, src/include/mfsk.h | GPL-3.0-or-later ✔ (file headers) |
 | [x] | | DominoEX and Thor in Ham Radio → DIGITAL | fldigi src/dominoex/dominoex.cxx, dominovar.cxx, src/thor/thor.cxx, thorvaricode.cxx | GPL-3.0-or-later ✔ (file headers) |
 | [x] | | D-STAR slow data + DPRS → Ham Map; Fusion data | JARL spec (already decoded upstream in hamid/dstar.ts, ysf.ts) | spec ✔ |
+| [x] | ★ | Fusion on weak signals (soft-decision Viterbi); WIRES-X room lists of several blocks | the DM32-nxdn-p25 firmware's `ysf-wiresx-directory.patch` for the list; the soft decoder is textbook | firmware GPL-3.0-or-later ✔ (file headers: Jeff Gustafson) |
 | [x] | | HF packet (300 Bd AX.25) in Ham Radio → DIGITAL; KISS / TNC2 out via the export bus | AX.25 2.2; the HF 1600/1800 Hz convention | spec only (Dire Wolf GPL-2.0-or-later: not ported) |
 | [x] | | ARDOP monitor: every frame named; 1-carrier 4FSK frames decoded (ACK/NAK, control, ID, ConReq, Ping, ConAck, PingAck, 4FSK data) — Ham Radio → DIGITAL → ARDOP (see the ARDOP note) | ardopcf (pflarue/ardop) | MIT ✔ (LICENSE: Rick Muething, John Wiseman, Peter LaRue); RS from Simon Rockliff's rrs.c (free with attribution, lib/rockliff/rrs.txt) |
 | [ ] | | ARDOP PSK / QAM data frames (4PSK / 8PSK / 16QAM, 1–8 carriers) and the 600 baud 4FSK frames | ardopcf | MIT ✔ |
@@ -1942,3 +1947,16 @@ for "or later" first.
   Verified: a recording of the 2.4 GHz band fed to the page at the radio's speed. Not done: on a slower device some of the band still goes unheard. **Hardware test:** leave Drones open for 20 s, then open FM in Audio: it plays at once.
 - **JT9: one click hid the stations** (`web/src/dsp/ham/jt9.ts`; `web/test/jt9.test.ts`): a short loud burst (a static crash, or the receiver's AGC coming out of a silence) was one loud time slice in every bin, and the search for stations drowned in it. Such a slice is now brought back to the usual level first.
   Verified: WSJT-X's sample played through AUDIO IN reads 5 of its 7 stations, where it read 2 (the two weakest are lost in the receiver, before the decoder). **Hardware test:** JT9 on 40 m or 20 m on an evening with static: stations still show, next to WSJT-X on the same antenna if possible.
+- **From the DM32-nxdn-p25 radio firmware** (github.com/donttellmeimcute/DM32-nxdn-p25, read December 2026 for what this app lacked). Most of its modes were already here. Left out: transmitting, the radio's own menus, its codeplug editor and
+  flasher, and everything about encryption keys. What came over:
+  - **P25 patches** (`web/src/dsp/fleet/patches.ts`, `tsbk.ts`, `calls.ts`, `fleet.ts`; `web/test/p25-patches.test.ts`): a call to a Motorola patch was logged as an unknown manufacturer block and never followed. It is now a call like any other, says which
+    talkgroups are patched into it, lights their tiles, and is heard when one of them is followed or has priority. A patch not announced for 30 s is forgotten. Phase 1 trunking blocks and Phase 2 MAC messages. Verified: made-up messages from the layouts.
+    **Hardware test:** on a Motorola P25 system, FOLLOW a talkgroup while dispatchers have it patched: the patch's calls play and its card reads "patch of ...".
+  - **P25 names and positions** (`p25lsd.ts`, `p25data.ts`, `ham/p25.ts`; `web/test/p25-names.test.ts`): eight characters some radios repeat under their voice, and Motorola's position word. In HAM+ and Dispatch. The check octets match RadioFoundry's two
+    published examples; the rest is made-up signals. **Hardware test:** a hotspot or repeater with radios that send a name.
+  - **Two P25 faults found on the way** (same tests): Dispatch dropped a voice frame (0.18 s of speech) whenever 24 symbols of voice looked roughly like a frame sync, which on made-up voice lost 3 to 5 frames of every 100 (now under 1); and a manufacturer's link control was read as if
+    it were the call's own, which could show ENCRYPTED, an emergency, or a call between two radios that never was. **Hardware test:** P25 Phase 1 voice in Dispatch has fewer short dropouts.
+  - **NXDN sites that name frequencies** (`nxdndfa.ts`; `web/test/nxdn-dfa.test.ts`): a grant carries the frequency itself, so its call is followed from the first one, with nothing to learn. Verified: the firmware's test values and made-up messages. The sources disagree on
+    one of the base codes (450 or 750 MHz); the control channel's own band decides. **Hardware test:** an NXDN Type-C site whose line in SYSTEMS says it names frequencies.
+  - **Fusion** (`hamid/ysf.ts`, `fec.ts`, `wiresxlist.ts`; `web/test/ysf-weak.test.ts`): the decoder weighs how sure each symbol is. On made-up signals at one noise level 395 of 400 data units read, before 130, a gain of about 2.5 dB; noise alone still reads as nothing.
+    A WIRES-X node's room list is put together from its up to four blocks and shown in HAM+. **Hardware test:** a distant Fusion repeater names its talkers more often; ask a WIRES-X node for its room list near the receiver.
