@@ -105,6 +105,9 @@ export class Jt9Decoder implements DigitalDecoder {
     const meds = Float32Array.from({ length: W }, (_, b) => Float32Array.from(P, r => r[b]).sort()[P.length >> 1]);
     const typical = Float32Array.from(meds).sort()[W >> 1] || 1e-20;
     for (let b = 0; b < W; b++) { const m = meds[b]; for (const r of P) r[b] = m > 1e-3 * typical ? r[b] / m : 0; }
+    // a click or burst across the whole band (a static crash, or the receiver's AGC coming out of a silence) is one loud
+    // time slice in every bin and hid the stations from the search: such a slice is brought back to the usual level
+    for (const r of P) { const m = Float32Array.from(r).sort()[W >> 1]; if (m > 3) for (let b = 0; b < W; b++) r[b] /= m; }
     // sync: the sync tone on in the 16 sync symbols, off (data tones are above it) in the 69 others
     const lag0 = Math.round((1 - 2.5) * FS / HALF), lag1 = Math.round((1 + 5) * FS / HALF);
     const best = new Float32Array(W), bestLag = new Int32Array(W);

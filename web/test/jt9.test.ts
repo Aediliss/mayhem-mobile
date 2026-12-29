@@ -33,6 +33,16 @@ test('three stations (−10, −18, −24 dB) decode with frequency, DT and SNR;
   assert.deepEqual(n.decodeBuffer(slot([], 7)), []);
 });
 
+test('a short loud burst in the slot (a static crash) hides no station', () => {
+  const sigs = [{ msg: 'CQ K1ABC FN42', hz: 900, dt: 0, snr: -10 }, { msg: 'K1ABC W9XYZ -15', hz: 1400, dt: 0.5, snr: -14 }, { msg: 'W9XYZ K1ABC RRR', hz: 2100, dt: -0.4, snr: -18 }];
+  for (const at of [12, 30, 52.7]) {
+    const x = slot(sigs); let s = 5;
+    for (let k = 0; k < 0.15 * FS; k++) { s = (s * 1664525 + 1013904223) >>> 0; x[Math.floor(at * FS) + k] += 5 * (s / 2 ** 31 - 1); }
+    const d = new Jt9Decoder(); d.budgetMs = 60_000;
+    assert.deepEqual(d.decodeBuffer(x).map(g => g.text).sort(), sigs.map(g => g.msg).sort(), `burst at ${at} s`);
+  }
+});
+
 // fixtures/wsjtx-jt9-130418_1742-4000sps.wav: WSJT-X's samples/JT9/130418_1742.wav (WSJT-X, GPL-3.0; real off-air 20 m
 // JT9), resampled from 12 kHz to 4000 Hz (every station in it is below 1.6 kHz), the first 53 s. Source:
 // https://sourceforge.net/p/wsjt/wsjtx/ (samples/JT9).

@@ -36,6 +36,9 @@ export class LinkPrinter {
   onBurst: (b: LoraBurst) => void = () => undefined;
   private readonly N = 256; private readonly floor: Float32Array; private frames = 0;
   private acc = new Float32Array(512); private fill = 0;
+  /** Worked in place: at 15.36 MS/s there are 60 000 frames a second, and making these afresh cost more than the radio leaves. */
+  private readonly re = new Float32Array(256); private readonly im = new Float32Array(256); private readonly pw = new Float32Array(256); private readonly tmp = new Float32Array(256);
+  private readonly win = Float64Array.from({ length: 256 }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / 256));
   /** The burst being followed: its peak frequencies (Hz from centre) frame by frame. */
   private cur: { start: number; last: number; peaks: number[] } | null = null;
   constructor(readonly fs: number, public centreHz: number) { this.floor = new Float32Array(this.N); }
@@ -47,12 +50,12 @@ export class LinkPrinter {
     }
   }
   private frame(): void {
-    const N = this.N, re = new Float32Array(N), im = new Float32Array(N);
-    for (let i = 0; i < N; i++) { const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N); re[i] = this.acc[2 * i] * w; im[i] = this.acc[2 * i + 1] * w; }
+    const N = this.N, { re, im, pw, win } = this;
+    for (let i = 0; i < N; i++) { const w = win[i]; re[i] = this.acc[2 * i] * w; im[i] = this.acc[2 * i + 1] * w; }
     fftInPlace(re, im, false);
     // the frame's noise: its median bin (a chirp fills one or two bins, so the median stays at the noise)
-    const pw = new Float32Array(N); for (let k = 0; k < N; k++) pw[k] = re[k] * re[k] + im[k] * im[k];
-    const med = Float32Array.from(pw).sort()[N >> 1] || 1e-9, thr = 25 * Math.max(med, this.floor[0] * 0.5);
+    for (let k = 0; k < N; k++) pw[k] = re[k] * re[k] + im[k] * im[k];
+    const med = this.median() || 1e-9, thr = 25 * Math.max(med, this.floor[0] * 0.5);
     this.floor[0] = this.frames ? this.floor[0] + 0.01 * (med - this.floor[0]) : med;   // a slow noise level as a lower bound
     let best = -1, bv = 0;
     for (let k = 0; k < N; k++) if (pw[k] > thr && pw[k] > bv) { bv = pw[k]; best = k; }
@@ -61,6 +64,17 @@ export class LinkPrinter {
     const hz = ((best + N / 2) % N - N / 2) * this.fs / N;
     if (!this.cur || t - this.cur.last > 3) { if (this.cur) this.finish(); this.cur = { start: t, last: t, peaks: [] }; }
     this.cur.last = t; this.cur.peaks.push(hz);
+  }
+  /** The middle of the sorted bins (what sorting them all gives), by quickselect. */
+  private median(): number {
+    const a = this.tmp, k = this.N >> 1; a.set(this.pw);
+    let l = 0, h = this.N - 1;
+    while (l < h) {
+      const p = a[(l + h) >> 1]; let i = l, j = h;
+      while (i <= j) { while (a[i] < p) i++; while (a[j] > p) j--; if (i <= j) { const t = a[i]; a[i++] = a[j]; a[j--] = t; } }
+      if (k <= j) h = j; else if (k >= i) l = i; else break;
+    }
+    return a[k];
   }
   private finish(): void {
     const c = this.cur; this.cur = null;
