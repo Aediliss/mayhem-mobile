@@ -658,7 +658,8 @@ self.onmessage = (e: MessageEvent) => {
       if (meter && meter.push(b)) { post({ type: 'measured', ...(meter.result() ?? { offsetHz: NaN, snrDb: 0 }) }); meter = null; }
       // only LoRa queues (its channels catch up in bursts); every other app processes each buffer as it arrives,
       // exactly as before the queue existed
-      if (processor !== lora && queue.length === 0) { process(b); if (m.ack) post({ type: 'iqAck' }); break; }   // FORK: ack paces fileradio.ts
+      // FORK: Drones queues too: a slower device cannot keep up with its 15.36 MS/s, and the backlog held up the app opened next
+      if (processor !== lora && processor !== droneid /* FORK */ && queue.length === 0) { process(b); if (m.ack) post({ type: 'iqAck' }); break; }   // FORK: ack paces fileradio.ts
       const cap = Math.max(8, Math.min(QUEUE_MAX, Math.ceil(0.2 * rate * 2 / Math.max(b.length, 1))));
       // the oldest buffer dropped is the next the scanner would have taken: a gap right there
       while (queue.length >= cap) { const d = queue.shift()!; if (ackAfter.delete(d)) post({ type: 'iqAck' }); if (processor === lora) lora.gap(0); }   // FORK: never strand an ack
@@ -668,8 +669,9 @@ self.onmessage = (e: MessageEvent) => {
     // samples the radio sent never arrived, `back` samples before the newest one sent here
     case 'gap': if (processor === lora) lora.gap((m.back as number) - queuedSamples(), m.slack as number); if (processor === adsb) adsb.gap(m.lost as number);   /* FORK: MLAT clock */ recorder.gap(m.lost as number);   /* FORK */ break;
     case 'config':
-      if (processor === lora && typeof m.rate === 'number' && m.rate !== rate) dropQueued();
+      if ((processor === lora || processor === droneid /* FORK */) && typeof m.rate === 'number' && m.rate !== rate) dropQueued();
       if (processor === lora && typeof m.centreHz === 'number' && m.centreHz !== centreHz) { dropQueued(); lora.gap(0); }
+      if (processor === droneid && typeof m.centreHz === 'number' && m.centreHz !== centreHz) dropQueued();   // FORK
       if (typeof m.rate === 'number') rate = m.rate;
       if (typeof m.specBins === 'number') setSpecBins(m.specBins);
       if (typeof m.rate === 'number' || typeof m.centreHz === 'number') recorder.moved(typeof m.centreHz === 'number' ? m.centreHz : centreHz, rate);   // FORK: a recording is of one frequency and rate
@@ -687,7 +689,7 @@ self.onmessage = (e: MessageEvent) => {
       break;
     case 'scanWatch': scanWatch = { id: m.id as number, chans: m.chans as { hz: number; mode: string }[] }; break;   // FORK: SCAN
     case 'audioPort': audioPort = m.port as MessagePort; break;
-    case 'app': demodHold = false; if (m.app !== 'js8') js8On = false; processor = makeProcessor(m.app as string, m); break;
+    case 'app': if (processor === droneid) dropQueued(); /* FORK: the next app must not hear the drone band */ demodHold = false; if (m.app !== 'js8') js8On = false; processor = makeProcessor(m.app as string, m); break;
     case 'geo': adsb.ref = { lat: m.lat as number, lon: m.lon as number }; fleet.setRef(m.lat as number, m.lon as number); break;
     case 'fleetRef': fleet.setRef(m.lat as number, m.lon as number); break;
     case 'fleet':

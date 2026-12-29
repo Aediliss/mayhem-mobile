@@ -82,3 +82,31 @@ test('digital video (OFDM): carrier spacing and symbol time measured; noise is n
   assert.ok(o.bwMHz > 8 && o.bwMHz < 10.5, `${o.bwMHz} MHz`);
   assert.equal(lookForOfdm(new Float32Array(2 * 65536).map(() => mb()), FS), null);
 });
+
+/** The frame step as first written, plainly: its own arrays every time, the median by sorting. */
+function plainFrame(this: Record<string, any>): void {
+  const N = this.N, re = new Float32Array(N), im = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N); re[i] = this.acc[2 * i] * w; im[i] = this.acc[2 * i + 1] * w; }
+  fftInPlace(re, im, false);
+  const pw = new Float32Array(N); for (let k = 0; k < N; k++) pw[k] = re[k] * re[k] + im[k] * im[k];
+  const med = Float32Array.from(pw).sort()[N >> 1] || 1e-9, thr = 25 * Math.max(med, this.floor[0] * 0.5);
+  this.floor[0] = this.frames ? this.floor[0] + 0.01 * (med - this.floor[0]) : med;
+  let best = -1, bv = 0;
+  for (let k = 0; k < N; k++) if (pw[k] > thr && pw[k] > bv) { bv = pw[k]; best = k; }
+  const t = this.frames++;
+  if (best < 0) { if (this.cur && t - this.cur.last > 3) this.finish(); return; }
+  const hz = ((best + N / 2) % N - N / 2) * this.fs / N;
+  if (!this.cur || t - this.cur.last > 3) { if (this.cur) this.finish(); this.cur = { start: t, last: t, peaks: [] }; }
+  this.cur.last = t; this.cur.peaks.push(hz);
+}
+
+test('the fast frame step finds exactly what the plain one does', () => {
+  const iq = link({ centre: 2440e6, start: 2400.4e6, step: 1e6, count: 80, bw: 812_500, sf: 6, ivUs: 4000, secs: 0.3 });
+  const listen = (plain: boolean) => {
+    const lp = new LinkPrinter(FS, 2440e6), out: unknown[] = []; lp.onBurst = b => out.push(b);
+    if (plain) (lp as unknown as { frame: unknown }).frame = plainFrame;
+    lp.push(iq); return out;
+  };
+  const fast = listen(false);
+  assert.ok(fast.length >= 5, `${fast.length} packets`); assert.deepEqual(fast, listen(true));
+});
