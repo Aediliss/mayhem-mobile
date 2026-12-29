@@ -7,12 +7,17 @@
  * byte 70). A 0x03 byte ends the data, and the byte after it is the sum of all the bytes before it. No DOM.
  */
 import { asciiField } from './fec.js';
+import type { WiresRoom } from './wiresxlist.js';   // FORK
 
-export interface WiresX { kind: 'node' | 'connect' | 'disconnect' | 'list'; nodeId: string; node: string; name: string; roomId: string; room: string; count: string; description: string }
+export interface WiresX { kind: 'node' | 'connect' | 'disconnect' | 'list'; nodeId: string; node: string; name: string; roomId: string; room: string; count: string; description: string;
+  /** FORK: a room list (wiresxlist.ts): the rooms of this page, and how many the node has or found. */
+  rooms?: WiresRoom[]; total?: number }
 
 /** The data units of a reply, joined → the reply, or null when they do not hold a whole one with a good sum. */
 export function wiresxReply(b: ArrayLike<number>): WiresX | null {
-  if (b.length < 36 || b[1] !== 0x5d || b[3] !== 0x5f || b[4] !== 0x26) return null;
+  // FORK: a node's own information (51) also comes from models other than 26 (then only in its full 127 octets)
+  const model = b[4] === 0x26 || (b[2] === 0x51 && b[127] === 0x03);
+  if (b.length < 36 || b[1] !== 0x5d || b[3] !== 0x5f || !model) return null;
   const cmd = b[2];
   if (cmd !== 0x51 && cmd !== 0x41 && cmd !== 0x46) return null;
   // the end marker: the first 0x03 at or after the fixed fields whose next byte is the sum of all before it
@@ -22,7 +27,7 @@ export function wiresxReply(b: ArrayLike<number>): WiresX | null {
     if ((b[e] & 255) === 0x03 && (sum & 255) === (b[e + 1] & 255)) { sumOk = true; break; }
   }
   if (!sumOk) return null;
-  const inRoom = b[35] === 0x33 && b.length >= 84;          // status '3': connected
+  const inRoom = (b[35] === 0x33 || (cmd === 0x51 && b[35] === 0x35)) && b.length >= 84;   // status '3': connected; FORK: '5' in its own information: linked
   const kind = cmd === 0x51 ? 'node' : cmd === 0x46 ? 'list' : inRoom ? 'connect' : 'disconnect';
   return {
     kind, nodeId: asciiField(b, 5, 5), node: asciiField(b, 10, 10), name: asciiField(b, 20, 14),

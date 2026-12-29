@@ -131,6 +131,10 @@ export const CREDITS: [boolean, string][] = [
   [false, "Band conditions: GloTEC and D-RAP by NOAA's Space Weather Prediction Center (US Government work, public domain)"],   // FORK
   [false, "Magnetic declination: the World Magnetic Model 2025 by NOAA NCEI and the British Geological Survey (coefficients: US Government work, public domain)"],
   [false, "ESP32 watcher after ESPARGOS's esp-sdr firmware and esp-web-sdr viewer (GPL-3.0: the serial protocol, the start-up order of each board, the spectrum frames and their dB scale)"],
+  // FORK: from the DM32-nxdn-p25 radio firmware
+  [false, "P25 talker names in the low speed data: the format as RadioFoundry learned it from the air (MIT: The RadioFoundry Authors), found through the DM32-nxdn-p25 radio firmware by lyra XE1POC (GPL-3.0-or-later)"],
+  [false, "P25 Motorola patches and positions, NXDN direct frequencies: message layouts as OP25, SDRTrunk (Dennis Sheirer), DSD-FME (lwvmobile) and the DM32-nxdn-p25 radio firmware read them (no code used)"],
+  [false, "WIRES-X room lists after the directory reader for the DM32-nxdn-p25 radio firmware (GPL-3.0-or-later: Jeff Gustafson; reply compatibility 9V1BF)"],
   // FORK: the Firmware tool's SD card copy
   [false, "SD card copy: PortaPack Mayhem's USB serial shell by Bernd Herzog and the Mayhem contributors (GPL-2.0-or-later, the commands and their answers), over ChibiOS's shell by Giovanni Di Sirio (Apache-2.0)"],
   // FORK: the iPhone app's HackRF

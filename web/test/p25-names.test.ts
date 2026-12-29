@@ -20,7 +20,7 @@ const stream = (m: number[], n: number, at = 0) => Array.from({ length: n }, (_,
 const over = (o: number[], lc: ArrayLike<number> = groupLc(1201, 7001)) => { const d: number[] = []; for (let i = 0; i + 1 < o.length; i += 2) d.push(...ldu(NAC, (i / 2) % 2 === 0, [o[i], o[i + 1]], lc)); return d; };
 const push = (p: P25Identity, d: number[]) => { for (const x of d) p.pushSymbol(levelOf(x)); };
 
-test('the check octets match two messages heard on the air', () => {
+test('the check octets match the two examples RadioFoundry publishes', () => {
   assert.deepEqual(lsdNameCheck(Array.from('N0CALL  ', c => c.charCodeAt(0))), [0x63, 0xb7]);
   assert.deepEqual(lsdNameCheck(new Array(8).fill(0x20)), [0x81, 0xfa]);
 });

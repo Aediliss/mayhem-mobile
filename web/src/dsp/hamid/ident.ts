@@ -116,6 +116,7 @@ export function identOf(s: HamIdSnap): HamIdent | null {
       id.callsign = y.src.trim(); id.dest = y.dest.trim(); id.repeater = y.down.trim(); id.code = y.dgid;
       if (s.internet) id.network = `WIRES-X ${s.internet.node}${s.internet.id ? ' ' + s.internet.id : ''}`.trim();
       if (y.wires) { if (y.wires.room) id.network = `WIRES-X ${y.wires.room}`; id.text = y.wires.name || y.wires.description; }
+      if (y.wires?.rooms) id.text = roomsText(y.wires.rooms, y.wires.total ?? 0);   // FORK: a room list
       id.activity = 'voice';
       break;
     }
@@ -160,6 +161,12 @@ export function identOf(s: HamIdSnap): HamIdent | null {
   return id;
 }
 
+/** FORK: a WIRES-X room list in one line: how many, then the first six by name and number. */
+function roomsText(rooms: { id: string; name: string }[], total: number): string {
+  if (!rooms.length) return 'no rooms';
+  const more = rooms.length - 6;
+  return `rooms ${rooms.length} of ${total}: ${rooms.slice(0, 6).map(r => `${r.name} ${r.id}`).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+}
 /** Who is talking, as the signal says it: the callsign, else the alias, else the radio ID; '' when unknown. */
 export function identWho(id: HamIdent): string {
   return id.callsign || id.alias || (id.radioId ? String(id.radioId) : '');
