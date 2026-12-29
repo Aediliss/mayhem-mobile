@@ -181,6 +181,7 @@ import { CB_NAMER, CB_CLAR_MAX, cbBoardHtml, cbCardHtml, cbHeadHtml, cbHeatHtml,
 import type { GmrsSnap } from './dsp/gmrs/engine.js';
 import { GMRS_RATE, MURS_RATE, NARROW_RATE, centerOf as gmrsCenter, type GmrsBand } from './dsp/gmrs/plan.js';
 import { GMRS_NAMER, gmrsBandsHtml, gmrsBoardHtml, gmrsCallsHtml, gmrsCardHtml, gmrsChanTitle, gmrsHeadHtml, gmrsHeatHtml, gmrsListenHtml, gmrsLogHtml, gmrsTilesHtml } from './gmrs-ui.js';
+import { patchText } from './dsp/fleet/patches.js';   // FORK
 import { secText, algName, SEC_FROM, posText, onAirOrder, nowPlaying, callWho, unnamedQuiet, trackStats, sparkSvg, tgTiles, followTap, listenText, protoLabel, activityBuckets, encShare, agoShort, distBearing as flDistBearing, distText, tgText, chanWord } from './dsp/fleet/view.js';
 import { enteredPlan } from './dsp/fleet/smartnet.js';
 import { NAMES_KEY, mergeNames, namesFrom, parseTgCsv, setTgName, tgLabel, tgName as tgNameOf, type TgNames } from './dsp/fleet/names.js';
@@ -10122,7 +10123,9 @@ function dispatchAudioNote(c: FleetCall, codecs: string[]): string {
 /** FORK: an imported unit name (Settings → ALIASES), or ''. Talkgroup names are upstream's (flTgName). */
 const flAlias = (sys: string, group: boolean, id: number) => aliasBook.name(sys, group ? 'tg' : 'unit', id);
 /** Who a call is to, with the talkgroup's name when it has one. */
-const dispatchWho = (c: FleetCall) => callWho(c, c.group ? flTgName(c.sys, c.tg) : '');
+const dispatchWho = (c: FleetCall) => callWho(c, c.group ? flTgName(c.sys, c.tg) : '') + (c.patch?.length ? ` · ${dispatchPatch(c)}` : '');   // FORK: the patch
+/** FORK: the talkgroups a patch call reaches, by name where they have one: 'patch of FIRE DISPATCH, TG 102', or ''. */
+const dispatchPatch = (c: FleetCall) => patchText(c.patch ?? [], tg => flTgName(c.sys, tg) || `TG ${tg}`);
 /**
  * A call's agency, as true data: the Agency Atlas candidate pinned to its system, else the best match for its system,
  * or for a call with no system, its own frequency. The listener's own name for the agency rides along as [own],
@@ -10205,7 +10208,7 @@ function dispatchOnAirCard(c: FleetCall, s: FleetSnap, now: number): string {
   return `<div class="fl-air ${fresh ? 'fresh' : ''} ${blink ? 'blink' : ''} ${c.emergency ? 'emerg' : ''} ${c.encrypted ? 'enc' : ''} ${c.muted ? 'muted' : ''} ${c.outside ? 'out' : ''} ${c.prio ? 'prio' : ''} ${playing ? 'playing' : ''} ${ended ? 'ended' : ''} ${ag?.kind === 'ps' ? 'ps' : ''}" data-flkey="${esc(c.key)}" style="--sys:${col}">`
     + `<div class="fl-air-h"><span class="fl-onbadge"><i></i>${badge}</span><span class="fl-proto">${protoLabel(c.proto, c.tdma)}</span>${c.emergency && ended ? flPill(`EMERGENCY · ${fleetAgoText(now - c.endMs)}`, 'red') : ''}${dispatchSec(c)}<span class="fl-air-t">${flDur((ended ? c.endMs : now) - c.startMs)}</span></div>`
     // WHO on the left and TALKER, WHERE on the right on a wide screen; one column on a phone
-    + `<div class="fl-air-m"><div class="fl-air-w"><div class="fl-who"><b class="fl-who-tg" data-flsel="${sel}">${esc(callWho(c))}</b>${mine(tgOwn)}</div>${agLine}</div>`
+    + `<div class="fl-air-m"><div class="fl-air-w"><div class="fl-who"><b class="fl-who-tg" data-flsel="${sel}">${esc(callWho(c))}</b>${mine(tgOwn)}${c.patch?.length ? `<span class="fl-patch">${esc(dispatchPatch(c))}</span>` : ''}</div>${agLine}</div>`
     + `<div class="fl-air-w"><div class="fl-air-r"><small>TALKER</small><span class="fl-talk">${talker}</span></div>`
     + `<div class="fl-air-r"><small>WHERE</small><span class="fl-where">${where} · ${ch}${following ? ' · FOLLOWING' : ''}${away}</span>${car ? flIdChip(car.callsign, now - car.callsignMs, car.hz) : ''}</div></div></div>`
     + dispatchPosChip(c, true) + dispatchSecLine(c) + vu
@@ -10330,7 +10333,8 @@ function fleetDetail(snap: FleetSnap | null, now: number): string {
     return `<div class="flc">${head(dispatchWho(c), 'CALL', [sys ? fleetSysTitle(sys) : c.sys, c.site ? `SITE ${c.site}` : ''].filter(Boolean).join(' · ') || c.proto, c.sys ? fleetColor(c.sys) : 'var(--muted)', chips, play)}<div class="flc-grid">`
       + sec('CALL', kv([['STARTED', `${d.toLocaleDateString()} ${fleetClock(c.startMs)}`], ['ENDED', !c.onAir && c.endMs ? `${fleetClock(c.endMs)}${c.end ? ` · ${c.end}` : ''}` : ''], ['LENGTH', flDur((c.onAir ? now : c.endMs) - c.startMs)],
         ['VOICE', c.voiceMs ? `${(c.voiceMs / 1000).toFixed(1)} s · ${c.frames} frames` : ''], ['PROTOCOL', protoLabel(c.proto, c.tdma)], ['FREQUENCY', c.hz ? `${fleetMhz(c.hz)} MHz` : ''], ['SLOT', c.tdma || c.proto === 'DMR' ? `${c.slot + 1}` : ''],
-        ['AGENCY', ag?.name || ag?.own || ''], [c.group ? 'TALKGROUP' : 'UNIT CALLED', c.tg ? `${tgText(c.sys, c.tg)} · ${hex(c.tg, 4)}` : 'not sent'], ['TALKGROUP NAME', c.group && c.tg ? flTgName(c.sys, c.tg) : ''],
+        ['AGENCY', ag?.name || ag?.own || ''], [c.group ? 'TALKGROUP' : 'UNIT CALLED', c.tg ? `${tgText(c.sys, c.tg)} · ${hex(c.tg, 4)}` : 'not sent'], ['TALKGROUP NAME', c.group && c.tg ? flTgName(c.sys, c.tg) : ''], ['PATCHED TALKGROUPS', (c.patch ?? []).map(tg => flTgName(c.sys, tg) ? `${flTgName(c.sys, tg)} (${tg})` : `${tg}`).join(', ')],   // FORK: patch
+       
         ['TALKER', talkerText(c, s)], ['UNITS HEARD', c.srcs.length > 1 ? c.srcs.join(', ') : ''], ['WHERE', c.pos ? posText(c.pos, dispatchMe()) : ''], ['AUDIO', c.audioMs ? `${flDur(c.audioMs)} kept` : c.encrypted ? 'encrypted, not played' : 'none decoded'], ['RECORDED', r ? (r.audioMs ? `yes · ${r.audio}` : 'yes, no audio') : '']]), true)
       + sec('SECURITY AS SENT', kv([['STATE', secText(c) || (c.encrypted ? 'ENCRYPTED' : 'CLEAR')], ['ALGORITHM', c.algId >= 0 ? `${algName(c.algId)} · ALGID ${hex(c.algId, 2)}` : ''], ['KEY ID', hex(c.keyId, 4)],
         ['MESSAGE INDICATOR', c.mi ? c.mi.toUpperCase() : ''], ['DES BLOCK PAIR', c.algId === 0x81 && c.mi && c.mi.length >= 16 ? `${c.mi.substring(0, 8).toUpperCase()} · ${c.mi.substring(8, 16).toUpperCase()}` : ''],

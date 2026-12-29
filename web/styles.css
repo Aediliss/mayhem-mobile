@@ -4926,6 +4926,8 @@ main#view.view.launcher .launch-side.fl-side { display: block; overflow: visible
 .fl-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
 .fl-who-tg { font-size: 26px; line-height: 1.1; font-weight: 900; letter-spacing: 1px; color: var(--ink); cursor: pointer; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .fl-air.emerg .fl-who-tg { color: var(--danger); }
+/* FORK: the talkgroups a patch call reaches */
+.fl-patch { flex-basis: 100%; font-size: 13px; font-weight: 700; color: var(--muted); overflow-wrap: anywhere; }
 .fl-mine { display: inline-flex; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
 .fl-mine small { font-size: 8px; font-weight: 800; letter-spacing: 1.5px; color: var(--muted); white-space: nowrap; }
 .fl-who-ag { --ag: var(--sys); display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0; font-size: 13px; }

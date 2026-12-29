@@ -181,9 +181,12 @@ const GPS_LC: Record<number, string> = { 0xa4: 'HARRIS', 0x90: 'MOTOROLA' };
 /** A vendor GPS link control (its 9 octets), for the talker [unit]; null for any other. */
 export function p25GpsLc(b: ArrayLike<number>, unit: number): UnitData | null {
   const vendor = GPS_LC[b[1]];
-  if (!vendor || (b[0] & 0x3f) !== 0x2a || (b[0] & 0x80)) return null;
+  // FORK: Motorola's own position word is 06, an octet later than 2A: a flags octet, then latitude and longitude
+  // (SDRTrunk, DSD-FME and the DM32-nxdn-p25 radio firmware agree)
+  const at = b[1] === 0x90 && (b[0] & 0x3f) === 0x06 ? 3 : 2;
+  if (!vendor || (at === 2 && (b[0] & 0x3f) !== 0x2a) || (b[0] & 0x80)) return null;
   const s24 = (i: number) => { const v = (b[i] << 16) | (b[i + 1] << 8) | b[i + 2]; return v & 0x800000 ? v - 0x1000000 : v; };
-  const lat = s24(2) * 90 / 8388608, lon = s24(5) * 180 / 8388608;
+  const lat = s24(at) * 90 / 8388608, lon = s24(at + 3) * 180 / 8388608;
   if ((lat === 0 && lon === 0) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   const position: UnitPos = { lat, lon, source: `${vendor.toLowerCase()}-lc` }, h = hex(b, 0, 9).toUpperCase();
   return { proto: 'P25', unit, kind: 'GPS', name: `${vendor} GPS`, line: `${vendor} GPS · UNIT ${unit || '?'} · ${posText(position)}`, hex: h, position };

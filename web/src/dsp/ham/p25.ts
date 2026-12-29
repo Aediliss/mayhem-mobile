@@ -15,6 +15,8 @@
  * talkgroup and the radio ID.
  */
 
+import { LsdName, lsdOctet } from '../fleet/p25lsd.js';   // FORK
+
 /** One decoded frame's worth of what the UI wants to show. */
 export interface P25Status {
   locked: boolean;
@@ -174,6 +176,9 @@ export class P25Decoder {
   onHdu: (h: P25EncSync & { mfid: number; tg: number }) => void = () => undefined;
   /** The 72 bits (9 octets) of an LDU1's link control, once its Reed-Solomon code passed. */
   onLc: (lc: Uint8Array) => void = () => undefined;
+  /** FORK: the talker's name, each time the low speed data of the voice frames completes a good copy of it. */
+  onName: (name: string) => void = () => undefined;
+  private readonly lsd = new LsdName();   // FORK
 
   private nac = -1; private duid = -1;
   private frameName = ''; private tg = 0; private src = 0; private enc = false; private emerg = false; private lcf = 0;
@@ -191,7 +196,7 @@ export class P25Decoder {
 
   reset(): void {
     this.nac = -1; this.duid = -1; this.frameName = ''; this.tg = 0; this.src = 0; this.enc = false; this.emerg = false;
-    this.lcf = 0; this.frames = 0; this.errs = 0; this.nacVotes.clear();
+    this.lcf = 0; this.frames = 0; this.errs = 0; this.nacVotes.clear(); this.lsd.reset();   // FORK: lsd
     this.idle();
   }
 
@@ -282,6 +287,7 @@ export class P25Decoder {
     if (v.size > 8) v.clear();
     this.nac = nac; this.duid = duid; this.frames++; this.lastAt = now;
     this.frameName = DUID_NAME[duid];
+    if (duid !== 0x5 && duid !== 0xa) this.lsd.reset();   // FORK: a header or a terminator: another transmission
     const body = DUID_SYMBOLS[duid] - 56;              // 24 sync + 32 NID already accounted for
     if (body <= 0) { this.report(); this.expectNext(); return; }
     this.want = body; this.state = 'body';
@@ -311,10 +317,13 @@ export class P25Decoder {
     const takeLc = () => { for (let i = 0; i < 20; i++) lc.push(this.info[at + i]); at += 20; };
     takeVoice(); takeVoice();
     for (let k = 0; k < 6; k++) { takeLc(); takeVoice(); }
+    // FORK: the low speed data, two octets of 16 bits each, may spell the talker's name
+    const name = this.lsd.push(this.duid, lsdOctet(this.bits(2 * at, 16)), lsdOctet(this.bits(2 * at + 16, 16)));
     at += 16;                                           // low speed data
     takeVoice();
     if (this.duid === 0x5) this.decodeLc(lc);
     else this.decodeEs(lc);
+    if (name) this.onName(name);   // FORK: after the link control, which says whose it is
   }
 
   /** 24 hex words, each a Hamming (10,6) code word of five dibits; [bad] counts the words past correcting. */
@@ -382,12 +391,14 @@ export class P25Decoder {
     const f = (from: number, count: number) => { let v = 0; for (let i = 0; i < count; i++) v = v * 2 + bit(from + i); return v; };
     // Octet 0 is a protect flag, a standard-manufacturer flag and then the six-bit opcode.
     const lcf = f(2, 6), svc = f(16, 8);
-    this.lcf = lcf;
-    this.enc = bit(0) === 1 || (svc & 0x40) !== 0;
-    this.emerg = (svc & 0x80) !== 0;
+    // FORK: a manufacturer's own link control (talker alias, position, a patch announced) says nothing of the call: its third
+    // octet was taken for service options, and marked calls encrypted or an emergency. A manufacturer's group voice (00) does.
+    const own = lcf === 0x00 || (lcf === 0x03 && f(8, 8) < 2);
+    this.lcf = own || lcf !== 0x03 ? lcf : -1;
+    if (own || bit(0) === 1) { this.enc = bit(0) === 1 || (svc & 0x40) !== 0; this.emerg = own && (svc & 0x80) !== 0; }   // FORK: own
     if (lcf === 0x00) {                                 // group call: talkgroup then the source radio
       this.tg = f(32, 16); this.src = f(48, 24);
-    } else if (lcf === 0x03) {                          // call between two radios: destination then source
+    } else if (own) {                                   // FORK: own. call between two radios: destination then source
       this.tg = f(24, 24); this.src = f(48, 24);
     }
     const lc = new Uint8Array(9); for (let i = 0; i < 9; i++) lc[i] = f(8 * i, 8);

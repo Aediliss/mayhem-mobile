@@ -123,6 +123,7 @@ export function identOf(s: HamIdSnap): HamIdent | null {
       const p = s.p25; if (!p) break;
       id.code = p.nac; id.radioId = p.src; id.tg = p.tg; id.group = p.group; id.encrypted = p.encrypted; id.emergency = p.emergency;
       id.activity = p.voiceFrames > 0 || p.encrypted ? 'voice' : 'data'; id.text = p.text;
+      id.alias = p.alias; id.callsign = lookupKey(p.alias);   // FORK: the name in the low speed data
       break;
     }
     case 'P25P2': {

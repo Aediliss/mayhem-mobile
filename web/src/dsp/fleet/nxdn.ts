@@ -26,6 +26,7 @@
  *  - Layer 3 (6.2 to 6.5): octet 0 is two flags and the 6-bit message type. A CAC carries one message (single format) or
  *    two of 9 octets each (dual), as its SR's structure bit 0 says (Table 6.3-1).
  */
+import type { NxdnDfa } from './nxdndfa.js';   // FORK
 import { SymbolRx } from './rx.js';
 import { NxdnDataReader, nxdnUdch } from './nxdndata.js';
 import type { UnitData } from './unitdata.js';
@@ -113,7 +114,9 @@ export function nxdnFacch1(rx: ArrayLike<number>, soft = false): Uint8Array | nu
 }
 
 // ---------------------------------------------------------------------------------------------------------- layer 3
-export interface NxdnSite { category: number; system: number; site: number; cc1: number; cc2: number; version: number; adjacent: number; locationId: number; service?: number }
+export interface NxdnSite { category: number; system: number; site: number; cc1: number; cc2: number; version: number; adjacent: number; locationId: number; service?: number;
+  /** FORK: the site names frequencies, not channel numbers (nxdndfa.ts). */
+  dfa?: NxdnDfa | null }
 export const NXDN_CATEGORY = ['GLOBAL', 'LOCAL', 'REGIONAL', 'RESERVED'];
 /** A Location ID (6.5.2): category (00 global, 10 regional, 01 local), system code and site code. */
 export function nxdnLocation(loc: number): { category: number; system: number; site: number } | null {

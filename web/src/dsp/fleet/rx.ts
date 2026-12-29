@@ -137,11 +137,13 @@ export class P25Framer {
   private nac = -1; private nidErrs = 0; private blk = 0; private flywheel = 0;
   readonly nacs = new Set<number>();
   syncs = 0; frames = 0;
+  /** FORK: how well the last frame sync matched (1: exactly). */
+  syncCorr = 0;
   /** Frames whose NID came through with at most 4 bit errors. */
   clean = 0;
   push(s: number): void {
     this.sm.push(s);
-    if (this.state !== 'body' && this.state !== 'nid' && this.sm.corr(P25S) > 0.82 && this.sm.mag() > 1.8) {
+    if (this.state !== 'body' && this.state !== 'nid' && (this.syncCorr = this.sm.corr(P25S)) > 0.82 && this.sm.mag() > 1.8) {   // FORK: syncCorr
       this.syncs++; this.begin(); return;
     }
     if (this.state === 'idle') return;
