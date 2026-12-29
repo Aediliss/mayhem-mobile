@@ -39,9 +39,9 @@ const KEY = 'mm.hamfind.heard.v1', CAP = 40;
 interface Store { getItem(k: string): string | null; setItem(k: string, v: string): void }
 const COND: Record<Cond, number> = { good: 1, fair: 0.6, poor: 0.12 };
 
-/** With no report: what a band is usually worth by day (7 to 18, the device's clock) and by night. Above 30 MHz it is luck. */
+/** With no report: what a band is usually worth by day (7 to 18, the device's clock) and by night. Above 30 MHz it is luck, less than a closed HF band's: those come last. */
 const USUAL: Record<string, [number, number]> = { '160m': [0.05, 0.35], '80m': [0.2, 0.7], '60m': [0.3, 0.6], '40m': [0.6, 0.9], '30m': [0.6, 0.6], '20m': [0.9, 0.5], '17m': [0.7, 0.25], '15m': [0.65, 0.15], '12m': [0.45, 0.1], '10m': [0.5, 0.1] };
-const usual = (band: string, now: number): number => { const h = new Date(now).getHours(); return USUAL[band]?.[h >= 7 && h < 18 ? 0 : 1] ?? 0.15; };
+const usual = (band: string, now: number): number => { const h = new Date(now).getHours(); return USUAL[band]?.[h >= 7 && h < 18 ? 0 : 1] ?? 0.08; };
 
 /** What each band gave at this time of day (three-hour pieces of the UTC day), as looks and how many of them heard something. */
 export class BandMemory {

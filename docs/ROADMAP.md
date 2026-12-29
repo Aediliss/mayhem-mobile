@@ -1980,4 +1980,6 @@ for "or later" first.
   list of what it heard; a tap goes there. Carriers, broadcasters, data, noise humps and static crashes are not stations. In DIGITAL, AUTO BAND tries the FT8 or FT4 bands and stays on the one with the most messages. A frequency of another band typed in now
   sets that band's mode; filter, passband, pitch and AGC are folded under FILTER AND FINE TUNING.
   Verified: made-up voices found within 500 Hz down to 0 dB in 2.4 kHz, Morse to about 1 dB, no false station in 25 s of noise, about 9% of real time on the build machine; and the page in Chrome with a made-up HackRF. FIND leaves FM alone: Repeaters does that.
+  On a HackRF Pro (2026-12-29, 4:30 in the morning, an antenna deaf on HF): no false stop on its interference in three rounds, and no station to stop on. AUTO BAND ended on the last band tried, went to 6 and 2 m before 20 m, and its gain swung every second on
+  160 m; now it waits on the likeliest band, tries 6 and 2 m last, and holds the gain after a rise proves too much (that last one is tested with made-up levels only).
   **Hardware test:** an antenna for HF (a few meters of wire), evening, FIND STATIONS: it should stop on real voices, not on the radio's own spikes, and AUTO BAND should end on 40 or 20 m.

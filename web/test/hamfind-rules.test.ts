@@ -69,6 +69,7 @@ test('what was heard at this hour bends the order, is kept, and survives rubbish
   assert.equal(again.odds('40m', 'voice', t + 6 * 3600_000), 0.5, 'another time of day'); assert.ok(again.merit('40m', 'voice', 'poor', t) < again.merit('17m', 'voice', 'fair', t));
   const noon = new Date(2026, 11, 29, 12).getTime(), night = new Date(2026, 11, 29, 23).getTime(), top = (x: number) => FIND_BANDS.map(b => b.id).sort((a, b) => new BandMemory(null).merit(b, 'voice', null, x) - new BandMemory(null).merit(a, 'voice', null, x))[0];
   assert.deepEqual([top(noon), top(night)], ['20m', '40m'], 'no report: by the clock');
+  const none = new BandMemory(null); for (const x of ['6m', '2m']) assert.ok(none.merit(x, 'ft8', null, night) < none.merit('20m', 'ft8', 'poor', night), `${x} after the closed HF bands`);
   for (const v of ['{', '[]', 'null', '{"voice|40m|4":["a",2]}', '{"voice|40m|4":[1,9]}']) { kept.set('mm.hamfind.heard.v1', v); assert.equal(new BandMemory(store).odds('40m', 'voice', t), 0.5); }
 });
 
@@ -87,5 +88,6 @@ test('AUTO BAND tries the bands in order, settles on the busiest, and leaves the
 test('AUTO BAND leaves a band that went quiet, and tries the unlikely ones when the likely are silent', () => {
   const q = hopping((id, t) => (id === 'a' ? (t < 120_000 ? 9 : 0) : 4), { a: 1, b: 0.9 }); q.run(100_000); assert.equal(q.h.at.id, 'a'); q.run(200_000); assert.equal(q.h.at.id, 'b');
   const d = hopping(id => (id === 'dead' ? 6 : 0), { a: 1, b: 0.9, dead: 0.1 }); d.run(130_000); assert.equal(d.h.at.id, 'dead'); assert.equal(d.h.phase, 'stay');
+  const s = hopping(() => 0, { a: 1, b: 0.9, dead: 0.1, worse: 0.05 }); s.run(150_000); assert.equal(s.h.phase, 'stay'); assert.equal(s.h.at.id, 'a', 'silent everywhere: the likeliest band, not the last');
   const f = hopping(id => (id === 'b' ? 5 : 1), { a: 1, b: 0.9 }, 'ft4'); f.run(60_000); assert.equal(f.h.at.id, 'b');
 });
