@@ -21,6 +21,7 @@ import { APP_NEEDS, RATE_CHOICES, blockedBecause, canSample, canTune, cleanWides
 import type { Gap } from './delivery.js';
 import { noiseBeside } from './dsp/squelch.js';   // FORK
 import { ScanPanel, type SavedList } from './scanner/ui.js';   // FORK: SCAN in Audio
+import { FindPanel, HopPanel, HOP_ROW } from './hamfind/ui.js';   // FORK: FIND STATIONS and AUTO BAND in Ham Radio
 import type { DmrStatus } from './dsp/ham/dmr.js';
 import type { P25Status } from './dsp/ham/p25.js';
 import { lookupCall, offlineInfo, latLonToGrid, gridToLatLon, distanceBearing, toAdif, fromAdif, logCsv, bandOfHz, parseCall, type Qso, type CallInfo } from './callsign.js';
@@ -228,7 +229,7 @@ import { mmsiInfo, shipTypeName, navStatusName, atonTypeName } from './ais-info.
 import { BANDS, NON_HAM, bandOf, segmentOf, repeaterInput, serviceTitle } from './bands.js';
 import { ftxContact } from './ftx-line.js';   // FORK
 import { ftxListHtml, heardWith, isBeacon, workedIn } from './ftx-row.js';   // FORK
-import { bandNote, bandMark, bandShadeInit, bandStamp, shadeBands } from './ui/band-shade.js';   // FORK: the band report
+import { bandNote, bandCond, bandMark, bandShadeInit, bandStamp, shadeBands } from './ui/band-shade.js';   // FORK: the band report
 import { HOP_DRAIN_MS, HOP_LOOK_MS, bandHops, bandPick, channelScore, dialStays, fmGridParity, hopMiddles, recordView, viewScores } from './band-look.js';
 import { BANDS as LORA_BANDS, localeRegion /* FORK: FM */, stepDown as loraStepDown, MESHCORE as LORA_MESHCORE } from './dsp/lora/plan.js';
 import { LoraLocal } from './dsp/lora/local.js';
@@ -666,6 +667,7 @@ let fleetDialing = false;
 function tune(hz: number, hold = false): void {
   if (state.scanning && !scanMoving) setScanning(false, false);   // FORK: a frequency picked by hand ends SCAN
   if (state.app === 'sat' && state.ham.sat.view === 'track') { satHandTune(hz); return; }   // FORK
+  if (state.app === 'ham' && state.ham.tab === 'rx') { hamFind.stop(false); const to = BANDS.find(b => hz >= b.lo && hz <= b.hi); if (to && to.id !== bandOf(state.ham.freq)?.id && to.mode !== state.ham.mode) hamSetMode(to.mode); }   // FORK: another band dialed by hand is heard in its own mode
   if (hamRx()) { hamTune(hz); return; }
   if (state.app === 'js8') { js8Tune(hz); return; }
   if (state.app === 'hd') { if (hdUi.auto) hdSetAuto(false); hdTune(hz, false, true); return; }
@@ -1248,10 +1250,10 @@ function configure(mode: Mode, freq: number, rate: number, lna: number, vga: num
  *  sweep's target tells the worker the reads still in flight are the last stale ones - it can stop discarding
  *  on a generous fixed timer and count those down instead. */
 function ackTune(s: string): void {
-  if (!radio || (!state.scanning /* FORK */ && state.app !== 'lookingglass' && state.app !== 'search' && state.app !== 'spectrum' && state.app !== 'antcheck')) return;   // FORK: antcheck
+  if (!radio || (!state.scanning && !hamFind.on /* FORK */ && state.app !== 'lookingglass' && state.app !== 'search' && state.app !== 'spectrum' && state.app !== 'antcheck')) return;   // FORK: antcheck
   const m = /(\d+\.\d+) MHz/.exec(s); if (!m) return;
   if (state.app === 'antcheck') { antUi.tuned(Number(m[1]) * 1e6); return; }   // FORK
-  if (Math.abs(Number(m[1]) * 1e6 - radio.targetFreqHz) < 600) { if (state.scanning) scanPanel.tuned(); /* FORK */ else worker?.postMessage({ type: 'tuned' }); }
+  if (Math.abs(Number(m[1]) * 1e6 - radio.targetFreqHz) < 600) { if (hamFind.on) hamFind.tuned(); else if (state.scanning) scanPanel.tuned(); /* FORK */ else worker?.postMessage({ type: 'tuned' }); }
 }
 function startSweep(start: number, end: number): void {
   // The step size is worked out from the slice width, so a slice the radio cannot actually sample would leave
@@ -1441,6 +1443,7 @@ function open(app: AppId | null): void {
   if (app === 'acars' || app === 'vdl2' || app === 'hfdl') { try { localStorage.setItem(FLIGHT_MSGS_KEY, app); } catch { /* no storage */ } }
   if (state.capturing) { worker?.postMessage({ type: 'capture', cmd: 'stop' }); state.capturing = false; }
   if (state.scanning && app !== 'audio') setScanning(false);
+  hamFind.stop(false); hamHop.stop();   // FORK: the search ends with its screen
   if (state.prowl.on && app !== 'prowl') prowlPause();      // the hunt owns the receiver; anything else takes it back   // FORK: pause, not stop: leaving is not STOP, so it hunts again on the next visit
   const prev = state.app;
   // FORK: nothing is left on the air behind you: push-to-talk ends with any redraw, everything else with the app that sent it
@@ -2971,6 +2974,7 @@ function slideSpan(hz: number, done = true, clamp = true): void {
   const raster = rasterStep(), d = Math.round((hz - spanCenter()) / raster) * raster;
   if (state.app === 'ham' && state.ham.tab === 'monitor') { if (done && d) monitorOpen(state.hamLo + d); return; }
   if (d) {
+    hamFind.stop(false);   // FORK: it needs the radio where it put it
     scope?.shiftSpan(d / state.rate);
     if (hamRx()) { state.hamLo += d; if (radio) radio.targetFreqHz = state.hamLo; hamSend(); refreshReadout(); refreshHamUi(); }
     // The launcher moves its view the same way the receiver does: the span slides and the tuned channel keeps
@@ -3022,6 +3026,7 @@ function spanStep(dir: -1 | 1, dry = false): boolean {
     const i = Math.min(maxRateIdx(), Math.max(0, hamRateIdx - dir));
     if (i === hamRateIdx) return false;
     if (dry) return true;
+    hamFind.stop(false);   // FORK
     hamRateIdx = i; setRate(HAM_RATES[i]); scope?.clear(); hamSend(); refreshHamUi(); refreshChannel();
     return true;
   }
@@ -3101,6 +3106,32 @@ function hamArrive(hz: number): void {
 /** FORK: DMR, P25 and FreeDV mute the plain audio while they run. Leaving them for a screen that plays it ends that; the mode
  *  stays picked in DIGITAL and starts again there. */
 function plainAudio(): void { if (/^(dmr|p25|freedv)/.test(state.ham.digi.mode)) worker?.postMessage({ type: 'digital', mode: 'off' }); }
+/** FORK: FIND STATIONS and AUTO BAND (hamfind/): the radio is theirs while `hamMoving`; a move by anything else ends them. */
+let hamMoving = false, hamMoreOpen = false, hamFrom: { hz: number; mode: HamMode } | null = null;
+const hamCannot = (): string => !state.connected || !radio ? 'connect a radio first' : radio.kind === 'file' || radio.kind === 'audio' ? 'this needs a live radio: a recording only holds the band it was made on' : '';
+const hamRefuse = (why: string): void => { log(why); showHint(new Error(why)); };
+const hamMove = (go: () => void): void => { hamMoving = true; try { go(); } finally { hamMoving = false; } };
+const hamFind = new FindPanel({
+  cannot: hamCannot, refuse: hamRefuse, cond: bandCond, reaches: hz => !radio || canTune(radio.limits, hz), phone: () => maxRateIdx() === 1,
+  move: (b, st) => hamMove(() => {
+    const h = state.ham, d = b.center - state.hamLo;
+    if (d) { scope?.shiftSpan(d / state.rate); state.hamLo = b.center; if (radio) radio.targetFreqHz = b.center; }
+    const mode = st?.mode ?? (b.voice.length ? (b.center < 10e6 ? 'LSB' : 'USB') : 'CW');
+    h.rev = false; if (!st) h.freq = (b.voice[0] ?? b.cw[0])[0];   // looking: the dial the other apps share stays where it was
+    if (h.mode !== mode) hamSetMode(mode);
+    if (st) hamTune(st.hz); else { state.freq = h.freq; hamSend(); refreshReadout(); refreshHamUi(); }
+  }),
+  post: m => worker?.postMessage(m),
+  began: () => { hamFrom = { hz: state.ham.freq, mode: state.ham.mode }; void ensureAudio(); if (hamRateIdx) { hamRateIdx = 0; setRate(HAM_RATE); scope?.clear(); } },
+  ended: (looking, back) => hamMove(() => {   // still looking: the channel from before it started is the channel again
+    if (looking && hamFrom) { state.ham.freq = state.freq = hamFrom.hz; hamSetMode(hamFrom.mode); if (back) hamTune(hamFrom.hz); } else hamSend();
+  }),
+  decode: hz => { const h = state.ham; hamFind.stop(false); h.digi.mode = 'ft8'; h.tab = 'digi'; h.freq = hz; hamSetMode('USB'); open('ham'); },
+});
+const hamHop = new HopPanel({
+  cannot: hamCannot, refuse: hamRefuse, cond: bandCond, reaches: hz => !radio || canTune(radio.limits, hz),
+  dials: m => (m === 'ft4' ? FT4_DIALS : FT8_DIAL_LIST), tune: hz => hamMove(() => { if (state.ham.mode !== 'USB') hamSetMode('USB'); hamTune(hz); }),
+});
 function hamOpen(): void {
   const h = state.ham;
   if (h.tab === 'sat') h.tab = 'rx';                   // satellites left HAM and became their own app
@@ -3199,6 +3230,7 @@ function digiSend(): void {
   }
   // FORK: end
   const ftc = q('#ft8-clock'); if (ftc) ftc.textContent = '';
+  hamHop.decoder(g.mode);   // FORK: AUTO BAND
   digiMark($('view'), g.mode);   // FORK: a wide screen shows only what this mode uses
 }
 /** The DMR panel: what the decoder is locked to and who is talking on each time slot. */
@@ -3288,6 +3320,7 @@ function refreshMonitorChips(): void {
 }
 function hamTune(hz: number): void {
   const h = state.ham;
+  if (!hamMoving) { hamFind.stop(false); hamHop.stop(); }   // FORK: a frequency picked by hand ends the search
   hz = Math.min(6_000_000_000, Math.max(listenFloor(HAM_GUARD), Math.round(hz)));
   if (h.tab === 'monitor') {
     h.freq = hz; state.freq = hz; refreshReadout();
@@ -3303,6 +3336,7 @@ function hamTune(hz: number): void {
   hamSend(); refreshReadout(); refreshHamUi();
 }
 function hamSetMode(m: HamMode): void {
+  if (!hamMoving) hamFind.keep();   // FORK
   const h = state.ham; h.mode = m; h.shift = 0;
   if (m === 'USB' || m === 'LSB') { h.lo = 100; h.hi = 2800; }
   else if (m === 'CW') { h.lo = 0; h.hi = 500; }
@@ -3321,7 +3355,7 @@ function hamSetWidth(w: number): void {
 function hamSend(): void {
   const h = state.ham;
   const ssb = h.mode === 'USB' || h.mode === 'LSB';
-  worker?.postMessage({ type: 'hamParams', params: { offsetHz: h.freq - state.hamLo, loHz: state.hamLo, mode: h.mode, lo: ssb ? h.lo + h.shift : h.lo, hi: ssb ? h.hi + h.shift : h.hi, pitch: h.pitch, agc: h.agc, nr: h.nr, anf: h.anf, squelchDb: h.mode === 'NFM' ? hamSql() : 0, volume: h.volume } });
+  worker?.postMessage({ type: 'hamParams', params: { offsetHz: h.freq - state.hamLo, loHz: state.hamLo, mode: h.mode, lo: ssb ? h.lo + h.shift : h.lo, hi: ssb ? h.hi + h.shift : h.hi, pitch: h.pitch, agc: h.agc, nr: h.nr, anf: h.anf, squelchDb: h.mode === 'NFM' ? hamSql() : 0, volume: hamFind.silent ? 0 : h.volume /* FORK: FIND looks in silence */ } });
   refreshHamChannel();
 }
 /** Shade the demodulated pass band on the panadapter: SSB is one-sided, everything else symmetric. */
@@ -3460,7 +3494,7 @@ function renderHam(view: HTMLElement): void {
         <div class="caption">TEXT</div><pre id="digi-text" class="panel digitext">${esc(g.text) /* FORK: text off the air is never markup */}</pre>
         ${wefaxTilesHtml() + hamdrmPanelHtml() + '<div id="ft-opts"></div>' /* FORK: WEFAX stations, digital SSTV, FST4 / Q65 / JT65 options */}
         <div id="sstv-panel" hidden>${imgPanelHtml()}${hsHtml(`<div class="tiles wide">${[['20m 14.230', 14_230_000, 'USB'], ['20m 14.233', 14_233_000, 'USB'], ['10m 28.680', 28_680_000, 'USB'], ['40m 7.171', 7_171_000, 'LSB'], ['ISS 145.800', 145_800_000, 'NFM']].map(([l, f, md]) => `<button class="tl" data-sstvf="${f}" data-sstvm="${md}"><b>${String(l).split(' ')[1]}</b><small>SSTV · ${String(l).split(' ')[0]} ${md}</small></button>`).join('')}</div>`)}</div>
-        <div id="ft8-panel"><div class="caption">FT8 · <span id="ft8-clock"></span><span class="ft8-cols"> · UTC  SNR  DT  Hz  message</span>${'' /* FORK: its own span: the wide list has headings */}</div><div id="ft8-list" class="panel list"></div>
+        <div id="ft8-panel"><div class="caption">FT8 · <span id="ft8-clock"></span><span class="ft8-cols"> · UTC  SNR  DT  Hz  message</span>${'' /* FORK: its own span: the wide list has headings */}</div><div id="ft8-list" class="panel list"></div>${HOP_ROW /* FORK: AUTO BAND */}
           ${hsHtml(`<div class="tiles">${Object.entries(FT8_DIALS).map(([l, f]) => `<button class="tl" data-ft8f="${f}"><b>${l}</b><small>${(f / 1e6).toFixed(3)}</small></button>`).join('')}</div>`)}</div>
       </section>`;
     scope = attach(tunableScope('scope', 200));
@@ -3482,6 +3516,7 @@ function renderHam(view: HTMLElement): void {
     $('digi-log').onclick = () => logDial();   // FORK
     $('digi-clear').onclick = () => { g.text = ''; g.ft8 = []; $('digi-text').textContent = ''; refreshFt8(); };
     bindFtDials(view);   // FORK: the dial buttons are rebuilt when FT8 ⇄ FT4 (digiSend)
+    q('#ft-auto button')!.addEventListener('click', () => { if (hamHop.on) hamHop.stop(); else if (g.mode === 'ft8' || g.mode === 'ft4') hamHop.start(g.mode); });   // FORK
     clearInterval(ft8Timer);
     ft8Timer = window.setInterval(() => { const c = q('#ft8-clock'); if (!c) { clearInterval(ft8Timer); return; } const dm = state.ham.digi, P = dm.mode === 'fst4w' ? dm.fst4wPeriod : dm.mode === 'fst4' ? dm.fst4Period : dm.mode === 'wspr' ? 120 : dm.mode === 'q65' ? dm.q65Period : dm.mode === 'jt65' || dm.mode === 'jt9' ? 60 : dm.mode === 'ft4' ? 7.5 : 15 /* FORK: FT4's, WSPR's and FST4's periods */, s = (Date.now() / 1000) % P; c.textContent = state.ham.digi.mode === 'msk144' /* FORK */ ? `pings decode as they come · ${(P - s).toFixed(0)} s to the next 15 s period` : `${(P - s).toFixed(0)} s to next ${dm.mode === 'fst4' || dm.mode === 'fst4w' ? `${P} s period` : 'slot'}${dm.mode === 'wspr' ? ' (even minutes; decodes 115 s in)' : dm.mode === 'jt65' ? ' (decodes 52 s in)' : dm.mode === 'jt9' ? ' (decodes 53 s in)' : ''}`; }, 500);
     refreshHamUi(); digiSend(); refreshFt8(); refreshDmr(); refreshP25();
@@ -3517,12 +3552,15 @@ function renderHam(view: HTMLElement): void {
       <div class="hamline"><span id="ham-seg" class="seg"></span><span id="ham-tone" class="sq">—</span></div>
       <div id="scope" class="panel"></div></section>
     <section class="controls">${tabs}
+      <article id="ham-find" class="hf"></article>${'' /* FORK: FIND STATIONS (hamfind/ui.ts); not a div: ui/tidy.ts counts those */}
       <div style="margin-top:6px">${hamBandTiles()}</div>
       <div style="margin-top:6px">${segHtml((['LSB', 'USB', 'CW', 'AM', 'NFM', 'WFM'] as HamMode[]).map(m => `<button data-hmode="${m}">${m}</button>`))}</div>
+      <details id="ham-more" class="hf-more"${hamMoreOpen ? ' open' : ''}><summary>FILTER AND FINE TUNING</summary>${'' /* FORK: folded away until asked for */}
       <div class="ctlrow"><span class="rl" id="ham-filter-cap">FILTER</span><div id="ham-widths" class="seg"></div></div>
       <div id="ham-pbt" class="hamfine"><div class="caption">PASSBAND SHIFT · <span id="pbt-val">0</span> Hz</div><input id="pbt" type="range" min="-600" max="600" step="50" value="${h.shift}"></div>
       <div id="ham-cw" class="hamfine"><div class="caption">CW PITCH · Hz</div><div class="row">${[500, 600, 700, 800].map(p => `<button class="chip" data-pitch="${p}">${p}</button>`).join('')}</div></div>
       <div class="ctlrow" id="ham-agcrow"><span class="rl">AGC</span>${segHtml((['off', 'fast', 'slow'] as AgcMode[]).map(a => `<button data-agc="${a}">${a.toUpperCase()}</button>`))}<button id="ham-nr" class="tog">NR</button><button id="ham-anf" class="tog">NOTCH</button></div>
+      </details>${'' /* FORK */}
       <div id="ham-sq" class="ctlrow"><span class="rl">SQL</span>${segHtml([0, 3, 6, 10, 15].map(d => `<button data-hsq="${d}">${d ? d : 'OFF'}</button>`))}<button id="ham-rep" class="tog" hidden>REV</button></div>
       <div class="ctlrow"><button id="ham-log" class="tog grow" title="to the logbook, with the frequency, mode and time">LOG THIS CONTACT</button></div>${'' /* FORK */}
       <div class="hamfine"><div class="caption">VOLUME</div><input id="ham-vol" type="range" min="0" max="2" step="0.05" value="${h.volume}"></div>
@@ -3538,6 +3576,7 @@ function renderHam(view: HTMLElement): void {
   $('ham-nr').onclick = () => { h.nr = !h.nr; hamSend(); refreshHamUi(); };
   $('ham-anf').onclick = () => { h.anf = !h.anf; hamSend(); refreshHamUi(); };
   $('ham-log').onclick = () => logDial();   // FORK
+  hamFind.attach($('ham-find')); $('ham-more').addEventListener('toggle', e => { hamMoreOpen = (e.target as HTMLDetailsElement).open; });   // FORK
   $('ham-rep').onclick = () => { if (!h.rev) { const rin = repeaterInput(h.freq); if (rin === null) return; h.back = h.freq; h.rev = true; hamTune(rin); } else { h.rev = false; hamTune(h.back || h.freq); } };
   $<HTMLInputElement>('pbt').oninput = (e) => { h.shift = Number((e.target as HTMLInputElement).value); $('pbt-val').textContent = String(h.shift); hamSend(); };
   $<HTMLInputElement>('ham-vol').oninput = (e) => { h.volume = Number((e.target as HTMLInputElement).value); hamSend(); };
@@ -15983,6 +16022,7 @@ function ensureWorker(): Worker {
         p.parts = `band ${(m.band as number).toFixed(2)} · rhythm ${(m.mod as number).toFixed(3)} · swing ${(m.vary as number).toFixed(1)} dB · level ${(m.levelDb as number).toFixed(0)} dB`;
         break;
       }
+      case 'hamLook': hamFind.look(m.id as number, m.look as Parameters<typeof hamFind.look>[1]); break;   // FORK: FIND
       case 'scan': scanPanel.levels(m.id as number, m.over as Float32Array); break;   // FORK
       case 'sq': if (m.open !== state.sqOpen) { state.sqOpen = m.open; refreshSquelch(); } break;
       case 'signals': if (scope && state.app === 'lora') scope.setSignals(loraScopeLabels());
@@ -16004,7 +16044,7 @@ function ensureWorker(): Worker {
       }
       case 'js8': js8OnDecodes(m.list as Js8Decode[], m.speed as Js8Speed, m.slot as number); break;
       case 'js8wf': js8OnWaterfall(m.row as Uint8Array, m.ms as number); break;
-      case 'ft8': { const g = state.ham.digi; g.ft8.unshift(...heardWith(m.list as typeof g.ft8, String(m.mode ?? 'FT8'), state.ham.freq, Date.now()) /* FORK */); if (g.ft8.length > 200) g.ft8.length = 200; refreshFt8(); const at = Date.now(); if (m.mode !== 'WSPR' && m.mode !== 'FST4W' && m.mode !== 'FST4' && m.mode !== 'JT65' && m.mode !== 'JT9' && m.mode !== 'Q65' && m.mode !== 'MSK144' /* FORK: not FT8's (MSK144's are FT8 messages, but not FT8 spots) */) for (const d of m.list as typeof g.ft8) hamSpots.ft8(d, state.ham.freq, at); break; }
+      case 'ft8': { hamHop.heard(String(m.mode ?? 'FT8'), (m.list as unknown[]).length); /* FORK */ const g = state.ham.digi; g.ft8.unshift(...heardWith(m.list as typeof g.ft8, String(m.mode ?? 'FT8'), state.ham.freq, Date.now()) /* FORK */); if (g.ft8.length > 200) g.ft8.length = 200; refreshFt8(); const at = Date.now(); if (m.mode !== 'WSPR' && m.mode !== 'FST4W' && m.mode !== 'FST4' && m.mode !== 'JT65' && m.mode !== 'JT9' && m.mode !== 'Q65' && m.mode !== 'MSK144' /* FORK: not FT8's (MSK144's are FT8 messages, but not FT8 spots) */) for (const d of m.list as typeof g.ft8) hamSpots.ft8(d, state.ham.freq, at); break; }
       case 'dmr': state.ham.digi.dmr = m.status as DmrStatus; refreshDmr(); break;
       case 'p25': state.ham.digi.p25 = m.status as P25Status; refreshP25(); break;
       case 'sstv': onSstv(m); break;
