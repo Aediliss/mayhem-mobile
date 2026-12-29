@@ -6,6 +6,7 @@ import * as Apps from './tx-apps.js';
 import * as Weather from './dsp/tx-weather.js';
 import { rampAt } from './dsp/js8/synth.js';
 import * as Ble from './tx-ble.js';
+import { DV_IQ_RATE } from './dsp/dvtx/ptt.js';   // FORK
 export type { BleTarget } from './tx-ble.js';
 
 const RATE = 2_000_000, OFFSET = 100_000, AMP = 100;
@@ -73,6 +74,11 @@ export class Tx {
       }
       return n * 2;
     });
+  }
+
+  /** FORK: push-to-talk in a digital voice mode (dsp/dvtx/ptt.ts): it ends by itself once the button is up and the call is closed. */
+  digitalVoice(label: string, freqHz: number, src: { fill(buf: Int8Array, offsetHz: number, amp: number): number }): boolean {
+    return this.begin(label, freqHz, DV_IQ_RATE, OFFSET, buf => src.fill(buf, OFFSET, AMP));
   }
 
   /**

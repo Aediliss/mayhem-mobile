@@ -198,6 +198,10 @@ import { hamSpots, loadLayers, saveLayers, visibleSpots, gridRing, freqText, ban
 import { dvSpots } from './dv-spots.js';   // FORK: D-STAR / Fusion positions → Ham Map
 import { js8Stop } from './js8-ui.js';   // FORK: leaving JS8 drops what is still queued
 import { PttHold, type MicOpened } from './learn/ptt-hold.js';   // FORK: push-to-talk sends only while held
+import { bindVoiceKeys, loadVoiceKeys } from './ui/voice-keys.js';   // FORK
+import { bindDvPtt, dvStart, loadDvPtt } from './ui/dv-ptt.js';   // FORK
+import { dvMode } from './dsp/dvtx/modulator.js';   // FORK
+import type { DvPtt } from './dsp/dvtx/ptt.js';   // FORK
 import { renderJs8, js8Dial, js8SetDial, js8Speeds, js8OnDecodes, js8OnWaterfall, refreshJs8, type Js8Host } from './js8-ui.js';
 import type { Js8Decode } from './dsp/js8/decoder.js';
 import type { Js8Speed } from './dsp/js8/modes.js';
@@ -4028,8 +4032,10 @@ function releaseMic(): void {
   micStream?.getTracks().forEach(t => t.stop()); micStream = null;
   micNode?.disconnect(); micNode = null; micRing = null; micR = micW = 0;
 }
-const micReader = { read: () => { if (!micRing || micR === micW) return 0; const v = micRing[micR]; micR = (micR + 1) % micRing.length; return v; } };
+const micReader = { available: () => micRing ? (micW - micR + micRing.length) % micRing.length : 0 /* FORK */, read: () => { if (!micRing || micR === micW) return 0; const v = micRing[micR]; micR = (micR + 1) % micRing.length; return v; } };
 let pttButton: HTMLElement | null = null;
+/** FORK: the digital mode picked on the PTT page, and the call being sent in it. */
+const dvPtt = loadDvPtt(); let dvCall: DvPtt | null = null;
 /** FORK: the press being held, and the microphone it opened. The first press only answers the browser's question. */
 let micAsked = false;   // once a visit: a browser that always says 'prompt' must not block every press
 const pttHold = new PttHold(async (): Promise<MicOpened> => {
@@ -4051,10 +4057,16 @@ function pttStart(freqHz?: number, toneHz?: number, button?: HTMLElement): void 
     micR = micW;                                             // drop whatever buffered while idle
     const f = freqHz ?? (h.rev ? h.freq : (repeaterInput(h.freq) ?? h.freq));   // talk on the repeater input when listening to an output
     const tone = toneHz ?? h.ptt.tone;
+    if (dvPtt.mode !== 'fm' && freqHz === undefined) {   // FORK: a digital mode, on the PTT page only
+      const hz = dvPtt.mode === 'dmr' ? h.freq : f, s = dvStart(dvPtt, state.ham.station.call, loadVoiceKeys(), hz, micReader);
+      if ('error' in s) { pttHold.release(); txStatus(s.error); return; }
+      if (tx.digitalVoice(s.label, hz, s.ptt)) { dvCall = s.ptt; h.ptt.on = true; pttButton = button ?? q('#ptt'); if (pttButton) { pttButton.classList.add('on'); pttButton.textContent = `TX ${dvMode(dvPtt.mode)?.name ?? ''} ${(hz / 1e6).toFixed(4)}`; } }
+      return;
+    }
     if (tx.fmVoice(f, h.ptt.dev, tone, micReader)) { h.ptt.on = true; pttButton = button ?? q('#ptt'); if (pttButton) { pttButton.classList.add('on'); pttButton.textContent = `TX ${(f / 1e6).toFixed(4)}${tone ? ` · ${tone.toFixed(1)} Hz` : ''}`; } }
   });
 }
-function pttStop(): void { const h = state.ham; pttHold.release(); /* FORK: was releaseMic() */ if (!h.ptt.on) return; tx.stop(); h.ptt.on = false; const b = pttButton; if (b) { b.classList.remove('on'); b.textContent = b.id === 'sat-ptt' ? 'PUSH TO TALK · UPLINK' : 'PUSH TO TALK'; } }
+function pttStop(): void { const h = state.ham; const dv = dvCall; dvCall = null; dv?.release(); /* FORK: first, while the microphone's last words are still there; the call then closes itself */ pttHold.release(); /* FORK: was releaseMic() */ if (!h.ptt.on) return; if (!dv) tx.stop(); h.ptt.on = false; const b = pttButton; if (b) { b.classList.remove('on'); b.textContent = b.id === 'sat-ptt' ? 'PUSH TO TALK · UPLINK' : 'PUSH TO TALK'; } }
 /** The digital decoders as tiles, with what each one is for. */
 /** FORK: FT4's and WSPR's dial frequencies (USB), and the FT8/FT4/WSPR dial buttons */
 const FT4_DIALS: [string, number][] = [['80m', 3_575_000], ['40m', 7_047_500], ['30m', 10_140_000], ['20m', 14_080_000], ['17m', 18_104_000], ['15m', 21_140_000], ['12m', 24_919_000], ['10m', 28_180_000], ['6m', 50_318_000]];
@@ -4122,8 +4134,9 @@ function renderPtt(view: HTMLElement, tabs: string): void {
       <div class="caption">TX · ${rin !== null ? `repeater input ${(rin / 1e6).toFixed(4)} MHz (offset applied)` : 'simplex on the dial frequency'} · hold the button</div>
       <button id="ptt" class="chip ptt">PUSH TO TALK</button>
       <div id="tx-status" class="health">idle</div>
+      <div id="dv-ptt"></div><div id="fm-ptt">
       <div class="ctlrow"><span class="rl">DEV</span>${segHtml([2500, 5000].map(d => `<button data-dev="${d}">±${d / 1000} kHz</button>`))}</div>
-      <div class="rl offers">CTCSS TONE</div>${hsHtml(`<div class="tiles">${[0, 67.0, 71.9, 77.0, 88.5, 100.0, 103.5, 107.2, 114.8, 123.0, 131.8, 141.3, 151.4, 162.2, 173.8, 186.2, 203.5].map(t => `<button class="tl" data-tone="${t}"><b>${t ? t.toFixed(1) : 'OFF'}</b><small>${t ? 'Hz' : 'no tone'}</small></button>`).join('')}</div>`)}
+      <div class="rl offers">CTCSS TONE</div>${hsHtml(`<div class="tiles">${[0, 67.0, 71.9, 77.0, 88.5, 100.0, 103.5, 107.2, 114.8, 123.0, 131.8, 141.3, 151.4, 162.2, 173.8, 186.2, 203.5].map(t => `<button class="tl" data-tone="${t}"><b>${t ? t.toFixed(1) : 'OFF'}</b><small>${t ? 'Hz' : 'no tone'}</small></button>`).join('')}</div>`)}</div>
       ${txGainHtml()}
       <div style="margin-top:6px">${hamBandTiles()}</div>
       <div class="ctlrow"><span class="rl">RX</span>${segHtml((['NFM', 'USB', 'LSB'] as HamMode[]).map(m => `<button data-hmode="${m}">${m}</button>`))}</div><div class="note">The mode heard between overs.</div>
@@ -4136,6 +4149,9 @@ function renderPtt(view: HTMLElement, tabs: string): void {
   qa<HTMLButtonElement>('[data-tone]', view).forEach(b => { b.classList.toggle('on', Number(b.dataset.tone) === h.ptt.tone); b.onclick = () => { h.ptt.tone = Number(b.dataset.tone); qa('[data-tone]').forEach(x => x.classList.toggle('on', x === b)); }; });
   qa<HTMLButtonElement>('[data-txg]', view).forEach(b => { b.classList.toggle('on', Number(b.dataset.txg) === tx.gain); b.onclick = () => { tx.gain = Number(b.dataset.txg); qa('[data-txg]').forEach(x => x.classList.toggle('on', x === b)); }; });
   const ampb = $('tx-amp'); ampb.classList.toggle('on', tx.amp); ampb.onclick = () => { tx.amp = !tx.amp; ampb.classList.toggle('on', tx.amp); };
+  // FORK: the digital voice modes
+  const fmOnly = () => { $('fm-ptt').hidden = dvPtt.mode !== 'fm'; }; fmOnly();
+  bindDvPtt($('dv-ptt'), dvPtt, loadVoiceKeys, fmOnly, () => dispatchKeysDialog(() => render('ham')));
   const ptt = $('ptt');
   ptt.onpointerdown = (e) => { e.preventDefault(); ptt.setPointerCapture(e.pointerId); pttStart(); };
   ptt.onpointerup = ptt.onpointercancel = () => pttStop();
@@ -9238,7 +9254,7 @@ function loadDispatchLock(): DispatchLock | null {
   return null;
 }
 /** What the worker is told: the talkgroup preferences and the lock. */
-const dispatchPrefsMsg = (): TgPrefs => ({ ...fleetUi.prefs, lock: fleetUi.lock, force: fleetUi.force, tea1Key: fleetUi.tea1Key, nxdnKey: fleetUi.nxdnKey, adpKey: fleetUi.adpKey, desKey: fleetUi.desKey, desKid: fleetUi.desKid });
+const dispatchPrefsMsg = (): TgPrefs => ({ ...fleetUi.prefs, lock: fleetUi.lock, force: fleetUi.force, tea1Key: fleetUi.tea1Key, nxdnKey: fleetUi.nxdnKey, adpKey: fleetUi.adpKey, desKey: fleetUi.desKey, desKid: fleetUi.desKid, voiceKeys: loadVoiceKeys() /* FORK */ });
 /** Lock on one system (or one of its sites), or back to ALL with null. Tunes to the locked system when it is out of the span. */
 function dispatchLock(l: DispatchLock | null): void {
   fleetUi.lock = l;
@@ -9567,7 +9583,7 @@ function fleetWideRefresh(s: FleetSnap | null, now: number, pins: number): void 
   const setup = q('#fl-setup'), panel = q('#fl-panel'), stats = q('#fl-stats'), resume = q('#fl-resume');
   if (!setup || !panel || !stats || !resume) return;
   const w = fleetUi.windows[fleetUi.idx], band = fleetBandAt(fleetBandList(), s?.centerHz ?? w?.hz ?? 0, w?.band);
-  const keys = fleetUi.tea1Key !== undefined || fleetUi.nxdnKey !== undefined || fleetUi.adpKey !== undefined || fleetUi.desKey !== undefined;
+  const keys = loadVoiceKeys().length > 0 /* FORK */ || fleetUi.tea1Key !== undefined || fleetUi.nxdnKey !== undefined || fleetUi.adpKey !== undefined || fleetUi.desKey !== undefined;
   const h = `<b>${esc(band ? `${band[1]} MHz` : 'SCAN')}</b>${keys ? '<small>KEYS SET</small>' : ''}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>`;
   if (setup.dataset.drawn !== h) { setup.innerHTML = h; setup.dataset.drawn = h; }
   setup.title = 'bands, span, keys and lists'; setup.setAttribute('aria-expanded', String(fleetUi.setup)); panel.hidden = !fleetUi.setup;
@@ -9598,7 +9614,7 @@ function renderFleet(view: HTMLElement): void {
     <section class="controls">
       <div id="fl-now" class="fl-now" hidden></div>
       <div id="fl-head" class="fl-head"></div>
-      <div class="ctlrow">${segHtml([['AUTO', 'ALL BANDS'], ...fleetBandList().map(b => [b[0], b[4]])].map(([k, l]) => `<button data-flband="${k}">${l}</button>`))}<button class="chip" data-flranges="1" title="add or remove your own scan ranges">± RANGES</button><button class="chip ${fleetUi.force ? 'on' : ''}" data-flforce="1" title="pin one frequency to one protocol">1 FREQ</button><button class="chip ${fleetUi.tea1Key !== undefined || fleetUi.nxdnKey !== undefined || fleetUi.adpKey !== undefined || fleetUi.desKey !== undefined ? 'on' : ''}" data-flkeys="1" title="decryption keys for TEA1, NXDN scrambler, P25 ADP and P25 DES">KEYS</button></div>
+      <div class="ctlrow">${segHtml([['AUTO', 'ALL BANDS'], ...fleetBandList().map(b => [b[0], b[4]])].map(([k, l]) => `<button data-flband="${k}">${l}</button>`))}<button class="chip" data-flranges="1" title="add or remove your own scan ranges">± RANGES</button><button class="chip ${fleetUi.force ? 'on' : ''}" data-flforce="1" title="pin one frequency to one protocol">1 FREQ</button><button class="chip ${loadVoiceKeys().length > 0 /* FORK */ || fleetUi.tea1Key !== undefined || fleetUi.nxdnKey !== undefined || fleetUi.adpKey !== undefined || fleetUi.desKey !== undefined ? 'on' : ''}" data-flkeys="1" title="keys for AES-256 and the other voice ciphers, and TEA1">KEYS</button></div>
       ${hack ? `<div class="ctlrow"><span class="rl">SPAN</span>${segHtml(FLEET_SPANS.map(([r, l]) => `<button data-flspan="${r}" class="${radioCan(r) ? '' : 'off'}">${l}</button>`))}</div>` : ''}
       <div id="fl-mode" class="ctlrow fl-mode"></div>
       <div id="fl-audio" class="ctlrow fl-audio" hidden></div>
@@ -9607,7 +9623,7 @@ function renderFleet(view: HTMLElement): void {
       <div id="fl-stage" class="mt-stage fl-stage"><div id="fl-detail" class="mt-detail" hidden></div>${wide ? '' : `<div class="fl-sech" data-flsec="map">MAP</div><div class="fl-mapwrap">${mapHtml}</div>`}${wide ? '' : '<div class="fl-sech" data-flsec="tgs">TALKGROUPS</div>'}<div id="fl-tgs" class="fl-tgs"></div>${wide ? '' : '<div class="fl-sech" data-flsec="systems">SYSTEMS</div>'}<div id="fl-cards" class="fl-cards"></div>${wide ? '' : '<div class="fl-sech" data-flsec="calls">CALLS</div>'}<div id="fl-calls" class="fl-calls"></div>${wide ? '' : '<div class="fl-sech" data-flsec="grants">GRANTS</div>'}<div id="fl-grants" class="fl-grants"></div>${wide ? '' : '<div class="fl-sech" data-flsec="freqs">FREQUENCIES</div>'}<div id="fl-freqs" class="fl-freqs"></div></div>
       <div id="fl-log"><div class="countrow"><span id="count-fleet" class="count">0 DECODED</span></div>${listHtml('fleet', 'watching for control channels…')}</div>
       <div id="fl-recbox" hidden>${wide ? '' : '<div class="fl-sech" data-flsec="rec">RECORDED</div>'}<div id="fl-rec" class="fl-calls fl-rec"></div></div>
-      <div class="note about">Trunked radio systems and their calls, receive only, for P25 Phase 1 (C4FM and CQPSK simulcast), P25 Phase 2, DMR, NXDN, TETRA and Motorola Type II (SmartNet, SmartZone). Every carrier in the span is found and the live ones decoded at once, and systems are named by what they send (WACN, system, RFSS, site, NAC; the DMR color code and network; the NXDN system and site; the TETRA network and cell; the CW ID callsign). Grants resolve to MHz through the channel tables on the air, and Phase 2 voice channels are marked TDMA. Each call granted jumps to the top while it is on the air, and its voice channel is followed when it is inside the span, with P25 voice frames and terminators and DMR voice bursts and their link control (talkgroup, unit, emergency, privacy). Encrypted means the call itself says so. Clear calls play through the app\'s own vocoders, and the last calls replay from memory; a receiver that cannot cover the call's channel goes to it and comes back. P25 Phase 2 TDMA calls play too, each timeslot its own call. The channel is descrambled with the system's WACN, system and NAC, and its MAC messages name the talkgroup, the unit and the encryption and end the call. The first call to bring audio is heard until it ends, and a priority talkgroup (then an emergency) takes over; calls fade in and out. ALL hears every system; LOCK stays on one system or site, from its card or a call, and keeps the band scan from moving on. Encryption is shown as the air states it, with the P25 algorithm and key from the encryption sync or the call header, the DMR privacy bit and header, the NXDN cipher type and the TETRA encryption flags; an encrypted call never plays. DMR logical channels are placed on their carriers by matching each grant to the voice that follows it. A call shows where its unit, or a unit in its talkgroup, last reported from, with the distance and direction from you; tap it to see it on the map. Mute, follow and priority are per talkgroup; a tap on a talkgroup tile follows it, so only it is heard, and ALL hears every talkgroup again. DMR unit positions are resolved against your own position (within about 300 km). ALL BANDS steps through the bands until it hears clear voice, then stays on that band and looks at the others only now and then, when nothing clear is playing. Tap bands to scan only those (tap again to drop one); ALL BANDS scans them all. ± RANGES adds your own low-to-high MHz ranges, scanned alongside the bands and pickable the same way, including inside the ham bands AUTO otherwise skips. 1 FREQ pins one frequency to one decoder (P25, P25 Phase 2, DMR, NXDN or TETRA) and holds there instead of scanning, for a channel that will not classify itself; AUTO goes back to the scan. Calls with no talkgroup and no audio fold into one line under the stack, like the encrypted ones. NXDN48 and NXDN96 are read on control, traffic and conventional channels. A Type-C control channel names its system and site, its grants are followed to their traffic channels, and each call's VCALL names the talkgroup or unit and says whether it is ciphered (scramble, DES or AES are encrypted and never play); conventional channels are their own systems by RAN, and Type-D repeaters by their site. A Motorola Type II control channel names its system and its own channel, each grant names the unit and talkgroup and is followed to its voice channel, and that voice is analog FM. NXDN carries no channel plan on the air, so channel numbers become frequencies as they are heard, from the control channel's own number and each grant matched to the voice that follows it. Clear NXDN voice plays through the same AMBE+2 vocoder as DMR, and the 9600 bps full-rate mode through the P25 one. TETRA (EN 300 392-2) is read from the cell's synchronization and broadcast bursts on, giving the network (MCC, MNC), the cell (location area, color code, main carrier) and what it offers, call set-up and transmission grants (group, unit, the carrier and timeslot of the call), releases, registrations and SDS text and status messages. TETRA speech is followed onto its timeslot and carrier and played through the app's own TETRA ACELP decoder, written from EN 300 395-2 and checked against the standard's test sequences. A TETRA call set up end-to-end encrypted is marked encrypted and never plays; a cell that encrypts its air interface (TEA) says so on its card, and its traffic is marked encrypted, not decoded. Tap anything for all it carried.</div>
+      <div class="note about">Trunked radio systems and their calls, receive only, for P25 Phase 1 (C4FM and CQPSK simulcast), P25 Phase 2, DMR, NXDN, TETRA and Motorola Type II (SmartNet, SmartZone). Every carrier in the span is found and the live ones decoded at once, and systems are named by what they send (WACN, system, RFSS, site, NAC; the DMR color code and network; the NXDN system and site; the TETRA network and cell; the CW ID callsign). Grants resolve to MHz through the channel tables on the air, and Phase 2 voice channels are marked TDMA. Each call granted jumps to the top while it is on the air, and its voice channel is followed when it is inside the span, with P25 voice frames and terminators and DMR voice bursts and their link control (talkgroup, unit, emergency, privacy). Encrypted means the call itself says so. Clear calls play through the app\'s own vocoders, and the last calls replay from memory; a receiver that cannot cover the call's channel goes to it and comes back. P25 Phase 2 TDMA calls play too, each timeslot its own call. The channel is descrambled with the system's WACN, system and NAC, and its MAC messages name the talkgroup, the unit and the encryption and end the call. The first call to bring audio is heard until it ends, and a priority talkgroup (then an emergency) takes over; calls fade in and out. ALL hears every system; LOCK stays on one system or site, from its card or a call, and keeps the band scan from moving on. Encryption is shown as the air states it, with the P25 algorithm and key from the encryption sync or the call header, the DMR privacy bit and header, the NXDN cipher type and the TETRA encryption flags; an encrypted call plays only when its cipher and key ID match a key you typed under KEYS. DMR logical channels are placed on their carriers by matching each grant to the voice that follows it. A call shows where its unit, or a unit in its talkgroup, last reported from, with the distance and direction from you; tap it to see it on the map. Mute, follow and priority are per talkgroup; a tap on a talkgroup tile follows it, so only it is heard, and ALL hears every talkgroup again. DMR unit positions are resolved against your own position (within about 300 km). ALL BANDS steps through the bands until it hears clear voice, then stays on that band and looks at the others only now and then, when nothing clear is playing. Tap bands to scan only those (tap again to drop one); ALL BANDS scans them all. ± RANGES adds your own low-to-high MHz ranges, scanned alongside the bands and pickable the same way, including inside the ham bands AUTO otherwise skips. 1 FREQ pins one frequency to one decoder (P25, P25 Phase 2, DMR, NXDN or TETRA) and holds there instead of scanning, for a channel that will not classify itself; AUTO goes back to the scan. Calls with no talkgroup and no audio fold into one line under the stack, like the encrypted ones. NXDN48 and NXDN96 are read on control, traffic and conventional channels. A Type-C control channel names its system and site, its grants are followed to their traffic channels, and each call's VCALL names the talkgroup or unit and says whether it is ciphered (scramble, DES or AES); conventional channels are their own systems by RAN, and Type-D repeaters by their site. A Motorola Type II control channel names its system and its own channel, each grant names the unit and talkgroup and is followed to its voice channel, and that voice is analog FM. NXDN carries no channel plan on the air, so channel numbers become frequencies as they are heard, from the control channel's own number and each grant matched to the voice that follows it. Clear NXDN voice plays through the same AMBE+2 vocoder as DMR, and the 9600 bps full-rate mode through the P25 one. TETRA (EN 300 392-2) is read from the cell's synchronization and broadcast bursts on, giving the network (MCC, MNC), the cell (location area, color code, main carrier) and what it offers, call set-up and transmission grants (group, unit, the carrier and timeslot of the call), releases, registrations and SDS text and status messages. TETRA speech is followed onto its timeslot and carrier and played through the app's own TETRA ACELP decoder, written from EN 300 395-2 and checked against the standard's test sequences. A TETRA call set up end-to-end encrypted is marked encrypted and never plays; a cell that encrypts its air interface (TEA) says so on its card, and its traffic is marked encrypted, not decoded. Tap anything for all it carried.</div>
     </section>`;
   if (wide) fleetWideGrid();
   scope = attach(tunableScope('scope', 80, 70));
@@ -9904,11 +9920,11 @@ function dispatchForceDialog(): void {
   });
   ($('fl-force-hz') as HTMLInputElement).focus();
 }
-function dispatchKeysDialog(): void {
+function dispatchKeysDialog(gone?: () => void /* FORK */): void {
   if (q('#fl-keysdlg')) return;
   const el = document.createElement('div');
   el.id = 'fl-keysdlg'; el.className = 'modal';
-  el.innerHTML = `<div class="modal-card"><h3>DECRYPTION KEYS</h3><p>Enter keys to decrypt live calls. TEA1 is 80 bits (20 hex) or 32 bits (8 hex, the collapsed key register). NXDN scrambler is 0–32767. P25 ADP is 40 bits (10 hex). P25 DES is 64 bits (16 hex); set its key ID (4 hex, from the call's ENCRYPTION SYNC) so it decrypts only matching calls and leaves the rest encrypted — or leave the key ID empty to try it on any DES call. Leave a field empty to clear it.</p>
+  el.innerHTML = `<div class="modal-card"><h3>DECRYPTION KEYS</h3><div id="vk-list"></div><hr style="border:none;border-top:1px solid var(--line,#333);margin:12px 0"><h4 style="margin:0 0 6px">TEA1, NXDN SCRAMBLER, ADP, DES</h4><p>TEA1 is 80 bits (20 hex) or 32 bits (8 hex, the collapsed key register). NXDN scrambler is 0–32767. P25 ADP is 40 bits (10 hex). P25 DES is 64 bits (16 hex); set its key ID (4 hex, from the call's ENCRYPTION SYNC) so it decrypts only matching calls and leaves the rest encrypted — or leave the key ID empty to try it on any DES call. Leave a field empty to clear it.</p>
     <div class="ctlrow"><span class="rl">TEA1</span><input id="fl-key-tea1" class="txin" placeholder="80-bit hex or 32-bit register" value="${fleetUi.tea1Key !== undefined ? fleetUi.tea1Key.toString(16).toUpperCase().padStart(8, '0') : ''}"></div>
     <div class="ctlrow"><span class="rl">NXDN</span><input id="fl-key-nxdn" class="txin" inputmode="numeric" placeholder="0–32767" value="${fleetUi.nxdnKey !== undefined ? fleetUi.nxdnKey : ''}"></div>
     <div class="ctlrow"><span class="rl">ADP</span><input id="fl-key-adp" class="txin" placeholder="40-bit hex (10 chars)" value="${escapeAttr(fleetUi.adpKey ?? '')}"></div>
@@ -9917,7 +9933,8 @@ function dispatchKeysDialog(): void {
     <div class="modal-actions"><button id="fl-keys-apply" class="chip on">APPLY</button><button id="fl-keys-clear" class="chip">CLEAR ALL</button><button id="fl-keys-close" class="chip">CLOSE</button></div>
     <hr style="border:none;border-top:1px solid var(--line,#333);margin:12px 0"><h4 style="margin:0 0 6px">TEA1 KEY SIEVE</h4><div id="fl-tea1" class="tea1sec"></div></div>`;
   document.body.appendChild(el);
-  const close = () => el.remove();
+  const close = () => { el.remove(); gone?.(); /* FORK */ };
+  bindVoiceKeys($('vk-list'), () => { worker?.postMessage({ type: 'fleet', cmd: 'prefs', prefs: dispatchPrefsMsg() }); if (q('#fl-setup')) refreshFleet(true); });   // FORK: kept as they are added
   el.onclick = e => { if (e.target === el) close(); };
   $('fl-keys-close').onclick = close;
   const apply = () => {
@@ -9963,7 +9980,7 @@ function dispatchKeysDialog(): void {
     refreshFleet(true); close();
   };
   tea1RenderSection();
-  ($('fl-key-tea1') as HTMLInputElement).focus();
+  $('fl-keys-close').focus();   // FORK: was the TEA1 field, now below the list
 }
 function dispatchKeyCracked(proto: string, key: number): void {
   if (proto === 'NXDN') { fleetUi.nxdnKey = key; saveFleetKeys(); }
@@ -10112,7 +10129,8 @@ function dispatchPrefButtons(key: string): string {
 }
 /** Why a call has no audio, in a few words, or '' when it has some. */
 function dispatchAudioNote(c: FleetCall, codecs: string[]): string {
-  if (c.encrypted) return 'encrypted, no audio';
+  if (c.encrypted) return c.why ? `encrypted, no audio: ${c.why}` : 'encrypted, no audio';   // FORK: why
+  if (c.opened && c.why) return c.why;   // FORK
   if (c.audioMs > 0) return '';
   if (c.decoded >= 10 && c.badFrames > 0.5 * c.decoded) return 'weak signal';
   if (c.sec === 'unknown' && c.voiceMs) return 'no voice decoded yet';
