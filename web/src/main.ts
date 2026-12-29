@@ -2761,7 +2761,8 @@ function attach(s: Scope): Scope {
 }
 
 /** Center of the waterfall span: the tuned frequency, except in HAM where the LO stays put and the channel moves. */
-const spanCenter = () => hamRx() ? state.hamLo : tunesInSpan() ? state.viewLo : state.freq;
+// FORK: JS8 parks the radio beside its dial as HAM does; without it a radio or recording started on its screen sat 250 kHz off
+const spanCenter = () => hamRx() || state.app === 'js8' ? state.hamLo : tunesInSpan() ? state.viewLo : state.freq;
 /** FORK: the centre the worker's samples really have. A recording that cannot follow a tune outside itself plays as
  *  recorded, so decoders that name absolute frequencies (Dispatch, Sondes …) must be told the recording's centre. */
 const workerCentre = () => (radio instanceof FileRadio && radio.targetFreqHz ? radio.targetFreqHz : spanCenter());
@@ -16315,7 +16316,7 @@ async function openAudioIn(): Promise<void> {
     await ensureAudio();
     const w = ensureWorker();
     const r = new AudioRadio(src, w, { onLog: log, onStatus: s => { text.textContent = s; state.board = r.label; state.firmware = ''; setStatus(s, true); } }, {
-      mode: () => (hamRx() ? state.ham.mode : state.mode),
+      mode: () => (hamRx() ? state.ham.mode : state.app === 'js8' ? 'USB' : state.mode),
       channelHz: () => (hamRx() ? state.ham.freq : state.freq),
     });
     radio = r; radioDev = null; state.board = r.label; state.biast = false;
