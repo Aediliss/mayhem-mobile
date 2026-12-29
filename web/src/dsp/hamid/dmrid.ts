@@ -21,6 +21,7 @@ import { crc12Ok } from '../fleet/codes.js';
 import type { Position } from './gps.js';
 import { rate34Decode, usbdLip, type LipReport } from './dmrdata.js';
 import { DmrPduAssembler, dmrPduContent, dmrPayloadBits, rate1Bytes } from './dmrpdu.js';
+import { ZoneShareRx, zoneText } from './dmrzone.js';   // FORK
 export { nmeaInPayload } from './dmrpdu.js';
 export { gpsInfoLc } from '../fleet/lc.js';
 import type { HamVoiceFrame } from './voice.js';
@@ -45,6 +46,7 @@ export class DmrIdentity {
   private readonly emb = [new EmbLcAssembler(), new EmbLcAssembler()];
   private readonly alias = [new TalkerAlias(), new TalkerAlias()];
   private readonly pdu = [new DmrPduAssembler(), new DmrPduAssembler()];
+  private readonly zones = new ZoneShareRx();   // FORK
   private t = 0;
   /** Bursts whose check (RS, CRC or embedded LC checksum) passed. */
   checked = 0;
@@ -64,7 +66,7 @@ export class DmrIdentity {
   reset(): void {
     this.slots[0] = DmrIdentity.blank(1); this.slots[1] = DmrIdentity.blank(2);
     for (const e of this.emb) e.reset(); for (const a of this.alias) a.reset();
-    this.pdu[0].reset(); this.pdu[1].reset(); this.t = 0; this.checked = 0; this.clean = 0; this.ccVotes.fill(0);
+    this.pdu[0].reset(); this.pdu[1].reset(); this.zones.reset(); /* FORK */ this.t = 0; this.checked = 0; this.clean = 0; this.ccVotes.fill(0);
   }
 
   pushSymbol(s: number): void { this.t++; this.framer.push(s); }
@@ -95,7 +97,9 @@ export class DmrIdentity {
       const x = p && dmrPduContent(p);
       if (!p || !x) return;
       if (x.pos) { ts.position = x.pos; ts.posError = x.posError; ts.speedKmh = x.speedKmh; ts.heading = x.heading; }
-      if (x.kind === 'text') ts.message = { src: p.hdr.src, dst: p.hdr.dst, group: p.hdr.group, via: x.via, text: x.text };
+      // FORK: a registration and a shared zone are messages too
+      const z = x.raw ? this.zones.push(x.raw, p.hdr.src, this.t / 4.8) : null, said = z ? zoneText(z) : x.text;
+      if (said) ts.message = { src: p.hdr.src, dst: p.hdr.dst, group: p.hdr.group, via: x.via, text: said };
     } else if (b.dt === 11) {
       if (!crc12Ok(b.bytes, 0x3333)) return;
       this.checked++; ts.cc = b.cc; ts.lastSym = this.t;

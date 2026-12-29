@@ -17,6 +17,11 @@ import { RealFir, lowpassTaps } from './filters.js';
 import { P25Decoder } from './p25.js';
 import { ImbeDecoder } from './imbe.js';
 import { gpsInfoLc, dmrAlgName } from '../fleet/lc.js';
+// FORK: packet data and the signaling between radios
+import { DmrPduAssembler, dmrPduContent, dpfName, rate1Bytes, type DmrPdu, type DmrPduContent } from '../hamid/dmrpdu.js';
+import { rate34Decode } from '../hamid/dmrdata.js';
+import { ZoneShareRx, zoneText } from '../hamid/dmrzone.js';
+import { csbkSignal } from '../hamid/dmrsignal.js';
 
 const RATE = 48_000, SPS = 10, SLOT = 144, RING = 4096, MASK = RING - 1;
 
@@ -178,12 +183,15 @@ const DATA_TYPES = ['PI HEADER', 'VOICE HEADER', 'END OF CALL', 'CSBK', 'MBC HEA
 // ------------------------------------------------------------------------------------------- time slot
 export interface SlotStatus { voice: boolean; tg: number; src: number; group: boolean; alias: string; cc: number; last: string; since: number; errs: number;
   /** The talking radio's position from its GPS Info LC, and the position error code (0 to 7), or null. */
-  gps: { lat: number; lon: number; err: number } | null }
+  gps: { lat: number; lon: number; err: number } | null;
+  /** FORK: the last text, registration or shared zone heard on the slot. */
+  message: string }
 class TimeSlot {
   voice = false; seq = -1;
   tg = 0; src = 0; group = true; alias = ''; cc = -1;
   gps: { lat: number; lon: number; err: number } | null = null;
   last = ''; since = 0;
+  message = ''; readonly pdu = new DmrPduAssembler();   // FORK
   errs = 0; frames = 0;
   lastLog = ''; lastLogAt = -1e9;
   readonly ambe = new AmbeDecoder();
@@ -203,7 +211,7 @@ class TimeSlot {
     this.tg = lc.dst; this.src = lc.src; this.group = lc.flco === 0;
     return changed;
   }
-  status(): SlotStatus { return { voice: this.voice, tg: this.tg, src: this.src, group: this.group, alias: this.alias, cc: this.cc, last: this.last, since: this.since, errs: this.frames ? this.errs / this.frames : 0, gps: this.gps }; }
+  status(): SlotStatus { return { voice: this.voice, tg: this.tg, src: this.src, group: this.group, alias: this.alias, cc: this.cc, last: this.last, since: this.since, errs: this.frames ? this.errs / this.frames : 0, gps: this.gps, message: this.message /* FORK */ }; }
   endCall(): void { this.voice = false; this.seq = -1; this.emb.reset(); this.ambe.reset(); }
   /** Talker alias (FLCO 4 header + 5..7 blocks): 7-bit, ISO-8, UTF-8 or UTF-16BE text. */
   private talkerAlias(lc: Lc): void {
@@ -302,7 +310,8 @@ export class DmrDecoder {
     this.imbe.reset();
     this.lp.reset(); this.up.reset(); this.ring.fill(0); this.n = 0; this.locked = false; this.pos = 0; this.frame = 0; this.parity = 0;
     this.lastSyncN = -1e9; this.syncCount = 0; this.cc = -1; this.source = ''; this.candSync = null; this.candCorr = 0; this.simplexPhase = -1; this.msDual = false; this.msOther = 0; this.mode = 'dmr'; this.dmrFrameN = -1e9; this.p25.reset();
-    for (const t of this.ts) { t.endCall(); t.tg = 0; t.src = 0; t.alias = ''; t.last = ''; t.cc = -1; t.gps = null; t.errs = 0; t.frames = 0; }
+    for (const t of this.ts) { t.endCall(); t.tg = 0; t.src = 0; t.alias = ''; t.last = ''; t.cc = -1; t.gps = null; t.errs = 0; t.frames = 0; t.message = ''; t.pdu.reset(); /* FORK */ }
+    this.zones.reset();   // FORK
     this.polOk = this.polBad = 0; this.confirmed = false; this.sps = SPS; this.ccVotes.fill(0); this.validCount = 0;
     this.dvName = ''; this.dvAt = -1e9; this.dvCount = 0;
   }
@@ -592,19 +601,41 @@ export class DmrDecoder {
         const op = b[0] & 0x3f, fid = b[1];
         const dst = b[4] << 16 | b[5] << 8 | b[6], src = b[7] << 16 | b[8] << 8 | b[9];
         const vendor = FIDS[fid] ?? `FID ${fid}`;
-        if (fid !== 0) this.logLine(ts, `${vendor} CSBK 0x${op.toString(16).padStart(2, '0')} · ${Array.from(b.subarray(2, 10), v => v.toString(16).padStart(2, '0')).join(' ')}`);
+        const sig = dt === 3 ? csbkSignal(b) : null;   // FORK: alarms, call alerts and radio checks by name
+        if (sig) this.logLine(ts, sig.text);
+        else if (fid !== 0) this.logLine(ts, `${vendor} CSBK 0x${op.toString(16).padStart(2, '0')} · ${Array.from(b.subarray(2, 10), v => v.toString(16).padStart(2, '0')).join(' ')}`);
         else {
           const opName = CSBKO[op] ?? `CSBK 0x${op.toString(16)}`;
           const detail = op === 0x38 ? `BS ${dst} ← ${src}` : op === 0x26 ? `→ ${dst} from ${src}` : `${(b[2] & 0x40) && op === 0x3d ? 'TG' : 'ID'} ${dst} ← ${src}`;
           this.logLine(ts, `${opName} · ${detail}`);
         }
       } else this.logLine(ts, `${name} (bad CRC)`);
+    // FORK: packet data put back together, for the texts, positions, registrations and shared zones in it
+    } else if (dt === 6) {
+      const b = bptc(raw); b[10] ^= 0xcc; b[11] ^= 0xcc;
+      if (crcOk(b, 12)) { this.validCount++; const h = ts.pdu.header(b); this.logLine(ts, h ? `DATA HEADER · ${dpfName(h.dpf)} · ${h.group ? 'TG' : 'ID'} ${h.dst} ← ${h.src}` : name); }
+      else this.logLine(ts, `${name} (bad CRC)`);
+    } else if (dt === 7 || dt === 8 || dt === 10) {
+      const p = ts.pdu.block(dt === 7 ? bptc(raw) : dt === 8 ? rate34Decode(raw).bytes : rate1Bytes(raw)), x = p && dmrPduContent(p);
+      if (p && x) this.packet(ts, p, x); else this.logLine(ts, name);
     } else if (dt === 9) {
       if (this.n - this.lastIdleLog > 5 * RATE) { this.lastIdleLog = this.n; this.logLine(ts, 'IDLE'); }
       ts.last = 'IDLE';
     } else this.logLine(ts, name);
     if (wasVoice && dt !== 2) this.logLine(ts, 'voice stopped');
   }
+
+  /** FORK: what a whole packet said, on the slot's line and in the log. */
+  private packet(ts: TimeSlot, p: DmrPdu, x: DmrPduContent): void {
+    const h = p.hdr, who = `${h.group ? 'TG' : 'ID'} ${h.dst} ← ${h.src}`;
+    if (x.pos) { ts.gps = { ...x.pos, err: x.posError }; this.logLine(ts, `POSITION ${x.pos.lat.toFixed(5)}, ${x.pos.lon.toFixed(5)} · ${who}`); return; }
+    const z = x.raw ? this.zones.push(x.raw, h.src, this.n / 48) : null;
+    if (x.raw && !z) return;
+    const said = z ? zoneText(z) : x.text;
+    ts.message = `${z ? 'shared' : x.kind === 'text' ? 'text' : 'data'} from ${h.src}: ${said}`;
+    this.logLine(ts, `${z ? 'SHARED' : x.kind === 'text' ? 'TEXT' : 'REGISTRATION'} ${x.kind === 'text' ? `"${said}"` : said} · ${who}`);
+  }
+  private readonly zones = new ZoneShareRx();   // FORK
 
   private embedded(ts: TimeSlot): void {
     const dib = this.dib;

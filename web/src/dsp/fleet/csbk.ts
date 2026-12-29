@@ -8,6 +8,7 @@
  */
 import { hex } from './codes.js';
 import { h, type Field } from './tsbk.js';
+import { csbkSignal, type DmrSignal } from '../hamid/dmrsignal.js';   // FORK
 
 export interface Csbk {
   op: number; fid: number; last: boolean; name: string; hex: string; fields: Field[]; kind: string;
@@ -18,6 +19,8 @@ export interface Csbk {
   lpcn?: number; slot?: number; dst?: number; src?: number; group?: boolean; emergency?: boolean;
   rest?: number; busy?: number[]; beaconSlot?: number; unit?: number; lcn?: number;
   lonLo?: number; latLo?: number; noFix?: boolean;
+  /** FORK: a call alert, a radio check or an emergency alarm between two radios. */
+  signal?: DmrSignal;
   /** Capacity Plus channel status: fragment (3 whole, 2 first, 1 last), its 7 payload octets, and what a whole one says. */
   frag?: number; payload?: number[]; status?: CapStatus;
   /** The vendor system the block names ('CONNECT PLUS', 'XPT', 'LINKED CAPACITY PLUS'), and the neighbor sites it lists. */
@@ -83,6 +86,13 @@ export function parseCsbk(b: ArrayLike<number>, verified: boolean): Csbk {
   const c: Csbk = { op, fid, last: (b[0] & 0x80) !== 0, name: '', hex: hex(b, 0, 12), fields, kind: 'other', verified };
   const add = (k: string, v: string) => fields.push({ k, v });
   const sysF = (v: number) => { const s = sysCode(v); c.sysCode = v; c.net = s.net; c.site = s.site; c.model = s.model; add('SYSTEM CODE', `${h(v, 4)} (${s.model} net ${s.net} site ${s.site})`); };
+  // FORK: alarms, call alerts and radio checks, in the standard form and Motorola's
+  const sig = fid === 0x10 || op === 0x27 || op === 0x24 || op === 0x1f ? csbkSignal(b) : null;
+  if (sig) {
+    c.kind = 'signal'; c.signal = sig; c.name = sig.text.split(' · ')[0]; c.dst = sig.dst; c.src = sig.src; c.group = sig.group; c.emergency = sig.emergency;
+    add(sig.group ? 'TALKGROUP' : 'TARGET', `${sig.dst}`); add('SOURCE', `${sig.src}`);
+    return c;
+  }
   if (fid === 0x10) return vendor10(b, c, add);
   if (fid === 0x06) return connectPlus(b, c, add);
   if (fid === 0x68) return xpt(b, c, add);

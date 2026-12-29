@@ -13,16 +13,18 @@
  *     taken in swapped pairs, x^32 + x^26 + x^23 + x^22 + x^16 + x^12 + x^11 + x^10 + x^8 + x^7 + x^5 + x^4 + x^2 + x + 1
  *     from zero, the CRC sent least significant octet first (read either way round here). UDT ends in a CRC-CCITT
  *     instead (9.2.14), over all its appended blocks, no mask.
- *   · What it carries: IPv4 (SAP 4) with UDP to LIP (5017), Motorola LRRP (4001) or Motorola TMS text (4007); NMEA
- *     sentences with good checksums; the text of defined short data (DD format, table 9.50: 2 is 7-bit characters, 3 to
+ *   · What it carries: IPv4 (SAP 4) with UDP to LIP (5017), Motorola LRRP (4001), Motorola TMS text (4007), ETSI IP text (5016),
+ *     Motorola radio registration (ARS, 4005) or a zone shared by RadioFoundry firmware (4100, dmrzone.ts); the same
+ *     under a compressed UDP/IP header (SAP 3); NMEA sentences with good checksums; the text of defined short data (DD format, table 9.50: 2 is 7-bit characters, 3 to
  *     17 ISO 8859, 18 UTF-8, 19 to 21 UTF-16) or of a UDT (table 9.51: 3 ISO 7-bit, 4 ISO 8-bit, 7 UTF-16BE, 10 an
- *     address then UTF-16BE); a status/precoded short data value. IP header compression (SAP 2, 3) is not read.
+ *     address then UTF-16BE) or a UDT's position (5); a status/precoded short data value.
  * Motorola's TMS is not a published standard: its layout (a length, a header octet, an address, header extension
  * octets, then UTF-16LE text) is read from public descriptions of captured traffic. No DOM.
  */
 import { crcCcitt } from '../fleet/codes.js';
 import { parseNmea, type Position } from './gps.js';
 import { lipShortReport, lrrpReport, udpPayload } from './dmrdata.js';
+import { ZONE_PORT } from './dmrzone.js';   // FORK
 
 /** Bits [from, from + n) of a byte array, MSB first. */
 const field = (b: ArrayLike<number>, from: number, n: number) => { let v = 0; for (let i = from; i < from + n; i++) v = v * 2 + ((b[i >> 3] >> (7 - (i & 7))) & 1); return v; };
@@ -172,13 +174,14 @@ export class DmrPduAssembler {
 
 // ------------------------------------------------------------------------------------------------ what it carries
 export interface DmrPduContent {
-  /** 'position', 'text' or 'status'. */
+  /** 'position', 'text', 'status' or 'zone' (a piece of a shared zone, in [raw]). */
   kind: string;
-  /** What carried it: 'LIP', 'LRRP', 'NMEA', 'TMS', 'SHORT DATA', 'UDT'. */
+  /** What carried it: 'LIP', 'LRRP', 'NMEA', 'TMS', 'IP TEXT', 'ARS', 'SHORT DATA', 'UDT', 'ZONE SHARE'. */
   via: string;
   text: string; pos: Position | null;
   /** From LIP: speed (km/h, -1 unknown), heading (degrees, -1 unknown), position error (-1 unknown). */
   speedKmh: number; heading: number; posError: number;
+  raw?: Uint8Array;   // FORK
 }
 const content = (kind: string, via: string, text: string, pos: Position | null = null): DmrPduContent => ({ kind, via, text, pos, speedKmh: -1, heading: -1, posError: -1 });
 
@@ -241,6 +244,42 @@ export function tmsText(u: ArrayLike<number>): string {
   return i < end ? utf16(u, i, end, true) : '';
 }
 
+// FORK: compressed UDP/IP headers, radio registration and UDT positions
+/**
+ * The compressed UDP/IPv4 header (service access point 3, TS 102 361-3, 7.2.4): an identification (2 octets), the address
+ * codes, then a source and a destination port code (5016, 5017, or 98 for Motorola's 4007; 0 means the port is written out
+ * after the header), then the datagram's data. It has no checksum of its own.
+ */
+export function udpCompressed(b: ArrayLike<number>): { sport: number; dport: number; data: number[] } | null {
+  if (b.length < 5 || (b[3] | b[4]) & 0x80) return null;
+  let i = 5;
+  const port = (c: number) => { if (c === 0) { i += 2; return ((b[i - 2] ?? 0) << 8) | (b[i - 1] ?? 0); } return c === 1 ? 5016 : c === 2 ? 5017 : c === 98 ? 4007 : -1; };
+  const sport = port(b[3]), dport = port(b[4]);
+  return i <= b.length ? { sport, dport, data: Array.from(b).slice(i) } : null;
+}
+/** Motorola's radio registration (UDP port 4005): what the message says, '' when it is not one. */
+export function arsText(u: ArrayLike<number>): string {
+  const n = ((u[0] ?? 0) << 8) | (u[1] ?? 0);
+  if (u.length < 3 || n < 1 || n + 2 > u.length || !(u[2] & 0x10)) return '';
+  switch (u[2] & 15) {
+    case 0: { const at = u[2] & 0x80 ? 4 : 3, id = latin1(u, at + 1, Math.min(n + 2, at + 1 + (u[at] ?? 0))); return id ? `registering as ${id}` : 'registering'; }
+    case 1: return 'signing off';
+    case 4: return 'asked to register again';
+    case 15: { if (u[2] & 0x40) return 'registration refused'; const t = u[2] & 0x80 && n >= 2 ? (u[3] & 0x7f) * 30 : 0; return `registration accepted${t ? `, again in ${t} min` : ''}`; }
+    default: return '';
+  }
+}
+/** A UDT's short NMEA location (format 5, TS 102 361-4): position, speed in knots; null without a good fix. */
+function udtLocation(b: ArrayLike<number>): DmrPduContent | null {
+  if (field(b, 0, 1) || !field(b, 3, 1)) return null;
+  const at = (deg: number, n: number) => field(b, deg, n) + (field(b, deg + n, 6) + field(b, deg + n + 6, 14) / 10000) / 60;
+  const lat = at(11, 7), lon = at(38, 8), kn = field(b, 4, 7);
+  if (lat > 90 || lon > 180 || (!lat && !lon)) return null;
+  const x = content('position', 'UDT', '', { lat: field(b, 1, 1) ? lat : -lat, lon: field(b, 2, 1) ? lon : -lon, source: 'dmr-udt' });
+  if (kn < 127) x.speedKmh = kn * 1.852;
+  return x;
+}
+
 /**
  * What a PDU carries. Positions in IP (the IP header checksum) and NMEA (its own checksum) are read whatever the
  * message CRC says; text and status only when it checked.
@@ -249,7 +288,9 @@ export function dmrPduContent(p: DmrPdu): DmrPduContent | null {
   const h = p.hdr, d = p.data;
   if (h.dpf === 13 && p.crcOk) { const t = ddText(h.format, d, p.bits); if (t) return content('text', 'SHORT DATA', t); }
   if (h.dpf === 0 && p.crcOk) { const t = udtText(h.format, d, p.bits); if (t) return content('text', 'UDT', t); }
-  const u = udpPayload(d);
+  // FORK: UDT positions, and the compressed header
+  if (h.dpf === 0 && p.crcOk && h.format === 5 && p.bits >= 80) return udtLocation(d);
+  const u = h.sap === 3 && (h.dpf === 2 || h.dpf === 3) ? (p.crcOk ? udpCompressed(d) : null) : udpPayload(d);
   if (u) {
     if (u.dport === 5017) {
       const r = lipShortReport(u.data);
@@ -257,6 +298,10 @@ export function dmrPduContent(p: DmrPdu): DmrPduContent | null {
     }
     if (u.dport === 4001 || u.sport === 4001) { const r = lrrpReport(u.data); if (r) { const x = content('position', 'LRRP', '', { lat: r.lat, lon: r.lon, source: r.source }); x.heading = r.heading; return x; } }
     if (u.dport === 4007 || u.sport === 4007) { const t = tmsText(u.data); if (t) return content('text', 'TMS', t); }
+    // FORK: ETSI IP text, registrations and shared zones
+    if (p.crcOk && (u.dport === 5016 || u.sport === 5016)) { const t = ddText(19, u.data, 8 * u.data.length); if (t) return content('text', 'IP TEXT', t); }
+    if (p.crcOk && (u.dport === 4005 || u.sport === 4005)) { const t = arsText(u.data); if (t) return content('status', 'ARS', t); }
+    if (p.crcOk && u.dport === ZONE_PORT) return { ...content('zone', 'ZONE SHARE', ''), raw: Uint8Array.from(u.data) };
   }
   const pos = nmeaInPayload(d);
   if (pos) return content('position', 'NMEA', '', pos);

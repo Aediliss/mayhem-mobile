@@ -21,6 +21,7 @@
  */
 import { YSF_K, YSF_G, viterbiSoft, golay24Decode, crc16Msb, packMsb, asciiField } from './fec.js';
 import { parsePositionLine, type Position } from './gps.js';
+import { ysfStation } from './ysfpos.js';   // FORK
 import { ysfVd2Voice, type HamVoiceFrame } from './voice.js';
 import { wiresxReply, type WiresX } from './wiresx.js';
 import { WiresxBlocks, wiresxRooms } from './wiresxlist.js';   // FORK
@@ -201,6 +202,7 @@ export class YsfReceiver {
     const raw: number[] = [];
     for (let i = 0; i < this.dtBytes.length; i++) { const b = this.dtBytes[i]; if (!b) break; for (const v of b) { raw.push(v); if (v !== 0) s += String.fromCharCode(v); } }
     const w = wiresxReply(raw); if (w && !(w.kind === 'list' && this.id.wires?.rooms)) this.id.wires = w;   // FORK: a list read whole stays
+    const st = ysfStation(raw); if (st?.pos) { this.id.position = st.pos; this.id.positionText = [st.speedKmh >= 0 ? `${st.speedKmh} km/h` : '', st.heading >= 0 ? `heading ${st.heading}` : ''].filter(Boolean).join(' · '); }   // FORK: the radio's own record
     for (const line of s.split(/[\r\n]+/)) {
       const pos = parsePositionLine(line);
       if (pos) { this.id.position = pos; this.id.positionText = line.trim(); }

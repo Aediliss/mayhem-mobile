@@ -42,6 +42,7 @@ import { P2Rx, p2Messages, p2Ptt, p2EndPtt, MAC_OPS, type P2Mac, type P2Seed } f
 import { AnalogIds, analogIdText, type AnalogId } from '../hamid/analog.js';
 import { DmrPduAssembler, dmrPduContent, dmrPayloadBits, dpfName, rate1Bytes, type DmrPdu } from '../hamid/dmrpdu.js';
 import { rate34Decode } from '../hamid/dmrdata.js';
+import { ZoneShareRx, zoneText } from '../hamid/dmrzone.js';   // FORK
 import { DpmrIdentity, type DpmrId } from '../hamid/dpmr.js';
 
 export const CH_RATE = 24_000;
@@ -1927,6 +1928,7 @@ export class FleetProcessor implements IqProcessor {
     { const fr = voiceFrames(d); let m: Mask[] | undefined; this.dmrKey(c, slot, x => { if (call.said.lc === 1 || call.said.pi) x.private(true); m = x.burst(n, fr, n === 5 ? embBits(d) : null); }); this.keyed(call, fr, m); } ch?.voiced(slot);   // FORK
     this.pending = true;
   }
+  private readonly zones = new ZoneShareRx();   // FORK: zones shared over the air, by who sends them
   /** Packet data being put together, per carrier and slot. */
   private readonly pdus = new Map<string, DmrPduAssembler>();
   private pduFor(c: Carrier, slot: number): DmrPduAssembler {
@@ -1939,12 +1941,12 @@ export class FleetProcessor implements IqProcessor {
    * LRRP, NMEA: whole coordinates) placed on the map and the unit's track, a text message in both units' history.
    */
   private dmrPdu(c: Carrier, b: DmrEvent['burst'], p: DmrPdu, now: number): void {
-    const h = p.hdr, x = dmrPduContent(p), was = this.systems.get(c.dmrSys || c.sys);
+    const h = p.hdr, x = dmrPduContent(p), z = x?.raw ? this.zones.push(x.raw, h.src, now) : null /* FORK */, was = this.systems.get(c.dmrSys || c.sys);
     const s = was?.proto === 'DMR' ? was : this.dmrSystem(c, { fid: 0, verified: false } as Csbk, b.cc, now);
     s.lastMs = now;
     const ts = b.ms ? 'FROM A RADIO' : `TS${b.slot + 1}`, to = `${h.group ? 'TG ' : ''}${h.dst}`;
-    const name = x?.kind === 'text' ? 'TEXT MESSAGE' : x?.pos ? 'POSITION' : dpfName(h.dpf);
-    const body = x?.kind === 'text' ? `"${x.text}"` : x?.pos ? `${x.pos.lat.toFixed(5)}, ${x.pos.lon.toFixed(5)}${x.speedKmh >= 0 ? ` · ${Math.round(x.speedKmh)} km/h` : ''}${x.heading >= 0 ? ` · heading ${Math.round(x.heading)}` : ''}` : `SAP ${h.sap} · ${p.bits >> 3} octets`;
+    const name = x?.kind === 'text' ? 'TEXT MESSAGE' : x?.kind === 'zone' ? 'SHARED ZONE' : x?.kind === 'status' ? 'REGISTRATION' /* FORK */ : x?.pos ? 'POSITION' : dpfName(h.dpf);
+    const body = x?.kind === 'text' ? `"${x.text}"` : z ? zoneText(z) : x?.kind === 'zone' ? 'a piece of a zone' : x?.kind === 'status' ? x.text /* FORK */ : x?.pos ? `${x.pos.lat.toFixed(5)}, ${x.pos.lon.toFixed(5)}${x.speedKmh >= 0 ? ` · ${Math.round(x.speedKmh)} km/h` : ''}${x.heading >= 0 ? ` · heading ${Math.round(x.heading)}` : ''}` : `SAP ${h.sap} · ${p.bits >> 3} octets`;
     const line = `${x ? `${x.via} · ` : ''}${body}`, hx = hex(p.data);
     this.addLog({ ms: now, hz: c.hz, proto: 'DMR', name, text: `CC ${b.cc} · ${ts} · ${name} · ${h.src} → ${to} · ${line}${p.crcOk ? '' : ' · message CRC failed'}`, hex: hx, ok: p.crcOk });
     if (h.src) {
@@ -2022,6 +2024,13 @@ export class FleetProcessor implements IqProcessor {
         this.pendingGrants.push({ sys: s.key, tg: cs.dst, group: !!cs.group, lpcn: lp, slot: cs.slot ?? 0, ms: now });
         this.grant(s.key, { ms: now, lastMs: now, sys: s.key, kind: cs.group ? 'grant' : 'u2u', tg: cs.dst, group: !!cs.group, src: cs.src ?? 0, ch: `${cs.vendor ? 'LCN' : 'LPCN'} ${lp}`, hz, slot: cs.slot ?? 0, tdma: false, emergency: !!cs.emergency, encrypted: false, carrierHz: c.hz, site: '', lpcn: lp, chDerived: hz > 0 }, false);
         if (cs.src) this.touchUnit(s.key, cs.src, c, now, 'grant', cs, '', cs.group ? cs.dst : undefined);
+        break;
+      }
+      // FORK: the radio that sent an alarm, a call alert or a radio check (the one checked, in an answer), and who it was for
+      case 'signal': {
+        const g = cs.signal!, what = cs.name.toLowerCase(), to = `${g.group ? 'TG ' : ''}${g.dst}`, back = g.kind === 'check-ack' || g.kind === 'alert-ack';
+        if (g.src) this.touchUnit(s.key, g.src, c, now, back ? `${what} by ${to}` : `${what} to ${to}`, cs, '', g.group ? g.dst : undefined);
+        if (g.dst && !g.group && g.dst < 0xfffff0) this.touchUnit(s.key, g.dst, c, now, back ? `${what} to ${g.src}` : `${what} from ${g.src}`, cs, '');
         break;
       }
       case 'ack': case 'unit': case 'aloha': case 'callann': {
