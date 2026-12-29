@@ -6,7 +6,7 @@ import type { Cond } from '../band-report.js';
 import { escapeHtml as esc } from '../util/html.js';
 import { bandsFor, BandMemory, lookPlan, wants, type FindBand, type Want } from './bands.js';
 import { HamFinder, SAME_HZ, type Heard, type Move } from './find.js';
-import { BandHop, HOP, type HopBand } from './hop.js';
+import { BandHop, HOP, type HopBand, type HopMode } from './hop.js';
 import type { Look, Station } from './look.js';
 
 export interface FindHost {
@@ -174,42 +174,49 @@ export class FindPanel {
 export interface HopHost {
   cannot(): string; refuse(why: string): void;
   reaches(hz: number): boolean; cond(hz: number): Cond | null;
-  dials(mode: 'ft8' | 'ft4'): [string, number][];
+  dials(mode: HopMode): readonly (readonly [string, number])[];
   tune(hz: number): void;
+  /** Not now: the person is sending or writing on this band. */
+  busy?(): boolean;
 }
+const BEACONS: HopMode[] = ['wspr'];
 export class HopPanel {
-  private hop: BandHop | null = null; private mode: 'ft8' | 'ft4' = 'ft8'; private timer = 0; private tried = 0;
-  constructor(private readonly host: HopHost) {}
+  private hop: BandHop | null = null; private mode: HopMode = 'ft8'; private timer = 0; private tried = 0; private shown = '';
+  constructor(private readonly host: HopHost, private readonly rowId = 'ft-auto') {}
   get on(): boolean { return !!this.hop; }
-  start(mode: 'ft8' | 'ft4'): void {
+  /** What the memory calls it: FT8 and FT4 are the same stations on the same bands. */
+  private get what(): string { return this.mode === 'ft8' || this.mode === 'ft4' ? 'ft' : this.mode; }
+  start(mode: HopMode): void {
     const why = this.host.cannot(); if (why) { this.host.refuse(why); return; }
     const mem = memory(), now = Date.now(), bands: HopBand[] = this.host.dials(mode).filter(([, hz]) => this.host.reaches(hz)).map(([id, hz]) => ({ id, hz }));
     if (!bands.length) { this.host.refuse(`this radio does not reach the ${mode.toUpperCase()} frequencies`); return; }
     this.mode = mode; this.tried = 1;
-    this.hop = new BandHop(bands, HOP[mode], b => mem.merit(b.id, 'ft', this.host.cond(b.hz), Date.now()), now);
+    this.hop = new BandHop(bands, HOP[mode], b => mem.merit(b.id, this.what, this.host.cond(b.hz), Date.now()), now);
     this.host.tune(this.hop.at.hz);
     clearInterval(this.timer); this.timer = window.setInterval(() => this.tick(), 250); this.live();
   }
   stop(): void { if (!this.hop) return; this.hop = null; clearInterval(this.timer); this.live(); }
   /** Messages just decoded, in this mode. */
-  heard(mode: string, n: number): void { if (mode.toLowerCase() === this.mode) this.hop?.heard(n); }
+  heard(mode: string, n: number, slotMs = Infinity): void { if (mode.toLowerCase() === this.mode && this.hop && slotMs >= this.hop.since) this.hop.heard(n); }
   /** The decoder now running: anything but the one it was started for ends it. */
   decoder(mode: string): void { if (this.hop && mode !== this.mode) this.stop(); this.live(mode); }
   private tick(): void {
     const h = this.hop; if (!h) return;
     if (this.host.cannot()) { this.stop(); return; }
-    const to = h.tick(Date.now(), (b, per) => memory().note(b.id, 'ft', per >= 1, Date.now()));
+    if (this.host.busy?.()) h.keep(Date.now());
+    const to = h.tick(Date.now(), (b, per) => memory().note(b.id, this.what, per > 0 && (per >= 1 || this.mode === 'js8'), Date.now()));
     if (to) { if (h.phase === 'try') this.tried++; this.host.tune(to.hz); }
     this.live();
   }
   live(mode = ''): void {
-    const row = document.getElementById('ft-auto'); if (!row) return;
-    if (mode) row.hidden = mode !== 'ft8' && mode !== 'ft4';
+    const row = document.getElementById(this.rowId); if (!row) return;
+    if (mode) { row.hidden = !(mode in HOP); this.shown = mode; }
     const h = this.hop, b = row.querySelector('button')!, t = row.querySelector('span')!;
     b.classList.toggle('on', !!h);
-    const per = h && h.phase === 'stay' ? Math.round(h.rate.get(h.at.id) ?? 0) : 0;
-    const say = !h ? 'finds the band with the most messages' : h.phase === 'try' ? `trying ${h.at.id.replace('m', ' m')}, ${h.left} more to try` : `staying on ${h.at.id.replace('m', ' m')}${per ? `, ${per} messages a slot` : ', nothing heard yet'}`;
+    const rate = h && h.phase === 'stay' ? h.rate.get(h.at.id) ?? 0 : 0, one = BEACONS.includes(h ? this.mode : this.shown as HopMode) ? 'beacon' : 'message', per = Math.round(this.mode === 'js8' ? rate * 4 : rate);
+    const say = !h ? `finds the band with the most ${one}s` : h.phase === 'try' ? `trying ${h.at.id.replace('m', ' m')}, ${h.left} more to try` : `staying on ${h.at.id.replace('m', ' m')}${per ? `, ${per} ${one}${per === 1 ? '' : 's'} a ${this.mode === 'js8' ? 'minute' : 'slot'}` : rate ? '' : ', nothing heard yet'}`;
     if (t.textContent !== say) t.textContent = say;
   }
 }
-export const HOP_ROW = '<div id="ft-auto" class="ctlrow"><button class="tog" type="button">AUTO BAND</button><span class="hint"></span></div>';
+export const hopRow = (id: string): string => `<div id="${id}" class="ctlrow hop-row"><button class="tog" type="button">AUTO BAND</button><span class="hint"></span></div>`;
+export const HOP_ROW = hopRow('ft-auto');

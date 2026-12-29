@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PAGES, TIDY_WIDE, labelOf } from '../src/ui/tidy.js';
+import { PAGES, PHONE, TIDY_WIDE, labelOf } from '../src/ui/tidy.js';
 
 test('the setup button names a lit choice the way it reads on its own', () => {
   assert.equal(labelOf('433.92'), '433.92 MHz');
@@ -23,3 +23,5 @@ test('a page with a setup button has something to put behind it, and no row is i
 test('the style sheet lays out a tidied page at the very sizes it is tidied', () => {
   assert.ok(readFileSync('styles.css', 'utf8').includes(`@media ${TIDY_WIDE} {`));
 });
+
+test('the pages that also get the button on a phone have one to give', () => { for (const app of PHONE) assert.ok(PAGES[app]?.label, app); });

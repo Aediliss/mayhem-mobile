@@ -21,7 +21,8 @@ import { APP_NEEDS, RATE_CHOICES, blockedBecause, canSample, canTune, cleanWides
 import type { Gap } from './delivery.js';
 import { noiseBeside } from './dsp/squelch.js';   // FORK
 import { ScanPanel, type SavedList } from './scanner/ui.js';   // FORK: SCAN in Audio
-import { FindPanel, HopPanel, HOP_ROW } from './hamfind/ui.js';   // FORK: FIND STATIONS and AUTO BAND in Ham Radio
+import { hasHop } from './hamfind/hop.js';   // FORK
+import { FindPanel, HopPanel, HOP_ROW, hopRow } from './hamfind/ui.js';   // FORK: FIND STATIONS and AUTO BAND in Ham Radio
 import type { DmrStatus } from './dsp/ham/dmr.js';
 import type { P25Status } from './dsp/ham/p25.js';
 import { lookupCall, offlineInfo, latLonToGrid, gridToLatLon, distanceBearing, toAdif, fromAdif, logCsv, bandOfHz, parseCall, type Qso, type CallInfo } from './callsign.js';
@@ -169,7 +170,9 @@ import type { CbSnap } from './dsp/cb/engine.js';
 import { CB_CENTER, type CbMode } from './dsp/cb/plan.js';
 import type { AirSnap } from './dsp/airband/engine.js';
 import { AIR_DC_HZ, AIR_HI, AIR_LO, AIR_SCAN_NARROW, HACKRF_AIR_RATES, RTL_AIR_RATES, airFit, airMhz, airScanLabels, airScanList, airSpanHalf, airTypeName, airWide, uses833 } from './dsp/airband/plan.js';
-import { HFDL_HACKRF_RATES, HFDL_RTL_RATES, hfdlPlan, hfdlScores, worthRetune, type HfdlActive, type HfdlFit } from './dsp/hfdl/plan.js';
+import { HfdlSilence } from './dsp/hfdl/silence.js';   // FORK
+import { hfTurns, nextTurn, type HfTurn } from './dsp/military/turns.js';   // FORK
+import { hfdlFit /* FORK */, HFDL_HACKRF_RATES, HFDL_RTL_RATES, hfdlPlan, hfdlScores, worthRetune, type HfdlActive, type HfdlFit } from './dsp/hfdl/plan.js';
 import { HFDL_ALL_KHZ, hfdlStation, type HfdlStation } from './dsp/hfdl/stations.js';
 import { hfdlWatchHtml, hfdlWatchRows, type HfdlChanState, type HfdlSquitterSeen } from './hfdl-ui.js';
 import { HFGCS_FREQS, HFGCS_PREF, HF_TOP_HZ, hfInSpan, hfgcsFit, khz, type HfgcsSnap } from './dsp/military/hfgcs.js';
@@ -197,7 +200,7 @@ import { TEA1_SIEVE_NAME, tea1Best, type Tea1Found, type Tea1Slot } from './tea1
 import type { Iden as FleetIden } from './dsp/fleet/tsbk.js';
 import { hamSpots, loadLayers, saveLayers, visibleSpots, gridRing, freqText, bandLabel, spotLayer, type HamSpot, type HamLayer } from './ham-spots.js';   // FORK: + spotLayer
 import { dvSpots } from './dv-spots.js';   // FORK: D-STAR / Fusion positions → Ham Map
-import { js8Stop } from './js8-ui.js';   // FORK: leaving JS8 drops what is still queued
+import { js8Busy, js8Stop } from './js8-ui.js';   // FORK: leaving JS8 drops what is still queued
 import { PttHold, type MicOpened } from './learn/ptt-hold.js';   // FORK: push-to-talk sends only while held
 import { bindVoiceKeys, loadVoiceKeys } from './ui/voice-keys.js';   // FORK
 import { bindDvPtt, dvStart, loadDvPtt } from './ui/dv-ptt.js';   // FORK
@@ -207,7 +210,7 @@ import { DmrSend, dmrSendProblem, type DmrSendJob } from './dsp/dvtx/dmrsend.js'
 import { FmOver } from './dsp/dvtx/fmover.js';   // FORK
 import { renderJs8, js8Dial, js8SetDial, js8Speeds, js8OnDecodes, js8OnWaterfall, refreshJs8, type Js8Host } from './js8-ui.js';
 import type { Js8Decode } from './dsp/js8/decoder.js';
-import type { Js8Speed } from './dsp/js8/modes.js';
+import { JS8_DIALS /* FORK */, type Js8Speed } from './dsp/js8/modes.js';
 import { GeoMap, type GeoItem, type RadarCell, type GeoShape, type GeoImage, mapStart, saveLastPos, lastKnownPos, zoneGuess, GEO_ROUGH_M } from './geomap.js';
 import type { StationSnap, ProgramRow } from './dsp/hd/station.js';
 import { hdChannelLevels, hdLookPlan, hdMergeLevels, hdStrongStations, hdStrongest, hdVisitOrder, hdWindows, HD_BAND_HI, HD_BAND_LO, HD_REST_MS, type HdLookPlan } from './hdscan.js';
@@ -1059,7 +1062,7 @@ function agcStep(rms: number): void {
     if (now2 !== was) log(`AGC: ${was} → ${now2} (level ${rms.toFixed(1)} counts)`);
     return;
   }
-  if (state.app === 'ham' && hamHop.on && !hopGain.may(state.hamLo, rms, lo, hi, now)) return;   // FORK: AUTO BAND needs a steady gain
+  if (((state.app === 'ham' && hamHop.on) || (state.app === 'js8' && js8Hop.on)) && !hopGain.may(state.hamLo, rms, lo, hi, now)) return;   // FORK: AUTO BAND needs a steady gain
   if (rms < lo) {
     if (state.vga < 62) setGains(state.lna, state.vga + (rms < 2 ? 8 : 2), state.amp);
     else if (state.lna < 40) setGains(state.lna + 8, state.vga, state.amp);
@@ -1445,7 +1448,7 @@ function open(app: AppId | null): void {
   if (app === 'acars' || app === 'vdl2' || app === 'hfdl') { try { localStorage.setItem(FLIGHT_MSGS_KEY, app); } catch { /* no storage */ } }
   if (state.capturing) { worker?.postMessage({ type: 'capture', cmd: 'stop' }); state.capturing = false; }
   if (state.scanning && app !== 'audio') setScanning(false);
-  hamFind.stop(false); hamHop.stop();   // FORK: the search ends with its screen
+  hamFind.stop(false); hamHop.stop(); js8Hop.stop();   // FORK: the search ends with its screen
   if (state.prowl.on && app !== 'prowl') prowlPause();      // the hunt owns the receiver; anything else takes it back   // FORK: pause, not stop: leaving is not STOP, so it hunts again on the next visit
   const prev = state.app;
   // FORK: nothing is left on the air behind you: push-to-talk ends with any redraw, everything else with the app that sent it
@@ -2684,7 +2687,7 @@ let renderedApp: AppId | null | undefined;
 /** FORK: a page tidied for a wide screen is put back when the window gets narrow, and tidied when it grows, without a redraw (Dispatch and the pages with a wide layout of their own redraw themselves). */
 matchMedia(TIDY_WIDE).addEventListener('change', e => {
   if (!state.app || renderedApp !== state.app || OWN_WIDE.has(state.app)) return;
-  if (e.matches) tidy($('view'), state.app, true); else untidy($('view'));
+  untidy($('view')); tidy($('view'), state.app, e.matches);
   if (state.app === 'sat') geo?.invalidate();
 });
 const OWN_WIDE = new Set<AppId>(['fleet', 'hamplus', 'cb', 'gmrs', 'hd', 'cell', 'atsc', 'uat', 'settings', 'transmit', 'troll', 'firmware', 'spectrum']);
@@ -3132,7 +3135,7 @@ const hamFind = new FindPanel({
 });
 const hamHop = new HopPanel({
   cannot: hamCannot, refuse: hamRefuse, cond: bandCond, reaches: hz => !radio || canTune(radio.limits, hz),
-  dials: m => (m === 'ft4' ? FT4_DIALS : FT8_DIAL_LIST), tune: hz => hamMove(() => { if (state.ham.mode !== 'USB') hamSetMode('USB'); hamTune(hz); }),
+  dials: m => (m === 'ft4' ? FT4_DIALS : m === 'wspr' ? WSPR_DIALS : m === 'jt65' || m === 'jt9' ? JT65_DIALS.filter(([b]) => !b.includes('EME')) : FT8_DIAL_LIST), tune: hz => hamMove(() => { if (state.ham.mode !== 'USB') hamSetMode('USB'); hamTune(hz); }),
 });
 function hamOpen(): void {
   const h = state.ham;
@@ -3163,13 +3166,21 @@ function js8Params(): void {
   worker?.postMessage({ type: 'hamParams', params: { offsetHz: js8Dial() - state.hamLo, loHz: state.hamLo, mode: 'USB', lo: 100, hi: 3200, pitch: 600, agc: 'slow', nr: false, anf: false, squelchDb: 0, volume: state.ham.volume } });
 }
 function js8Tune(hz: number): void {
+  if (!js8Moving) js8Hop.stop();   // FORK: a frequency picked by hand ends AUTO BAND
   hz = Math.min(6_000_000_000, Math.max(1_000_000, Math.round(hz)));
   js8SetDial(hz); state.freq = hz;
   const off = hz - state.hamLo;
   if (Math.abs(off) > state.rate / 2 - HAM_GUARD || Math.abs(off) < 15_000) { state.hamLo = hamLoFor(hz); if (radio) radio.targetFreqHz = state.hamLo; }
   js8Params(); refreshReadout(); refreshJs8(true);
 }
+/** FORK: AUTO BAND in JS8 (hamfind/hop.ts). */
+let js8Moving = false;
+const js8Hop = new HopPanel({
+  cannot: hamCannot, refuse: hamRefuse, cond: bandCond, reaches: hz => !radio || canTune(radio.limits, hz), dials: () => JS8_DIALS, busy: () => tx.active || js8Busy(),
+  tune: hz => { js8Moving = true; try { js8Tune(hz); } finally { js8Moving = false; } },
+}, 'j8-auto');
 const js8Host: Js8Host = {
+  autoHtml: () => hopRow('j8-auto'), autoLive: () => js8Hop.live(), autoToggle: () => { if (js8Hop.on) js8Hop.stop(); else js8Hop.start('js8'); },   // FORK
   readoutHtml: () => readoutHtml(),
   refreshReadout: () => refreshReadout(),
   segHtml: (b, c) => segHtml(b, c),
@@ -3518,7 +3529,7 @@ function renderHam(view: HTMLElement): void {
     $('digi-log').onclick = () => logDial();   // FORK
     $('digi-clear').onclick = () => { g.text = ''; g.ft8 = []; $('digi-text').textContent = ''; refreshFt8(); };
     bindFtDials(view);   // FORK: the dial buttons are rebuilt when FT8 ⇄ FT4 (digiSend)
-    q('#ft-auto button')!.addEventListener('click', () => { if (hamHop.on) hamHop.stop(); else if (g.mode === 'ft8' || g.mode === 'ft4') hamHop.start(g.mode); });   // FORK
+    q('#ft-auto button')!.addEventListener('click', () => { if (hamHop.on) hamHop.stop(); else if (hasHop(g.mode)) hamHop.start(g.mode); });   // FORK
     clearInterval(ft8Timer);
     ft8Timer = window.setInterval(() => { const c = q('#ft8-clock'); if (!c) { clearInterval(ft8Timer); return; } const dm = state.ham.digi, P = dm.mode === 'fst4w' ? dm.fst4wPeriod : dm.mode === 'fst4' ? dm.fst4Period : dm.mode === 'wspr' ? 120 : dm.mode === 'q65' ? dm.q65Period : dm.mode === 'jt65' || dm.mode === 'jt9' ? 60 : dm.mode === 'ft4' ? 7.5 : 15 /* FORK: FT4's, WSPR's and FST4's periods */, s = (Date.now() / 1000) % P; c.textContent = state.ham.digi.mode === 'msk144' /* FORK */ ? `pings decode as they come · ${(P - s).toFixed(0)} s to the next 15 s period` : `${(P - s).toFixed(0)} s to next ${dm.mode === 'fst4' || dm.mode === 'fst4w' ? `${P} s period` : 'slot'}${dm.mode === 'wspr' ? ' (even minutes; decodes 115 s in)' : dm.mode === 'jt65' ? ' (decodes 52 s in)' : dm.mode === 'jt9' ? ' (decodes 53 s in)' : ''}`; }, 500);
     refreshHamUi(); digiSend(); refreshFt8(); refreshDmr(); refreshP25();
@@ -6088,7 +6099,7 @@ function renderAmhd(view: HTMLElement): void {
   view.innerHTML = `
     <section class="${visCls('amhd')}">${readoutHtml()}<div id="scope" class="panel short"></div></section>
     <section class="controls">
-      <div class="ctlrow"><span class="rl">kHz</span><input id="amhd-khz" type="number" min="530" max="1710" step="10" value="${amhdUi.khz}" style="width:7em"><button id="amhd-go" class="act">TUNE</button></div>
+      <div class="ctlrow"><span class="rl">kHz</span><input id="amhd-khz" class="txin num" type="number" min="530" max="1710" step="10" value="${amhdUi.khz}" style="width:7em"><button id="amhd-go" class="act">TUNE</button></div>
       <div id="amhd-now" class="caption"></div>
       <div id="amhd-info" class="panel list"></div>
       <div class="note about">AM HD Radio (NRSC-5 hybrid), receive only, written from SY_IDD_1012s with nrsc5's receiver as the guide: the carrier found and mixed out for timing from the shaped cyclic prefix, then kept as the phase reference; the lower sideband folded onto the upper; the reference subcarriers' system control word (sync, parity, block count, service mode MA1 / MA3, bandwidth and power flags); the PIDS subcarriers (16-QAM, training rows), de-interleaved, Viterbi decoded (K = 9) and descrambled into the Station Information Service. The audio (P1 / P3) is not decoded yet.</div>
@@ -6902,21 +6913,43 @@ function hfdlActive(now = Date.now()): HfdlActive {
 const hfdlReach = () => !radio || HFDL_ALL_KHZ.some(k => canTune(radio!.limits, k * 1000));
 function hfdlPlanNow(): HfdlFit {
   const lim = radio?.limits, act = hfdlActive();
-  const fit = hfdlPlan(state.home, Date.now(), hfdlRates(), act, lim?.minHz ?? 0, lim?.maxHz ?? Infinity, tzLon());
+  // FORK: the frequencies that were silent count for little (dsp/hfdl/silence.ts)
+  const now = Date.now(), sc = hfdlScores(state.home, now, act, tzLon()), plan = (s: Map<number, number>) => hfdlFit(s, hfdlRates(), lim?.minHz ?? 0, lim?.maxHz ?? Infinity);
+  let fit = plan(hfdlQuiet.weigh(sc, now)); const free = plan(sc);
+  if (free.khz.length && hfdlQuiet.spent(free.score, fit.score)) fit = free;
   // a radio that cannot reach HF gets the span it would have had, and the screen says why nothing decodes
   return fit.khz.length ? fit : hfdlPlan(state.home, Date.now(), hfdlRates(), act, 0, Infinity, tzLon());
 }
 function hfdlApply(fit: HfdlFit): void {
-  hfdlUi.fit = fit; hfdlUi.planAt = Date.now();
+  hfdlUi.fit = fit; hfdlUi.planAt = Date.now(); hfdlQuiet.begin(hfdlUi.planAt); hfdlUi.stats = [];   // FORK: + silence, and the counts are this span's
   configure('NONE', fit.centerHz, fit.rate, 32, 40, true, 'hfdl', { khz: fit.khz });
   log(`HFDL: ${fit.khz.length} frequenc${fit.khz.length === 1 ? 'y' : 'ies'} around ${(fit.centerHz / 1e6).toFixed(3)} MHz at ${(fit.rate / 1e6).toFixed(1)} MS/s`);
 }
-function hfdlOpen(): void { requestGeo(); hfdlApply(hfdlPlanNow()); }
+const hfdlQuiet = new HfdlSilence();   // FORK
+function hfdlOpen(): void { requestGeo(); hfdlQuiet.reset(Date.now()); /* FORK */ hfdlApply(hfdlPlanNow()); }
+/** FORK: a live radio on HF, where the plan put it (a dial moved by hand is left alone). */
+const hfdlLive = (): boolean => state.connected && !!radio && radio.kind !== 'file' && radio.kind !== 'audio' && hfdlReach() && !!hfdlUi.fit && Math.abs(radio.targetFreqHz - hfdlUi.fit.centerHz) < 1_000;
+/** FORK: one line over the watched frequencies: whether they are being heard, and what happens if not. */
+function hfdlSay(now: number): string {
+  if (!hfdlLive()) return '';
+  const left = hfdlQuiet.left(now), n = hfdlUi.stats.filter(c => c.frames > 0).length;
+  return `<div class="hf-say">${n ? `Hearing ${n} frequenc${n === 1 ? 'y' : 'ies'}` : `Nothing heard here yet, ${left ? `trying other frequencies in ${left} s` : 'still listening'}${hfdlQuiet.dry ? '. All the likely ones were silent once: HF needs a long wire, outdoors if you can' : ''}`}</div>`;
+}
 /** A new location, squitter or hour: a retune only when the new plan holds clearly more (worthRetune), and not within
  *  two minutes of the last unless [now] (a location fix). */
 function hfdlReplan(now = false): void {
   if (state.app !== 'hfdl' || !hfdlUi.fit) return;
   const t = Date.now();
+  // FORK: a live radio that has heard nothing on this span tries the next likeliest one
+  if (!hfdlLive()) hfdlQuiet.begin(t);
+  hfdlQuiet.heard(hfdlUi.stats.reduce((s, c) => s + c.frames, 0), t);
+  if (hfdlQuiet.due(t)) {
+    hfdlQuiet.note(hfdlUi.fit.khz, t);
+    const to = hfdlPlanNow(), same = to.centerHz === hfdlUi.fit.centerHz && to.rate === hfdlUi.fit.rate;
+    if (same) hfdlQuiet.begin(t);
+    else { log('HFDL: nothing heard here, trying the next likeliest frequencies'); hfdlApply(to); refreshReadout(); refreshAcars(true); }
+    return;
+  }
   if (!now && (t - hfdlUi.planAt < 120_000 || t - hfdlUi.checkAt < 30_000)) return;
   hfdlUi.checkAt = t;
   const act = hfdlActive(t), next = hfdlPlanNow();
@@ -7144,7 +7177,7 @@ function refreshAcars(force = false): void {
   const rows = acRows(ui, vdl), stations = vdl ? ui.vdl.stationList() : [];
   const hfGs = hf ? [...hfdlUi.sq.keys()].map(hfdlStation).filter((s): s is HfdlStation => !!s) : [];
   const placed = rows.filter(r => acWhere(r)).length + stations.filter(g => g.airport && acLookup(g.airport)).length + hfGs.length;
-  if (hf) { hfdlReplan(); const w = q('#hf-watch'); if (w) w.innerHTML = hfdlWatchHtml(hfdlWatchRows(hfdlWatched(), hfdlUi.stats, hfdlUi.sq, now), hfdlUi.sq, now); }
+  if (hf) { hfdlReplan(); const w = q('#hf-watch'); if (w) w.innerHTML = hfdlSay(now) /* FORK */ + hfdlWatchHtml(hfdlWatchRows(hfdlWatched(), hfdlUi.stats, hfdlUi.sq, now), hfdlUi.sq, now); }
   qa<HTMLButtonElement>('[data-acview]').forEach(b => {
     const v = b.dataset.acview; b.classList.toggle('on', v === ui.view);
     b.textContent = v === 'cards' ? `AIRCRAFT ${rows.length}` : v === 'map' ? `MAP ${placed}` : v === 'stats' ? 'STATS' : `LOG ${counts[id] ?? 0}`;
@@ -8585,10 +8618,24 @@ const milUhfOn = () => milUi.on.uhf && !milWhy('uhf');
 /** HFGCS labels its channels by frequency, UHF by GUARD and the fields near that publish theirs. */
 const milLabel = (hz: number) => hz < HF_TOP_HZ ? `HFGCS ${khz(hz)} kHz` : (() => { const n = milUi.uhfLabels.get(Math.round(hz)); return n ? `${n} ${airMhz(hz)}` : airMhz(hz); })();
 const MIL_NAMER = airNamer(milLabel);
+/** FORK: the spans that hold the HFGCS picks at this rate, the one that is up, and when each last was. A center set by hand stays. */
+let milTurns: HfTurn[] = [], milTurnKey = '', milTurn = 0, milTurnAt: number[] = [];
+function milTurnsNow(): HfTurn[] {
+  const picks = milUi.hf.length ? milUi.hf : HFGCS_PREF.slice(0, 1), key = `${picks}|${milUi.rate}`;
+  if (key !== milTurnKey) {
+    milTurnKey = key; milTurns = hfTurns(picks, milUi.rate); milTurnAt = []; milTurn = 0;
+    if (milTurns.length > 1) milTurn = nextTurn(milTurns, -1, [], milMerit, Date.now());   // the band that is open now goes first
+  }
+  return milTurns;
+}
+const milMerit = (hz: number): number => ({ good: 1, fair: 0.6, poor: 0.15 })[bandCond(hz) ?? 'fair'];
+const milHfMore = (): boolean => !milUi.hfCenter && milTurnsNow().length > 1;
+function milTurnOn(): void { if (!milHfMore()) return; const now = Date.now(); milTurnAt[milTurn] = now; milTurn = nextTurn(milTurns, milTurn, milTurnAt, milMerit, now); }
 /** The HF span: the HFGCS picks fitted at the app's rate (or the center set by hand), and which picks it holds. */
 function milHfPlan(): { centerHz: number; watching: number[] } {
   const rate = milUi.rate, picks = milUi.hf.length ? milUi.hf : HFGCS_PREF.slice(0, 1);
-  const centerHz = milUi.hfCenter || hfgcsFit(picks, [rate]).centerHz;
+  const turn = milUi.hfCenter ? null : milTurnsNow()[milTurn];   // FORK: a narrow radio takes turns (dsp/military/turns.ts)
+  const centerHz = milUi.hfCenter || turn?.centerHz || hfgcsFit(picks, [rate]).centerHz;
   return { centerHz, watching: milUi.on.hfgcs ? hfInSpan(milUi.hf, centerHz, rate) : [] };
 }
 function milFields(): AtlasAirport[] { const p = atlasPos(); return atlasNow && p ? atlasNow.uhfAirports(p.lat, p.lon) : []; }
@@ -8627,14 +8674,14 @@ function milGo(kind: 'hf' | 'uhf' | ''): void {
 /** Where to go next: HF and UHF take turns when both are picked; UHF alone steps through its windows. */
 function milNext(): void {
   const hf = milHfOn(), uhf = milUhfOn();
-  if (milUi.cur === 'hf') { if (uhf) milGo('uhf'); else milGo(hf ? 'hf' : ''); return; }
+  if (milUi.cur === 'hf') { milTurnOn(); /* FORK */ if (uhf) milGo('uhf'); else milGo(hf ? 'hf' : ''); return; }
   if (milUi.cur === 'uhf') { milUi.uhfIdx = (milUi.uhfIdx + 1) % Math.max(1, milUi.uhfWins.length); milGo(hf ? 'hf' : uhf ? 'uhf' : ''); return; }
   milGo(hf ? 'hf' : uhf ? 'uhf' : '');
 }
 /** What comes after this, as the screen says it ('' when the radio stays). */
 function milNextName(): string {
   const hf = milHfOn(), uhf = milUhfOn();
-  if (milUi.cur === 'hf') return uhf ? 'UHF' : '';
+  if (milUi.cur === 'hf') return uhf ? 'UHF' : milHfMore() ? 'the next HF frequencies' /* FORK */ : '';
   if (milUi.cur === 'uhf') return hf ? 'HF' : milUi.uhfWins.length > 1 ? 'the next UHF window' : '';
   return '';
 }
@@ -16044,7 +16091,7 @@ function ensureWorker(): Worker {
         if (st) st.textContent = head + conf.map(([n, c]) => ` · ${n} ${c}%`).join('') + wpm;
         break;
       }
-      case 'js8': js8OnDecodes(m.list as Js8Decode[], m.speed as Js8Speed, m.slot as number); break;
+      case 'js8': js8Hop.heard('js8', (m.list as unknown[]).length, m.slot as number); /* FORK */ js8OnDecodes(m.list as Js8Decode[], m.speed as Js8Speed, m.slot as number); break;
       case 'js8wf': js8OnWaterfall(m.row as Uint8Array, m.ms as number); break;
       case 'ft8': { hamHop.heard(String(m.mode ?? 'FT8'), (m.list as unknown[]).length); /* FORK */ const g = state.ham.digi; g.ft8.unshift(...heardWith(m.list as typeof g.ft8, String(m.mode ?? 'FT8'), state.ham.freq, Date.now()) /* FORK */); if (g.ft8.length > 200) g.ft8.length = 200; refreshFt8(); const at = Date.now(); if (m.mode !== 'WSPR' && m.mode !== 'FST4W' && m.mode !== 'FST4' && m.mode !== 'JT65' && m.mode !== 'JT9' && m.mode !== 'Q65' && m.mode !== 'MSK144' /* FORK: not FT8's (MSK144's are FT8 messages, but not FT8 spots) */) for (const d of m.list as typeof g.ft8) hamSpots.ft8(d, state.ham.freq, at); break; }
       case 'dmr': state.ham.digi.dmr = m.status as DmrStatus; refreshDmr(); break;
