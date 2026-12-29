@@ -2,6 +2,7 @@
  * The JS8 app: conversations, groups, stations heard, their map, the band activity waterfall, the inbox, and
  * sending through the app's one transmit path. Decodes come from the worker's JS8 receiver.
  */
+import { callFlag, flagHtml } from './flags.js';   // FORK
 import { fmtDist } from './units.js';
 import { GeoMap, type GeoItem, mapStart, lastKnownPos, zoneGuess } from './geomap.js';
 import { distanceBearing, gridToLatLon } from './callsign.js';
@@ -425,7 +426,7 @@ function bubble(e: Js8Entry, now: number): string {
   const sent = m.from && e.text.startsWith(`${m.from}:`) ? e.text.slice(m.from.length + 1).trim() : e.text, words = e.mine ? null : js8Words(m, me(), placeOf);
   const meta = e.mine ? `${utc(e.ms)} · ${js8Mode(e.mode).label} · ${e.state === 'sent' ? 'SENT' : e.state === 'sending' ? 'SENDING' : e.state === 'failed' ? 'NOT SENT' : 'QUEUED'}` : [place, `${ago(e.ms, now)} ago`, js8Strength(e.snr), bandName(e.dial)].filter(Boolean).join(' · ');
   const to = !e.mine && !words && m.to && !isGroup(m.to) ? `<i class="j8-kind">TO ${m.to === me() ? 'YOU' : esc(m.to)}</i>` : '';
-  return `<div class="j8-msg ${e.mine ? 'mine' : ''} ${forMe(e) ? 'tome' : ''} ${isCheckIn(m) ? 'auto' : ''}" data-j8do="entry:${esc(e.id)}"><div class="j8-who"><b>${esc(who)}</b>${to}<span>${esc(meta)}</span></div><div class="j8-body">${esc(words ?? (to || (m.to && isGroup(m.to)) ? m.body || sent : sent))}${!e.complete && !e.mine ? ' <span class="eot">…</span>' : ''}</div>${st.sel === `e:${e.id}` ? entryDetail(e, now) : ''}</div>`;
+  return `<div class="j8-msg ${e.mine ? 'mine' : ''} ${forMe(e) ? 'tome' : ''} ${isCheckIn(m) ? 'auto' : ''}" data-j8do="entry:${esc(e.id)}"><div class="j8-who">${e.mine ? '' : flagHtml(callFlag(m.from))}<b>${esc(who)}</b>${to}<span>${esc(meta)}</span></div><div class="j8-body">${esc(words ?? (to || (m.to && isGroup(m.to)) ? m.body || sent : sent))}${!e.complete && !e.mine ? ' <span class="eot">…</span>' : ''}</div>${st.sel === `e:${e.id}` ? entryDetail(e, now) : ''}</div>`;
 }
 const placeOf = (grid: string): string => { const w = where(grid); return w ? `${fmtDist(w.km)} ${compass(w.deg)}` : ''; };   // FORK
 function entryDetail(e: Js8Entry, now: number): string {
@@ -490,7 +491,7 @@ function heardHtml(now: number): string {
   return `<div class="j8-stations">${list.map(s => {
     const w = s.grid ? where(s.grid) : null, sel = st.sel === s.call;
     return `<div class="j8-st ${sel ? 'sel' : ''} ${now - s.lastMs < 5 * 60_000 ? 'live' : ''}" data-j8do="station" data-j8arg="${esc(s.call)}">
-      <div class="j8-strow"><b>${esc(s.call)}</b><span class="wh">${esc([js8Country(s.call), w ? `${fmtDist(w.km)} ${compass(w.deg)}` : s.grid].filter(Boolean).join(', '))}</span><span class="snr">${js8Strength(s.snr)}</span><span>${esc(bandName(s.dial))}</span><span>${ago(s.lastMs, now)}</span></div>
+      <div class="j8-strow"><b>${flagHtml(callFlag(s.call))}${esc(s.call)}</b><span class="wh">${esc([js8Country(s.call), w ? `${fmtDist(w.km)} ${compass(w.deg)}` : s.grid].filter(Boolean).join(', '))}</span><span class="snr">${js8Strength(s.snr)}</span><span>${esc(bandName(s.dial))}</span><span>${ago(s.lastMs, now)}</span></div>
       ${sel ? `<div class="j8-detail"><div class="kv"><span>Last heard</span><span>${utc(s.lastMs)} UTC · ${js8Mode(s.mode).label}</span></div><div class="kv"><span>Offset</span><span>${Math.round(s.hz)} Hz</span></div><div class="kv"><span>SNR</span><span>${fmtSnr(s.snr)} dB</span></div><div class="kv"><span>DT</span><span>${s.dt.toFixed(2)} s now · ${s.dtAvg.toFixed(2)} s average</span></div><div class="kv"><span>Drift</span><span>${s.drift.toFixed(1)} Hz/min</span></div>${s.grid ? `<div class="kv"><span>Grid</span><span>${esc(s.grid)}</span></div>` : ''}${w ? `<div class="kv"><span>From you</span><span>${fmtDist(w.km)} · ${Math.round(w.deg)}° ${compass(w.deg)}</span></div>` : ''}<div class="kv"><span>Frames</span><span>${s.heard} since ${utc(s.firstMs)} UTC</span></div>
         <div class="row"><button class="chip" data-j8do="chatwith" data-j8arg="${esc(s.call)}">MESSAGE</button><button class="chip" data-j8do="hbsnr" data-j8arg="${esc(s.call)}">ACK ${fmtSnr(s.snr)} dB</button>${s.grid ? `<button class="chip" data-j8do="map" data-j8arg="${esc(s.call)}">MAP</button>` : ''}</div></div>` : ''}
     </div>`;
@@ -508,7 +509,7 @@ function logHtml(): string {
 function mapPins(): void {
   if (!st.geo) return;
   const items: GeoItem[] = [];
-  for (const s of st.stations.values()) { const p = s.grid ? gridToLatLon(s.grid) : null; if (p) items.push({ id: s.call, lat: p.lat, lon: p.lon, label: `${s.call} ${fmtSnr(s.snr)}`, kind: 'station' }); }
+  for (const s of st.stations.values()) { const p = s.grid ? gridToLatLon(s.grid) : null; if (p) items.push({ id: s.call, lat: p.lat, lon: p.lon, flag: callFlag(s.call)?.emoji /* FORK */, label: `${s.call} ${fmtSnr(s.snr)}`, kind: 'station' }); }
   st.geo.update(items, st.sel);
   st.geo.setEmpty(items.length ? '' : 'No stations with a grid yet', 'Stations appear on the map once they send their grid');
 }

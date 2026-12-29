@@ -41,7 +41,8 @@ test('decoded PSK31 text in the DIGITAL tab shows as text', () => {
 test('an FT8 hashed callsign keeps its brackets and stays visible', () => {
   const host = mount(ft8RowHtml({ utc: '123045', snr: -7, dt: 0.2, hz: 1234, text: '<K1ABC> W9XYZ RR73' }, 0));
   assertNoInjected(host);
-  assert.deepEqual(tags(host), ['div', 'span', 'span', 'span']);
+  assert.deepEqual(tags(host), ['div', 'span', 'span', 'span', 'span']);   // FORK: the last is W9XYZ's flag
+  const flag = host.querySelector('.cflag'); assert.equal(flag.title, 'United States'); flag.remove();
   assert.equal(host.querySelectorAll('span')[2].textContent, '<K1ABC> W9XYZ RR73');
 });
 

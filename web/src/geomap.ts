@@ -10,7 +10,7 @@ declare const L: any;
 export type GeoKind = 'plane' | 'ship' | 'aton' | 'station' | 'object' | 'sat' | 'qso' | 'sonde' | 'landing' | 'burst' | 'airport' | 'tower';
 /** [color] overrides the skin's accent for this marker (airports by flight category). */
 /** [cls]: extra classes on the marker (Dispatch's 'talk' pulses a unit while it is on the air). */
-export interface GeoItem { id: string; lat: number; lon: number; heading?: number; label: string; kind: GeoKind; color?: string; cls?: string; logo?: { path: string; hex: string } }
+export interface GeoItem { id: string; lat: number; lon: number; heading?: number; label: string; kind: GeoKind; color?: string; cls?: string; flag?: string /* FORK: an emoji before the label */; logo?: { path: string; hex: string } }
 /** A radar block: south-west corner, size in degrees, and its bins (cols across, rows from the north), 0 = clear. */
 export interface RadarCell { lat: number; lon: number; dLat: number; dLon: number; cols: number; rows: number; bins: Uint8Array; colors?: string[] }
 /** A hazard drawn on the map: an area or a line, colored, clickable (its id goes to onPick). */
@@ -241,7 +241,7 @@ export class GeoMap {
   private declutter(): void {
     if (!this.map) return;
     const items = this.items, order = labelOrder(items.length, i => items[i].id === this.sel, i => (items[i].cls ?? '').includes('talk'));
-    const boxes = order.map(i => { const p = this.map.latLngToContainerPoint([items[i].lat, items[i].lon]); return labelBox(p.x, p.y, items[i].label.length); });
+    const boxes = order.map(i => { const p = this.map.latLngToContainerPoint([items[i].lat, items[i].lon]); return labelBox(p.x, p.y, items[i].label.length + (items[i].flag ? 3 : 0) /* FORK */); });
     const shown = declutterLabels(boxes);
     order.forEach((i, k) => this.markers.get(items[i].id)?.getElement()?.classList.toggle('nolab', !shown[k]));
   }
@@ -255,7 +255,7 @@ export class GeoMap {
       return `<div class="geo ${it.kind} logo ${sel ? 'sel' : ''} ${it.cls ?? ''}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11.2" fill="#f4f6f7" stroke="${ring}" stroke-width="1.5"/><path d="${it.logo.path}" fill="${it.logo.hex}"/></svg><span>${esc(it.label)}</span></div>`;
     }
     const rot = it.kind === 'plane' || it.kind === 'ship' ? it.heading ?? 0 : 0;
-    return `<div class="geo ${it.kind} ${sel ? 'sel' : ''} ${it.cls ?? ''}"><svg viewBox="-1.4 -1.4 2.8 2.8" style="transform:rotate(${rot}deg)" fill="${it.color ?? accent}" stroke="#0b1416" stroke-width="0.12" stroke-linejoin="round">${SHAPES[it.kind](it.heading)}</svg><span>${esc(it.label)}</span></div>`;
+    return `<div class="geo ${it.kind} ${sel ? 'sel' : ''} ${it.cls ?? ''}"><svg viewBox="-1.4 -1.4 2.8 2.8" style="transform:rotate(${rot}deg)" fill="${it.color ?? accent}" stroke="#0b1416" stroke-width="0.12" stroke-linejoin="round">${SHAPES[it.kind](it.heading)}</svg><span>${it.flag ? `${esc(it.flag)} ` : '' /* FORK */}${esc(it.label)}</span></div>`;
   }
   fit(): void {
     if (!this.map) return;
