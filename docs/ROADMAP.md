@@ -1929,3 +1929,7 @@ for "or later" first.
   stops, HOLD, SKIP (until it goes quiet), LOCK OUT (remembered), and any of the stored lists (`scanLists()`). Silent while it looks. Starting it ends the start-up station hunt; a frequency tuned by hand ends it. Digital channels in an imported list are left out.
   Verified: the rules against a made-up band, the levels through the real worker, and the whole page with a made-up HackRF (stops, hold, skip, lock out, pick) at phone and Mac size. Not done: priority channels, tone squelch.
   **Hardware test:** save the weather channel, a repeater and two busy local channels, press SCAN: it should stop within about a second of a call, leave the weather after 30 s, and not stop on empty channels at SQL 12.
+- **Pagers silent after the AGC was switched in another app** (`web/src/agc.ts` `openGains`, `main.ts` `saveGains` / `configure`; `web/src/dsp/pagerhunt.ts`; `web/test/agc.test.ts`, `pagerhunt.test.ts`): turning the AGC off and on in an app that runs without the amp saved "amp off"
+  for every app, and with the AGC driving nothing turned it back on. Now only an amp switched by hand carries over while the AGC is on; a fully manual gain still wins everywhere, and Pagers says so when that leaves the amp off. Also: in the first 3 minutes after the page loads,
+  short bursts of interference no longer hold all four pager receivers for 20 seconds.
+  **Hardware test:** in APRS tap AGC off and on, then open Pagers: the amp is on and pages come.

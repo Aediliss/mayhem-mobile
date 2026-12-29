@@ -203,7 +203,7 @@ import type { Js8Speed } from './dsp/js8/modes.js';
 import { GeoMap, type GeoItem, type RadarCell, type GeoShape, type GeoImage, mapStart, saveLastPos, lastKnownPos, zoneGuess, GEO_ROUGH_M } from './geomap.js';
 import type { StationSnap, ProgramRow } from './dsp/hd/station.js';
 import { hdChannelLevels, hdLookPlan, hdMergeLevels, hdStrongStations, hdStrongest, hdVisitOrder, hdWindows, HD_BAND_HI, HD_BAND_LO, HD_REST_MS, type HdLookPlan } from './hdscan.js';
-import { CLEAN_APPS, agcWindow } from './agc.js';   // FORK
+import { CLEAN_APPS, agcWindow, openGains, readGainPref, type GainPref, type Gains } from './agc.js';   // FORK
 import { parseTrafficInfo, parseRadarInfo, tileBounds, trafficTile, radarImage, type TrafficInfo, type RadarInfo } from './dsp/hd/lot.js';
 import type { HdAudioStatus } from './dsp/hd/audio.js';
 import { programTypeName, dataTypeName, locationValid, clockCheck, localTimeHint, utcOffsetText, BLEND_NAMES, type SisSummary } from './dsp/hd/sis.js';
@@ -916,7 +916,8 @@ function setRate(r: number): void {
  * once you have set one by hand that is what every app gets: having to re-do it on every screen was the annoyance.
  * Saved after the board's own scaling, so it is re-applied exactly and never scaled twice.
  */
-interface GainPref { lna: number; vga: number; amp: boolean; agc: boolean }
+/** FORK: the open app's own gains, before the board's scaling: what the automatic gain starts from. */
+let appGains: Gains = { lna: 32, vga: 32, amp: false };
 // Kept per board family: a Pro needs roughly 28 dB more VGA than a One for the same level, so one remembered setting
 // would leave a Pro flat (One gains sit under 1 ADC count) or a One clipping (Pro gains).
 const gainKey = () => (isPro() ? 'mayhem.gain.pro' : 'mayhem.gain');
@@ -928,14 +929,15 @@ function currentGainPref(): GainPref | null {
 }
 function loadGains(key = 'mayhem.gain'): GainPref | null {
   try {
-    const v = JSON.parse(localStorage.getItem(key) ?? 'null');
-    if (v && typeof v.lna === 'number' && typeof v.vga === 'number') return { lna: v.lna, vga: v.vga, amp: !!v.amp, agc: v.agc !== false };
+    return readGainPref(JSON.parse(localStorage.getItem(key) ?? 'null'));   // FORK
   } catch { /* ignore */ }
   return null;
 }
-function saveGains(): void {
+/** [ampByHand]: the amp itself was just switched by the user (FORK: otherwise it is only what the open app came with). */
+function saveGains(ampByHand = false): void {
+  const ampSet = ampByHand || !!currentGainPref()?.ampSet;   // FORK
   gainPrefKey = gainKey();
-  gainPref = { lna: state.lna, vga: state.vga, amp: state.amp, agc: state.agc };
+  gainPref = { lna: state.lna, vga: state.vga, amp: state.amp, agc: state.agc, ampSet };
   try { localStorage.setItem(gainPrefKey, JSON.stringify(gainPref)); } catch { /* ignore */ }
 }
 function setGains(lna: number, vga: number, amp: boolean): void {
@@ -982,6 +984,8 @@ function setAgc(on: boolean): void {
   if (pl) pl.hwAgc = false;
   refreshAgcChip(); if (on) agcLast = 0;
 }
+/** FORK: said where an app stays empty because its amplifier is off by a saved choice. */
+const ampOffHint = () => radio?.kind === 'hackrf' && appGains.amp && !state.amp ? '<br><b>The radio\'s amp is off, and this app needs it for most antennas:</b> tap the gain button at the top and turn Amp on.' : '';
 /** The AGC and AMP chips are the user speaking, so what they leave behind is remembered too. */
 const userAgc = (on: boolean) => { setAgc(on); saveGains(); };
 /** Manual LNA / VGA taps switch the AGC off so the user's setting sticks. */
@@ -1213,16 +1217,16 @@ function configure(mode: Mode, freq: number, rate: number, lna: number, vga: num
     state.rate = rate;
     radio.targetFreqHz = lo; radio.targetRateHz = rate;
   }
+  appGains = { lna, vga, amp };   // FORK
   if (!radio || radio.kind === 'hackrf') { [lna, vga, amp] = boardGains(lna, vga, amp); state.gainsScaled = isPro(); }
-  // A gain set by hand outranks the app's own default, on every app, until it is changed again. Before there
-  // is one, no app starts below 32 on either stage; each app's own amplifier choice still stands.
+  // A gain set by hand outranks the app's own default, on every app, until it is changed again. While the automatic
+  // gain drives, only an amplifier switched by hand does (FORK: what the AGC had settled on in another app is not a
+  // choice, and an "amp off" that merely came with one app left Pagers, Meters and ADS-B deaf). Otherwise no app
+  // starts below 32 on either stage, and the front-end amp is the app's own: +14 dB overloads easily on a strong
+  // local signal, so it stays off unless the app or the user asks for it. The AGC (on by default) still trims.
   const pref = currentGainPref();
-  if (pref) { lna = pref.lna; vga = pref.vga; amp = pref.amp; state.agc = pref.agc; }
-  // Before the user has touched gain: floor both stages at 32 and leave the front-end amp at the app's own preset
-  // (off for most apps, on for the broadcast FM receiver). The +14 dB amp overloads easily on a strong local signal,
-  // so it stays off unless the app or the user asks for it; tap AMP and the choice is saved and honored everywhere
-  // (per board). The AGC (on by default) still trims the stages if a signal would clip.
-  else { lna = Math.max(lna, 32); vga = Math.max(vga, 32); }
+  if (pref) state.agc = pref.agc;
+  ({ lna, vga, amp } = openGains({ lna, vga, amp }, pref));
   setGains(lna, vga, amp);
   worker?.postMessage({ type: 'config', mode, rate, offsetHz: freq - lo });
   worker?.postMessage({ type: 'app', app, ...extra });
@@ -5128,7 +5132,7 @@ function drawHunt(): void {
   }
   const feed = q('#hfeed'); if (!feed) return;
   if (!rows.length) {
-    feed.innerHTML = `<div class="hempty">${msgs.length ? '' : RADAR_SVG}<span>${msgs.length ? 'nothing matches these filters yet' : 'hunting the span for pager carriers…<br>pages land here the moment one decodes'}</span></div>`;
+    feed.innerHTML = `<div class="hempty">${msgs.length ? '' : RADAR_SVG}<span>${msgs.length ? 'nothing matches these filters yet' : 'hunting the span for pager carriers…<br>pages land here the moment one decodes' + ampOffHint()}</span></div>`;
     return;
   }
   const atTop = feed.scrollTop < 8;
@@ -13333,7 +13337,7 @@ const chase = new ChaseUi({
   row: serial => sondeUi.snap?.sondes.find(x => x.serial === serial),
   radio: () => { const rtl = rtlRadio(); return { running: !!radio?.running, amp: !!radio?.caps.amp && state.amp, gainDb: rtl ? (rtl.tunerAgc ? null : rtlGainDb()) : radio?.kind === 'hackrf' ? state.lna + state.vga + (state.amp ? 14 : 0) : radio?.kind === 'pluto' ? state.vga : 0 }; },
   post: m => worker?.postMessage(m), connect: () => $('connect').click(), log,
-  ampOff: () => { setGains(state.lna, state.vga, false); saveGains(); },
+  ampOff: () => { setGains(state.lna, state.vga, false); saveGains(true); },
   onFix: f => { if (!state.home || Date.now() - geoAt > 30_000) { geoAt = Date.now(); saveLastPos({ lat: f.lat, lon: f.lon }, f.acc); } state.home = { lat: f.lat, lon: f.lon }; },
   onClose: () => { geo?.setHome(state.home); refreshSondes(true); requestAnimationFrame(() => geo?.invalidate()); },
 });
@@ -14920,7 +14924,7 @@ function wireCommon(view: HTMLElement): void {
   const on = (id: string, f: () => void) => { const el = q<HTMLButtonElement>('#' + id, view); if (el) el.onclick = f; };
   on('lna-minus', () => manualGains(state.lna - 8, state.vga, state.amp)); on('lna-plus', () => manualGains(state.lna + 8, state.vga, state.amp));
   on('vga-minus', () => manualGains(state.lna, state.vga - 2, state.amp)); on('vga-plus', () => manualGains(state.lna, state.vga + 2, state.amp));
-  on('amp', () => { setGains(state.lna, state.vga, !state.amp); saveGains(); });
+  on('amp', () => { setGains(state.lna, state.vga, !state.amp); saveGains(true); });
   on('biast', () => toggleBiasTee());
   on('agc', () => userAgc(!state.agc)); refreshAgcChip(); refreshGainUi();
   qa<HTMLButtonElement>('.fgain', view).forEach(b => b.onclick = () => openRadioPanel());
@@ -16157,10 +16161,11 @@ async function connect(dev?: USBDevice): Promise<void> {
         // The board is only known after bring-up: re-scale the One-flavoured gains once for a Pro.
         if (newBoard && isPro() && !state.gainsScaled) {
           const pref = currentGainPref();
-          const [l, v, a] = pref ? [pref.lna, pref.vga, pref.amp] as [number, number, boolean] : boardGains(state.lna, state.vga, state.amp);
+          const [bl, bv, ba] = boardGains(appGains.lna, appGains.vga, appGains.amp);   // FORK
+          const { lna: l, vga: v, amp: a } = openGains({ lna: bl, vga: bv, amp: ba }, pref);   // FORK: as when an app opens
           setAgc(pref ? pref.agc : true);
           state.gainsScaled = true; setGains(l, v, a);
-          log(`HackRF Pro: gains LNA ${l} / VGA ${v}${a ? ' / amp' : ''} (${pref ? 'your saved Pro gain' : 'scaled up: One presets sit under 1 ADC count on a Pro'})`);
+          log(`HackRF Pro: gains LNA ${l} / VGA ${v}${a ? ' / amp' : ''} (${pref && !pref.agc ? 'your saved Pro gain' : 'scaled up: One presets sit under 1 ADC count on a Pro'})`);
         }
         // the gain LoRa kept is per board: only now is it known which one to start from
         if (newBoard && state.app === 'lora') loraRecall();
@@ -16504,7 +16509,7 @@ function bindDesktop(): void {
       case 'ArrowUp': stepIdx = Math.max(0, stepIdx - 1); log(`tune step ${STEPS[stepIdx] / 1e6} MHz`); e.preventDefault(); break;
       case 'ArrowDown': stepIdx = Math.min(STEPS.length - 1, stepIdx + 1); log(`tune step ${STEPS[stepIdx] / 1e6} MHz`); e.preventDefault(); break;
       case 'm': case 'M': if (state.app === 'audio') { const modes: Mode[] = ['WFM', 'NFM', 'AM', 'USB', 'LSB']; setMode(modes[(modes.indexOf(state.mode) + 1) % modes.length]); } break;
-      case 'a': case 'A': setGains(state.lna, state.vga, !state.amp); saveGains(); break;
+      case 'a': case 'A': setGains(state.lna, state.vga, !state.amp); saveGains(true); break;
       case '[': manualGains(state.lna - 8, state.vga, state.amp); break; case ']': manualGains(state.lna + 8, state.vga, state.amp); break;
       case '-': case '_': manualGains(state.lna, state.vga - 2, state.amp); break; case '=': case '+': manualGains(state.lna, state.vga + 2, state.amp); break;
       case 'g': case 'G': setAgc(!state.agc); break;
@@ -17078,7 +17083,7 @@ function bindRadioPanel(view: HTMLElement): void {
   slide('rp-lna', v => manualGains(v, state.vga, state.amp));
   slide('rp-vga', v => manualGains(state.lna, v, state.amp));
   slide('rp-tg', v => manualGains(state.lna, v, state.amp));
-  click('rp-amp', () => { setGains(state.lna, state.vga, !state.amp); saveGains(); });
+  click('rp-amp', () => { setGains(state.lna, state.vga, !state.amp); saveGains(true); });
   click('rp-tagc', () => {
     const r = rtlRadio(); if (!r) return;
     r.tunerAgc = !r.tunerAgc;

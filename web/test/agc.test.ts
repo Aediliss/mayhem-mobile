@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLEAN_APPS, agcWindow } from '../src/agc.js';
+import { CLEAN_APPS, agcWindow, openGains, readGainPref } from '../src/agc.js';
 
 test('automatic gain: the window widens with the span, but a HackRF Pro hunting voice channels stays under the level where it makes false signals', () => {
   assert.deepEqual(agcWindow(2e6, 2e6, false), [7, 22]);
@@ -11,4 +11,18 @@ test('automatic gain: the window widens with the span, but a HackRF Pro hunting 
     assert.ok(20 * Math.log10(hi / lo) > 2 * 2, 'wider than a 2 dB step, so the gain settles');
   }
   assert.ok(CLEAN_APPS.has('hamplus')); assert.ok(!CLEAN_APPS.has('atsc'));
+});
+
+const PAGER = { lna: 32, vga: 40, amp: true };
+test('saved gain: turning the AGC off and on in an app without the amp does not open Pagers with the amp off', () => {
+  const saved = readGainPref({ lna: 8, vga: 20, amp: false, agc: true, ampSet: false });
+  assert.deepEqual(openGains(PAGER, saved), PAGER);
+  assert.deepEqual(openGains(PAGER, readGainPref({ lna: 40, vga: 60, amp: false, agc: true })), PAGER, 'a setting saved by an earlier version');
+  assert.deepEqual(openGains(PAGER, null), PAGER);
+});
+test('saved gain: what was set by hand still wins', () => {
+  assert.deepEqual(openGains(PAGER, readGainPref({ lna: 8, vga: 20, amp: false, agc: false })), { lna: 8, vga: 20, amp: false });
+  assert.equal(openGains(PAGER, readGainPref({ lna: 8, vga: 20, amp: false, agc: true, ampSet: true })).amp, false);
+  assert.equal(readGainPref({ amp: true }), null);
+  assert.equal(readGainPref(null), null);
 });
