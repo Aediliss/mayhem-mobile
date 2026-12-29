@@ -40,6 +40,27 @@ export function stockData(): Uint8Array {
   d.set(noise(0xfff, 77), CAL_PAGE); d[CAL_PAGE + 0xfff] = 2;   // the factory calibration
   return d;
 }
+/** RadioFoundry's codeplug at 0x700000, laid down by hand from its layout document: an FM, a DMR and a P25 channel, a zone, two contacts, a group list, settings and the radio's own keys. */
+export function openData(d = stockData()): Uint8Array {
+  const at = (a: number) => 0x700000 + a, bcdBe = (id: number) => { const s = String(id).padStart(8, '0'); return [0, 2, 4, 6].map(i => parseInt(s.slice(i, i + 2), 16)); };
+  const name = (s: string, n = 16) => { const r = new Uint8Array(n).fill(0xff); r.set(enc.encode(s)); return r; };
+  d.fill(0xff, at(0), at(0xaf000));
+  d.fill(0, at(0x3780), at(0x3790)); for (let b = 0; b < 7; b++) { const a = at(0x9b1b0 + b * 0x1c10); d.fill(0, a, a + 16); }
+  d.fill(0, at(0x8010), at(0x8030 + 68 * 0xb0)); d.fill(0, at(0xad620), at(0xad620 + 76)); d.fill(0x33, at(0x604b), at(0x6060));   // the radio's own settings
+  d.set(name('DM32', 8), at(0xe0)); d.set(bcdBe(3101111), at(0xe8)); d[at(0xf8)] = 10; d[at(0xf9)] = 20; d.set(name('HELLO'), at(0x7540)); d.set(name('THERE'), at(0x7550));
+  const ch = (n: number, nm: string, rx: number, tx: number, more: [number, number][]) => { const a = at(0x3790 + 56 * (n - 1)); d.fill(0, a, a + 56); d.set(name(nm), a); d.set(bcdLe(rx), a + 0x10); d.set(bcdLe(tx), a + 0x14); d.fill(0xff, a + 0x20, a + 0x24); d[a + 0x28] = 0x16; for (const [o, v] of more) d[a + o] = v; d[at(0x3780) + ((n - 1) >> 3)] |= 1 << ((n - 1) & 7); };
+  ch(1, 'Repeater', 443_100_000, 448_100_000, [[0x19, 9], [0x1b, 12], [0x22, 0x35], [0x23, 0x10], [0x33, 0x02], [0x37, 5], [0x35, 0x77]]);
+  ch(2, 'Local DMR', 441_000_000, 446_000_000, [[0x18, 1], [0x2c, 3], [0x31, 0x40], [0x2e, 1], [0x2b, 1], [0x34, 0xa5], [0x35, 0x5a], [0x36, 9]]);   // AES with key 9
+  ch(3, 'City P25', 460_100_000, 465_100_000, [[0x18, 1], [0x33, 0x04], [0x2e, 1]]);
+  const zone = at(0x8030); d.set(name('Home'), zone); d.set([1, 0, 2, 0, 3, 0], zone + 16); d[at(0x8010)] = 1;
+  [['World', 91, 0], ['A friend', 3101234, 1]].forEach(([nm, id, t], i) => { const a = at(0xa7620 + 24 * i); d.set(name(nm as string), a); d.set(bcdBe(id as number), a + 0x10); d[a + 0x14] = t as number; d[a + 0x15] = d[a + 0x16] = 0; d[a + 0x17] = 1; });
+  const l = at(0xad6a0); d.fill(0, l, l + 80); d.set(name('Talk'), l); d[l + 16] = 1; d[at(0xad620)] = 2;
+  let h = 0x811c9dc5; const nm = new Uint8Array(16); nm.set(enc.encode('City P25')); for (const c of nm) h = Math.imul(h ^ c, 0x01000193) >>> 0;
+  const chk = (h ^ (h >>> 16)) & 0xffff, rec = (key: number, v: number[]) => [key & 255, key >> 8, v.length & 255, v.length >> 8, ...v];
+  const body = Uint8Array.from([...rec(13, [4]), ...rec(0x402, [2, 0xff, chk & 255, chk >> 8, 1, 1, 0x23, 0x81, 0, 0, 0, 0, 0]), ...rec(0x1900, [0xff, 0x25, 9, 0, 0, ...noise(32, 3)])]);
+  const kv = at(0xe000); d.set([0x52, 0x46, 0x4b, 0x56, 1, 16, body.length & 255, body.length >> 8, ...be(crc32(body)).reverse(), 0, 0, 0, 0], kv); d.set(body, kv + 16);
+  return d;
+}
 /** Program memory as shipped: a bootloader that names itself, then the original firmware. */
 export function stockProgram(): Uint8Array {
   const p = new Uint8Array(0x100000).fill(0xff);
@@ -199,6 +220,7 @@ export class FakeDm32 implements Line {
       if (b[1] === 2) {
         if (b.length < 8) return; const n = (b[6] << 8) | b[7]; if (b.length < 8 + n) return;
         const r = this.eat(8 + n), at = rdBe(r, 2), s = this.sector;
+        if (at < 0x706060 && at + n > 0x70604b) throw new Error('a write over the radio\'s own settings');
         if (!s || at < s.at || at + n > s.at + 4096 || at < 0x700000 || (at + n > 0x710000 && at < 0x720000)) return refuse();
         s.data.set(r.subarray(8), at - s.at); this.say([0x58, 2]); return;
       }
