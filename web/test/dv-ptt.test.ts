@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dvMode } from '../src/dsp/dvtx/modulator.js';
-import { DvPtt, dvProblem, inUsAmateurBand } from '../src/dsp/dvtx/ptt.js';
+import { DvPtt, dvProblem } from '../src/dsp/dvtx/ptt.js';
 import type { CallSetup } from '../src/dsp/dvtx/frames.js';
 import { FleetProcessor } from '../src/dsp/fleet/fleet.js';
 import { madeUpVoice, dbOf, pitchOf } from './lib/voice.js';
@@ -10,17 +10,15 @@ import { madeUpVoice, dbOf, pitchOf } from './lib/voice.js';
 const S: CallSetup = { src: 7001, dst: 1201, group: true, code: 1, call: 'N0CALL', to: '', rpt1: '', rpt2: '', text: '', cipher: null };
 const enc = { ...S, cipher: { alg: 0x84, kid: 1, key: new Uint8Array(32).fill(7), iv: new Uint8Array(8).fill(9) } };
 
-test('encrypted voice is refused anywhere a US amateur band reaches, and only there', () => {
-  for (const mhz of [50.1, 146.52, 222.1, 446, 927.5, 1294.5, 28.4, 2304.1, 5760.1]) { assert.ok(inUsAmateurBand(mhz * 1e6), `${mhz}`); assert.match(dvProblem(dvMode('p25')!, enc, mhz * 1e6), /amateur/i, `${mhz}`); assert.equal(dvProblem(dvMode('p25')!, S, mhz * 1e6), ''); }
-  for (const mhz of [155.1, 460.1, 462.6, 851, 419.9, 27.1]) { assert.ok(!inUsAmateurBand(mhz * 1e6), `${mhz}`); assert.equal(dvProblem(dvMode('p25')!, enc, mhz * 1e6), '', `${mhz}`); }
-  assert.match(dvProblem(dvMode('p25')!, enc, 419_995_000), /amateur/i, 'the signal would reach into 70 cm'); assert.match(dvProblem(dvMode('p25')!, enc, 450_004_000), /amateur/i);
+test('encrypted voice is sent wherever it is tuned: the band never stops it', () => {
+  for (const id of ['p25', 'nxdn48', 'dmr']) { const m = dvMode(id)!; assert.ok(m.keys, id); assert.equal(dvProblem(m, { ...enc, code: 1 }), '', id); }
 });
 test('what is missing or out of range is said before anything is sent', () => {
-  const p = (id: string, o: Partial<CallSetup>) => dvProblem(dvMode(id)!, { ...S, ...o }, 446e6);
+  const p = (id: string, o: Partial<CallSetup>) => dvProblem(dvMode(id)!, { ...S, ...o });
   assert.match(p('dmr', { src: 0 }), /radio ID/i); assert.match(p('nxdn48', { src: 70000 }), /65535/); assert.match(p('p25', { dst: 0 }), /talkgroup/i); assert.match(p('p25', { code: 5000 }), /NAC/);
   assert.match(p('m17', { call: '' }), /callsign/i); assert.equal(p('m17', { src: 0, dst: 0 }), ''); assert.match(p('ysf-dn', { cipher: enc.cipher }), /encrypt/i);
   assert.equal(p('p25', { group: false, dst: 100_000 }), ''); assert.match(p('p25', { dst: 100_000 }), /65535/);
-  assert.match(dvProblem(dvMode('nxdn48')!, { ...enc, cipher: { ...enc.cipher!, alg: 3, kid: -1 } }, 460e6), /key ID/i);
+  assert.match(dvProblem(dvMode('nxdn48')!, { ...enc, cipher: { ...enc.cipher!, alg: 3, kid: -1 } }), /key ID/i);
 });
 
 /** A microphone at real time: [lag] samples behind what the radio has asked for. */

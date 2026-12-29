@@ -28,7 +28,7 @@ test('a mode offers its own system\'s keys only, and sends with the one picked',
 test('a key that is gone, or belongs to another mode, stops the call instead of sending it in the clear', () => {
   assert.match((dvStart({ ...P, key: 'p25-aes/9' }, 'N0CALL', ks, 155e6, mic) as { error: string }).error, /no longer/);
   assert.match((dvStart({ ...P, mode: 'dmr', key: 'p25-aes/1234' }, 'N0CALL', ks, 155e6, mic) as { error: string }).error, /no longer/);
-  assert.match((dvStart({ ...P, key: 'p25-aes/1234' }, 'N0CALL', ks, 446e6, mic) as { error: string }).error, /amateur/);
+  for (const hz of [146.52e6, 446e6]) assert.ok('ptt' in dvStart({ ...P, key: 'p25-aes/1234' }, 'N0CALL', ks, hz, mic), 'the 2 m and 70 cm bands are no exception');
   assert.match((dvStart({ ...P, key: 'p25-adp/-1' }, 'N0CALL', ks, 155e6, mic) as { error: string }).error, /key ID/);
   const ok = dvStart({ ...P, key: 'p25-aes/1234' }, 'N0CALL', ks, 155e6, mic); assert.ok('ptt' in ok && /encrypted/.test(ok.label)); assert.ok('ptt' in dvStart(P, 'N0CALL', ks, 446e6, mic));
 });

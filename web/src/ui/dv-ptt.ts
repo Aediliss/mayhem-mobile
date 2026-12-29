@@ -32,7 +32,7 @@ export function dvSetup(p: DvPttPrefs, call: string, keys: readonly VoiceKey[], 
 /** Everything checked: the stream to send, or why not. */
 export function dvStart(p: DvPttPrefs, call: string, keys: readonly VoiceKey[], hz: number, mic: MicSource): { ptt: DvPtt; label: string } | { error: string } {
   const s = dvSetup(p, call, keys, () => crypto.getRandomValues(new Uint8Array(8))); if (!s) return { error: 'Pick a mode.' };
-  const why = s.problem || dvProblem(s.mode, s.setup, hz); if (why) return { error: why };
+  const why = s.problem || dvProblem(s.mode, s.setup); if (why) return { error: why };
   return { ptt: new DvPtt(s.mode, s.setup, mic), label: `${s.mode.name}${s.setup.cipher ? ' encrypted' : ''} voice ${(hz / 1e6).toFixed(4)} MHz` };
 }
 
@@ -49,7 +49,7 @@ export function dvPttHtml(p: DvPttPrefs, keys: readonly VoiceKey[]): string {
     if (m.id === 'dstar') f += row('REPEATER', inp('rpt1', p.rpt1, 'RPT1, empty for simplex', 8) + inp('rpt2', p.rpt2, 'RPT2 or gateway', 8));
     if (m.id === 'dstar' || m.id === 'm17' || m.id === 'p25') f += row(m.id === 'p25' ? 'NAME' : 'TEXT', inp('text', p.text, m.id === 'p25' ? 'shown on some radios, 8 letters' : 'sent with your voice', m.id === 'dstar' ? 20 : m.id === 'm17' ? 13 : 8));
     if (m.keys) { const ks = txKeys(m, keys); f += row('KEY', `<select class="txin" data-dvf="key" aria-label="key"><option value="">NO KEY, in the clear</option>${ks.map(k => `<option value="${esc(keyId(k))}"${keyId(k) === p.key ? ' selected' : ''}>${esc(keyLabel(k))}</option>`).join('')}${p.key && !ks.some(k => keyId(k) === p.key) && kindOf(p.key.split('/')[0])?.mode === m.keys ? `<option value="${esc(p.key)}" selected>a key that was removed</option>` : ''}</select><button class="chip" data-dvkeys="1">KEYS</button>`); }
-    f += `<div class="note">${m.id === 'dmr' ? 'Simplex only: a HackRF can\'t keep a repeater\'s time slots, so this sends on the frequency you listen to. ' : ''}${m.keys ? 'Encrypted voice is refused on the amateur bands. ' : ''}${m.ids ? 'Say your callsign: this mode only sends numbers.' : 'Your callsign goes out with every call.'}</div>`;
+    f += `<div class="note">${m.id === 'dmr' ? 'Simplex only: a HackRF can\'t keep a repeater\'s time slots, so this sends on the frequency you listen to. ' : ''}${m.ids ? 'Say your callsign: this mode only sends numbers.' : 'Your callsign goes out with every call.'}</div>`;
   }
   return `<div class="rl offers">VOICE</div><div class="tiles">${tiles}</div>${f}`;
 }

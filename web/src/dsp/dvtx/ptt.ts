@@ -8,16 +8,10 @@ import { DV_RATE, DvTransmission, type DvMode } from './modulator.js';
 import type { CallSetup } from './frames.js';
 
 export const DV_IQ_RATE = 1_920_000;
-/** The US amateur bands from 1 MHz to 6 GHz, outer edges (47 CFR 97.301, 97.303). */
-const US_AMATEUR: [number, number][] = [[1.8, 2], [3.5, 4], [5.3305, 5.4065], [7, 7.3], [10.1, 10.15], [14, 14.35], [18.068, 18.168], [21, 21.45], [24.89, 24.99], [28, 29.7], [50, 54], [144, 148], [219, 220], [222, 225], [420, 450], [902, 928], [1240, 1300], [2300, 2310], [2390, 2450], [3300, 3500], [5650, 5925]];
-/** Whether any of a 12.5 kHz signal on [hz] would fall inside an amateur band. */
-export const inUsAmateurBand = (hz: number) => US_AMATEUR.some(([lo, hi]) => hz + 6250 > lo * 1e6 && hz - 6250 < hi * 1e6);
-
 /** Why this can't be sent as it stands, in words for the person about to talk, or ''. */
-export function dvProblem(m: DvMode, c: CallSetup, hz: number): string {
+export function dvProblem(m: DvMode, c: CallSetup): string {
   const k = c.cipher;
   if (k && !m.keys) return `${m.name} is never sent encrypted from here.`;
-  if (k && inUsAmateurBand(hz)) return 'Encrypted voice isn\'t allowed on the amateur bands (FCC 97.113). Pick NO KEY to talk here.';
   if (k && k.kid < 0) return 'Give this key a key ID first: the other radio finds its key by it.';
   if (m.code && !(Number.isInteger(c.code) && c.code >= 0 && c.code <= m.code.max)) return `${m.code.name} goes from 0 to ${m.code.hex ? m.code.max.toString(16).toUpperCase() : m.code.max}.`;
   if (m.ids) {
