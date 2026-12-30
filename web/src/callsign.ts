@@ -4,6 +4,7 @@
  * (HamQTH's open DXCC service for entity and zones, hamdb.org and callook.info for name, QTH and grid).
  */
 import { adifMode, adifRecords, modeFrom } from './adif.js';   // FORK
+import { REGIONS } from './call-regions.js';   // FORK
 import { FORK_NAME } from './fork.js';   // FORK: this build's name
 
 export interface CallInfo {
@@ -40,11 +41,12 @@ const PREFIXES = P.sort((a, b) => b[0].length - a[0].length);
 const SPECIAL: [RegExp, string, string][] = [
   [/^KG4[A-Z]{2}$/, 'Guantanamo Bay', 'NA'], [/^KG4/, 'United States', 'NA'],
   [/^KC4(AA[A-F]|US[A-Z])$/, 'Antarctica', 'AN'], [/^KC4/, 'United States', 'NA'],
+  [/^KL9K/, 'South Korea', 'AS'],
   [/^FT\dW/, 'Crozet Islands', 'AF'], [/^FT\dX/, 'Kerguelen Islands', 'AF'], [/^FT\dZ/, 'Amsterdam & St Paul Is.', 'AF'], [/^RI1AN/, 'Antarctica', 'AN'],
   [/^[AKNW]L\d/, 'Alaska', 'NA'], [/^[AKNW]H[67]/, 'Hawaii', 'OC'], [/^[KNW]P[34]/, 'Puerto Rico', 'NA'], [/^[KNW]P2/, 'US Virgin Islands', 'NA'],
 ];
 /** FORK: every place the tables above name, so the flags (flags.ts) can be checked against them. */
-export const callCountries = (): string[] => [...new Set([...P.map(p => p[1]), ...SPECIAL.map(p => p[1])])];
+export const callCountries = (): string[] => [...new Set([...P.map(p => p[1]), ...SPECIAL.map(p => p[1]), ...REGIONS.map(p => p[1])])];
 const US_AREAS: Record<string, string> = { '1': 'New England', '2': 'New York / New Jersey', '3': 'Pennsylvania / Delaware / Maryland / DC', '4': 'Southeast', '5': 'South Central', '6': 'California', '7': 'Northwest / Mountain', '8': 'Michigan / Ohio / West Virginia', '9': 'Illinois / Indiana / Wisconsin', '0': 'Midwest' };
 
 /** FORK: "W1AW/2NJ": a US call signing its call area and state together, as the ARRL's W1AW does on tour. Read as a prefix,
@@ -80,7 +82,8 @@ export function offlineInfo(raw: string): CallInfo {
   const key = p.prefix && p.prefix !== p.base.slice(0, p.prefix.length) ? p.prefix : p.base;
   let hit: [string, string, string] | undefined;
   for (const [re, country, continent] of SPECIAL) if (re.test(p.base)) { hit = ['', country, continent]; break; }   // FORK
-  if (!hit || key !== p.base) for (const e of PREFIXES) if (key.startsWith(e[0])) { hit = e; break; }
+  if (!hit || key !== p.base) { hit = undefined; for (const [re, country, continent] of REGIONS) if (re.test(key)) { hit = ['', country, continent]; break; } }   // FORK: what the table leaves out
+  if (!hit) for (const e of PREFIXES) if (key.startsWith(e[0])) { hit = e; break; }
   const info: CallInfo = { call: p.call, base: p.base, prefix: p.prefix, source: 'prefix table' };
   if (hit) {
     info.country = hit[1]; info.continent = hit[2];

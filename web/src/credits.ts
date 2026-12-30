@@ -72,6 +72,7 @@ export const CREDITS: [boolean, string][] = [
   [false, "Meteor HRPT frame and MSU-MR layout as SatDump reads them · SatDump by Aang23 and contributors · GPL-3.0"],   // FORK
   [false, "Meteor LRPT signal parameters (OQPSK, NRZ-M) as SatDump and Mayhem v3.0.0's receiver use them · GPL-3.0, GPL-2.0-or-later · test recording: ccsds-meteor-lrpt-receiver by Rodean Azari · MIT"],   // FORK
   [false, "JS8Call by Jordan Sherer, KN4CRD · the JS8 dictionary, command and group tables · GPL-3.0"],
+  [false, "QSO Studio by jbohack and contributors · the JS8 decoder (after JS8Call's), the idea of lines between stations in contact, and JS8Call's test recordings by way of it · GPL-3.0-or-later"],   // FORK
   [false, "mbelib (mbelib Author) · the AMBE+2, IMBE and D-STAR AMBE vocoders · ISC"],
   [false, "DSD (DSD Author) · the bit order of D-STAR voice frames · ISC"],
   [false, "DSD-FME by lwvmobile · the Motorola LRRP location layout · ISC"],

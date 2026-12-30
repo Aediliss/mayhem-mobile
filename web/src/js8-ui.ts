@@ -13,6 +13,7 @@ import type { Frame } from './dsp/js8/codec.js';
 import { frameTones } from './dsp/js8/codec.js';
 import { toneTrack } from './dsp/js8/synth.js';
 import type { Js8Decode } from './dsp/js8/decoder.js';
+import { contactShapes, hamContacts, spotGrid } from './ham-contacts.js';   // FORK
 import { hamSpots } from './ham-spots.js';
 import { escapeHtml as esc } from './util/html.js';
 import { isCheckIn, js8Country, js8Strength, js8Words } from './js8-words.js';   // FORK
@@ -90,6 +91,7 @@ function load(): void {
     if (Array.isArray(s.follow)) st.follow = [...new Set(s.follow.map(normGroup).filter(Boolean))];
     if (Array.isArray(s.stations)) for (const x of s.stations) st.stations.set(x.call, x);
     if (Array.isArray(s.entries)) { st.entries = s.entries.slice(-600); for (const e of st.entries) if (e.state === 'queued' || e.state === 'sending') e.state = 'failed'; }   // FORK: what was waiting to go when the page closed never went
+    for (const e of st.entries) if (!e.mine && e.meaning?.from && e.meaning.to) hamContacts.hear('JS8', e.meaning.from, e.meaning.to, e.ms);   // FORK: the maps' lines, for the hour they last
     if (Array.isArray(s.activity)) st.activity = s.activity.slice(0, 400);
     if (s.read) st.read = s.read;
   } catch { /* private window or old data */ }
@@ -156,6 +158,7 @@ function onMessage(m: Js8Message): void {
     const s = st.stations.get(mm.from);
     if (s && mm.grid) s.grid = mm.grid.toUpperCase();
   }
+  if (mm.from && mm.to && !e.mine) hamContacts.hear('JS8', mm.from, mm.to, m.endMs || m.startMs);   // FORK: a line on the maps
   // Ham Map plots the sender at its grid, whether or not Ham Map is open (once per message, when it completes)
   if (m.complete) hamSpots.js8(mm, { snr: m.snr, hz: m.hz, ms: m.endMs || m.startMs, text: m.text }, e.dial ?? st.dial /* FORK */);
 }
@@ -511,6 +514,9 @@ function mapPins(): void {
   const items: GeoItem[] = [];
   for (const s of st.stations.values()) { const p = s.grid ? gridToLatLon(s.grid) : null; if (p) items.push({ id: s.call, lat: p.lat, lon: p.lon, flag: callFlag(s.call)?.emoji /* FORK */, label: `${s.call} ${fmtSnr(s.snr)}`, kind: 'station' }); }
   st.geo.update(items, st.sel);
+  // FORK: lines between stations talking to each other
+  const spot = spotGrid(id => hamSpots.get(id));
+  st.geo.setShapes(contactShapes(hamContacts.list().filter(c => c.mode === 'JS8'), call => st.stations.get(call)?.grid || spot(call), { sel: st.sel, id: (_c, call) => call, color: () => '#ffb74d' }));
   st.geo.setEmpty(items.length ? '' : 'No stations with a grid yet', 'Stations appear on the map once they send their grid');
 }
 

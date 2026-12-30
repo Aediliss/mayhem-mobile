@@ -8,8 +8,9 @@
  * (174,87) LDPC decoder and the CRC-12. A second pass runs with the decoded signals taken out of the grid.
  */
 import { fft } from '../../fft.js';
-import { checkInfo, dataSym, frameTones, ldpcDecode, type Frame } from './codec.js';
+import { checkInfo, dataSym, frameTones, ldpcDecode, payloadToText /* FORK */, type Frame } from './codec.js';
 import { JS8_MODES, frameSeconds, symSamples, type Js8Mode, type Js8Speed } from './modes.js';
+import { DeepDecoder } from './deep.js';   // FORK
 import { unpackFrame, type Js8Frame } from './message.js';
 
 const IN_RATE = 48_000;
@@ -73,6 +74,9 @@ export class Resampler {
     }
   }
 }
+
+/** FORK: a frame's 72 bits as the 12 characters JS8Call writes. */
+export const rawText = payloadToText;
 
 /** Search window around the nominal start, seconds (early, late). */
 export const dtRange = (m: Js8Mode): [number, number] => m.id === 'turbo' ? [-0.6, 1.2] : m.id === 'fast' ? [-1.0, 1.8] : [-1.5, 2.5];
@@ -301,11 +305,11 @@ export class Js8Decoder {
   /** The device clock; replaceable for tests. */
   now: () => number = () => Date.now();
   private streams: { fs: number; rs: Resampler; ring: Float32Array; total: number; t0: number }[];
-  private modes: { m: Js8Mode; dec: ModeDecoder; last: number; stream: number }[];
+  private modes: { m: Js8Mode; dec: DeepDecoder /* FORK */; last: number; stream: number }[];
   private wfAcc = 0; private wfRe = new Float32Array(2048); private wfIm = new Float32Array(2048); private wfWin = new Float32Array(2048);
   constructor() {
     this.streams = [12_800, 10_240].map(fs => ({ fs, rs: new Resampler(IN_RATE, fs), ring: new Float32Array(fs * (fs === 12_800 ? 36 : 16)), total: 0, t0: 0 }));
-    this.modes = JS8_MODES.map(m => ({ m, dec: new ModeDecoder(m), last: -1, stream: m.fs === 12_800 ? 0 : 1 }));
+    this.modes = JS8_MODES.map(m => ({ m, dec: new DeepDecoder(m) /* FORK */, last: -1, stream: m.fs === 12_800 ? 0 : 1 }));
     for (let i = 0; i < 2048; i++) this.wfWin[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / 2048);
   }
   reset(): void { for (const s of this.streams) { s.rs.reset(); s.total = 0; s.t0 = 0; s.ring.fill(0); } for (const m of this.modes) m.last = -1; this.confidence = 0; }
@@ -331,7 +335,7 @@ export class Js8Decoder {
     }
   }
 
-  private decodeSlot(md: { m: Js8Mode; dec: ModeDecoder; stream: number }, slotMs: number): void {
+  private decodeSlot(md: { m: Js8Mode; dec: DeepDecoder /* FORK */; stream: number }, slotMs: number): void {
     const s = this.streams[md.stream], m = md.m, [early, late] = dtRange(m);
     const startMs = slotMs + (m.delay + early) * 1000;
     const len = Math.round((frameSeconds(m) + late - early) * m.fs) + md.dec.nfft;
@@ -339,7 +343,6 @@ export class Js8Decoder {
     if (start < s.total - s.ring.length || start + len > s.total) return;
     const buf = new Float32Array(len), L = s.ring.length;
     for (let i = 0; i < len; i++) { const k = start + i; buf[i] = k >= 0 ? s.ring[k % L] : 0; }
-    md.dec.resetFloor();
     const list = md.dec.decode(buf, m.delay + early, slotMs);
     this.confidence = list.length ? 1 : Math.max(0, this.confidence - 0.2);
     for (const r of list) this.onText(`${m.label} ${String(r.snr).padStart(3)} ${r.dt.toFixed(1).padStart(4)} ${Math.round(r.hz).toString().padStart(4)}  ${r.frame.text ?? r.frame.kind}\n`, 'JS8');
@@ -367,7 +370,7 @@ export function decodeSlotAudio(audio48: Float32Array, speed: Js8Speed, slotMs =
   rs.process(audio48, audio48.length, v => all.push(v));
   const groupDelay = 24 / IN_RATE;                     // half the resampler's taps
   const [early, late] = dtRange(m);
-  const dec = new ModeDecoder(m);
+  const dec = new DeepDecoder(m);   // FORK
   const start = Math.round((m.delay + early + groupDelay) * m.fs);
   const len = Math.round((frameSeconds(m) + late - early) * m.fs) + dec.nfft;
   const buf = new Float32Array(len);

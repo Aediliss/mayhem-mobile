@@ -257,8 +257,12 @@ export class GeoMap {
     const rot = it.kind === 'plane' || it.kind === 'ship' ? it.heading ?? 0 : 0;
     return `<div class="geo ${it.kind} ${sel ? 'sel' : ''} ${it.cls ?? ''}"><svg viewBox="-1.4 -1.4 2.8 2.8" style="transform:rotate(${rot}deg)" fill="${it.color ?? accent}" stroke="#0b1416" stroke-width="0.12" stroke-linejoin="round">${SHAPES[it.kind](it.heading)}</svg><span>${it.flag ? `${esc(it.flag)} ` : '' /* FORK */}${esc(it.label)}</span></div>`;
   }
+  /** FORK: asked to frame the pins while on a hidden tab, where a map has no size: done when it is shown. */
+  private unfit = false;
   fit(): void {
     if (!this.map) return;
+    if (!this.host.offsetWidth) { this.unfit = true; return; }   // FORK
+    this.unfit = false;   // FORK
     const pts: [number, number][] = this.items.map(i => [i.lat, i.lon] as [number, number]).concat(this.trackPts);
     if (this.opts.home && (this.trackPts.length || this.lines.length)) pts.push([this.opts.home.lat, this.opts.home.lon]);
     if (!pts.length) return;
@@ -278,7 +282,7 @@ export class GeoMap {
     this.setFollow(false);
     this.map.invalidateSize(); this.map.setView([lat, lon], Math.max(this.map.getZoom(), minZoom));
   }
-  invalidate(): void { this.map?.invalidateSize(); }
+  invalidate(): void { this.map?.invalidateSize(); if (this.unfit && this.follow) this.fit(); /* FORK */ }
   /** The overlay shown over the map until the first contact ('' hides it): a title and a line under it. */
   setEmpty(title: string, sub = ''): void {
     this.emptyEl.hidden = !title;
