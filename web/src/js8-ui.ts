@@ -90,7 +90,17 @@ function load(): void {
     if (Array.isArray(s.groups)) st.groups = [...new Set([...BUILTIN_GROUPS, ...s.groups.map(normGroup).filter(Boolean)])];
     if (Array.isArray(s.follow)) st.follow = [...new Set(s.follow.map(normGroup).filter(Boolean))];
     if (Array.isArray(s.stations)) for (const x of s.stations) st.stations.set(x.call, x);
-    if (Array.isArray(s.entries)) { st.entries = s.entries.slice(-600); for (const e of st.entries) if (e.state === 'queued' || e.state === 'sending') e.state = 'failed'; }   // FORK: what was waiting to go when the page closed never went
+    if (Array.isArray(s.entries)) {
+      // older saves can hold two messages with one id (sent into the same slot); give the later ones their own
+      const used = new Set<string>();
+      st.entries = s.entries.slice(-600).map((e) => {
+        let id = e.id;
+        for (let n = 2; used.has(id); n++) id = `${e.id}-${n}`;
+        used.add(id);
+        return id === e.id ? e : { ...e, id };
+      });
+      for (const e of st.entries) if (e.state === 'queued' || e.state === 'sending') e.state = 'failed';   // FORK: what was waiting to go when the page closed never went
+    }
     for (const e of st.entries) if (!e.mine && e.meaning?.from && e.meaning.to) hamContacts.hear('JS8', e.meaning.from, e.meaning.to, e.ms);   // FORK: the maps' lines, for the hour they last
     if (Array.isArray(s.activity)) st.activity = s.activity.slice(0, 400);
     if (s.read) st.read = s.read;
@@ -238,7 +248,7 @@ function send(kind: 'text' | 'hbsnr' | 'hb' | 'cq', target: string, text: string
   if (!frames) { status(p.why || 'nothing to send'); return; }
   const speed = st.txSpeed, m = js8Mode(speed);
   const first = nextSlot(speed);
-  const id = `tx-${first}-${++sendSeq}`;   // FORK: two sends can share a slot
+  const id = `tx-${first}-${++sendSeq}`;   // FORK: two sends can share a slot (the fork's unique-id fix; upstream's own fix for this was dropped on merge)
   // heartbeats and CQs go in the heartbeat part of the passband, the way JS8 stations listen for them
   const hz = kind === 'hb' || kind === 'cq' ? HB_LO_HZ + Math.random() * (HB_HI_HZ - HB_LO_HZ) : st.txHz;
   const shown = asShown(frames);
