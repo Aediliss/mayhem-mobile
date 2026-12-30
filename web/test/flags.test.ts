@@ -8,7 +8,10 @@ import { ft8RowHtml } from '../src/ham-rows.js';
 
 test('every place the callsign and MMSI tables name has a flag', () => {
   const real = new Set(['AC', 'TA', 'XK']), names = new Intl.DisplayNames(['en'], { type: 'region' });
+  const none = ['Spratly Islands', 'Order of Malta'];   // several countries claim the first; Unicode has no flag for the second
+  for (const n of none) assert.equal(countryFlag(n), null);
   for (const n of [...callCountries(), ...Object.values(MID)]) {
+    if (none.includes(n)) continue;
     const f = countryFlag(n); assert.ok(f, n); assert.equal(f.name, n);
     const cp = [...f.emoji].map(c => c.codePointAt(0)!);
     if (cp[0] === 0x1f3f4) continue;

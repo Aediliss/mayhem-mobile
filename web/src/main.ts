@@ -198,6 +198,7 @@ import type { FleetSnap, CallRow as FleetCall, Lock as DispatchLock, TgPrefs, Un
 import { tea1InitKeyRegister } from './tea1.js';
 import { TEA1_SIEVE_NAME, tea1Best, type Tea1Found, type Tea1Slot } from './tea1crack.js';
 import type { Iden as FleetIden } from './dsp/fleet/tsbk.js';
+import { contactShapes, contactsOn, hamContacts, setContactsOn, spotGrid } from './ham-contacts.js';   // FORK
 import { hamSpots, loadLayers, saveLayers, visibleSpots, gridRing, freqText, bandLabel, spotLayer, type HamSpot, type HamLayer } from './ham-spots.js';   // FORK: + spotLayer
 import { dvSpots } from './dv-spots.js';   // FORK: D-STAR / Fusion positions → Ham Map
 import { js8Busy, js8Stop } from './js8-ui.js';   // FORK: leaving JS8 drops what is still queued
@@ -14221,7 +14222,7 @@ function renderAprs(view: HTMLElement): void {
     <section class="controls">
       ${presetHtml('REGION', [['144.390 N. America', 144_390_000], ['144.800 Europe', 144_800_000], ['145.175 Australia', 145_175_000], ['144.640 Japan', 144_640_000]])}
       <div class="ctlrow">${segHtml(['map', 'list', 'log'].map(v => `<button data-aprsview="${v}">${v.toUpperCase()}</button>`))}${pauseClearHtml('aprs')}</div>
-      <div class="row hm-layers">${HAM_LAYERS.map(([k, l]) => `<button class="chip hm-${k} ${state.hamLayers[k] ? 'on' : ''}" data-hmlayer="${k}" aria-pressed="${state.hamLayers[k]}"><i></i>${l}</button>`).join('')}</div>
+      <div class="row hm-layers">${HAM_LAYERS.map(([k, l]) => `<button class="chip hm-${k} ${state.hamLayers[k] ? 'on' : ''}" data-hmlayer="${k}" aria-pressed="${state.hamLayers[k]}"><i></i>${l}</button>`).join('')}${'' /* FORK */}<button class="chip hm-contacts ${contactsOn() ? 'on' : ''}" id="hm-contacts" aria-pressed="${contactsOn()}" title="lines between FT8 and JS8 stations working each other"><i></i>CONTACTS</button></div>
       <div id="aprs-card" class="accard" hidden></div>
       <div id="aprs-map" class="panel map"></div>
       <div id="aprs-list" class="panel list"></div>
@@ -14234,6 +14235,7 @@ function renderAprs(view: HTMLElement): void {
     const k = b.dataset.hmlayer as HamLayer; state.hamLayers = { ...state.hamLayers, [k]: !state.hamLayers[k] }; saveLayers(state.hamLayers);
     b.classList.toggle('on', state.hamLayers[k]); b.setAttribute('aria-pressed', String(state.hamLayers[k])); refreshList('aprs'); refreshAprs();
   });
+  $('hm-contacts').onclick = e => { const on = !contactsOn(); setContactsOn(on); const b = e.currentTarget as HTMLElement; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); refreshAprs(); };   // FORK
   if (!state.home) requestGeo();
   geo = new GeoMap($('aprs-map'), { home: state.home, start: mapStart(state.home), onPick: id => { state.aprsSel = id; refreshAprs(); }, log, declutter: true });
   refreshList('aprs');
@@ -15182,7 +15184,7 @@ function clearApp(id: string): void {
   logs[id] = []; counts[id] = 0;
   switch (id) {
     case 'ais': state.aisTable = []; state.aisSel = 0; break;
-    case 'aprs': state.aprsStations = []; state.aprsSel = ''; aprsLogMs.length = 0; hamSpots.clear(); break;
+    case 'aprs': state.aprsStations = []; state.aprsSel = ''; aprsLogMs.length = 0; hamSpots.clear(); hamContacts.clear() /* FORK */; break;
     case 'adsb': state.aircraft = []; state.frames = 0; state.adsbSel = ''; modeAc = []; bannerSeen.clear(); break;   // FORK: + Mode A/C
     case 'devices': state.r433.heard = []; break;
     case 'protopirate': ppUi.clear(); break;
@@ -15359,7 +15361,9 @@ function refreshAprs(): void {
     ...aprs.filter(s => s.lat !== undefined && s.lon !== undefined).map(s => ({ id: s.call, lat: s.lat!, lon: s.lon!, heading: s.course, label: s.call, flag: callFlag(s.kind === 'station' ? s.call : s.owner)?.emoji /* FORK */, kind: (s.kind === 'station' ? 'station' : 'object') as GeoItem['kind'] })),
     ...spots.map(s => ({ id: s.id, lat: s.lat, lon: s.lon, label: s.call, flag: callFlag(s.call)?.emoji /* FORK */, kind: 'qso' as const, color: SPOT_COLOR[s.mode] })),
   ], sel);
-  geo?.setShapes(spots.filter(s => s.mode !== 'DV' /* FORK: an exact position, no square */).map(s => ({ id: s.id, pts: gridRing(s.grid), line: false, color: SPOT_COLOR[s.mode], sel: s.id === sel, label: `${s.call} ${s.grid}` })));
+  // FORK: + who is working whom
+  const pairs = contactsOn() ? contactShapes(hamContacts.list(now).filter(c => L[spotLayer(c.mode)]), spotGrid(id => hamSpots.get(id)), { sel, id: (c, call) => `${c.mode.toLowerCase()}:${call}`, color: m => SPOT_COLOR[m] }) : [];
+  geo?.setShapes([...spots.filter(s => s.mode !== 'DV' /* FORK: an exact position, no square */).map(s => ({ id: s.id, pts: gridRing(s.grid), line: false, color: SPOT_COLOR[s.mode], sel: s.id === sel, label: `${s.call} ${s.grid}` })), ...pairs]);
   const at = isSpotId(sel) ? hamSpots.get(sel) : undefined, home = hamHome();
   geo?.setLines(at && home && L[at.mode === 'FT8' ? 'ft8' : 'js8'] ? [[[home.lat, home.lon], [at.lat, at.lon]]] : []);
 }
@@ -16098,7 +16102,7 @@ function ensureWorker(): Worker {
       }
       case 'js8': js8Hop.heard('js8', (m.list as unknown[]).length, m.slot as number); /* FORK */ js8OnDecodes(m.list as Js8Decode[], m.speed as Js8Speed, m.slot as number); break;
       case 'js8wf': js8OnWaterfall(m.row as Uint8Array, m.ms as number); break;
-      case 'ft8': { hamHop.heard(String(m.mode ?? 'FT8'), (m.list as unknown[]).length); /* FORK */ const g = state.ham.digi; g.ft8.unshift(...heardWith(m.list as typeof g.ft8, String(m.mode ?? 'FT8'), state.ham.freq, Date.now()) /* FORK */); if (g.ft8.length > 200) g.ft8.length = 200; refreshFt8(); const at = Date.now(); if (m.mode !== 'WSPR' && m.mode !== 'FST4W' && m.mode !== 'FST4' && m.mode !== 'JT65' && m.mode !== 'JT9' && m.mode !== 'Q65' && m.mode !== 'MSK144' /* FORK: not FT8's (MSK144's are FT8 messages, but not FT8 spots) */) for (const d of m.list as typeof g.ft8) hamSpots.ft8(d, state.ham.freq, at); break; }
+      case 'ft8': { hamHop.heard(String(m.mode ?? 'FT8'), (m.list as unknown[]).length); /* FORK */ const g = state.ham.digi; g.ft8.unshift(...heardWith(m.list as typeof g.ft8, String(m.mode ?? 'FT8'), state.ham.freq, Date.now()) /* FORK */); if (g.ft8.length > 200) g.ft8.length = 200; refreshFt8(); const at = Date.now(); if (m.mode !== 'WSPR' && m.mode !== 'FST4W' && m.mode !== 'FST4' && m.mode !== 'JT65' && m.mode !== 'JT9' && m.mode !== 'Q65' && m.mode !== 'MSK144' /* FORK: not FT8's (MSK144's are FT8 messages, but not FT8 spots) */) for (const d of m.list as typeof g.ft8) { hamContacts.ft8(d.text, at); /* FORK */ hamSpots.ft8(d, state.ham.freq, at); } break; }
       case 'dmr': state.ham.digi.dmr = m.status as DmrStatus; refreshDmr(); break;
       case 'p25': state.ham.digi.p25 = m.status as P25Status; refreshP25(); break;
       case 'sstv': onSstv(m); break;

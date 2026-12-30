@@ -13,33 +13,33 @@ export interface Flag { emoji: string; name: string }
 
 /** Every place the callsign and MMSI tables name, by ISO code. A part of a country flies that country's flag; a
  *  territory with its own has its own. eng / sct / wls have flags of their own in Unicode. */
-const NAMES = `us United States|USA|Hawaii|Alaska|Alaska (USA)|Guantanamo Bay|Palmyra & Jarvis|Wake Island|Baker & Howland|Johnston Island|Midway Island
-pr Puerto Rico;vi US Virgin Islands;gu Guam;mp Mariana Islands|Northern Mariana Islands;as American Samoa;ca Canada;mx Mexico
+const NAMES = `us United States|USA|Hawaii|Alaska|Alaska (USA)|Guantanamo Bay|Palmyra & Jarvis|Wake Island|Baker & Howland|Johnston Island|Midway Island|Navassa Island
+pr Puerto Rico|Desecheo Island;vi US Virgin Islands;gu Guam;mp Mariana Islands|Northern Mariana Islands;as American Samoa;ca Canada|Sable Island|St Paul Island;mx Mexico|Revillagigedo
 eng England;sct Scotland;wls Wales;gb United Kingdom|Northern Ireland|UK Bases on Cyprus;im Isle of Man;je Jersey;gg Guernsey;ie Ireland
 de Germany;fr France|Corsica;it Italy|Sardinia|Sicily;es Spain|Balearic Islands|Canary Islands|Ceuta & Melilla;pt Portugal|Madeira|Azores
 nl Netherlands|Curaçao / Sint Maarten;be Belgium;lu Luxembourg;ch Switzerland;li Liechtenstein;at Austria;se Sweden;no Norway;sj Svalbard|Jan Mayen
 dk Denmark;fo Faroe Islands;gl Greenland;fi Finland|Market Reef;ax Aland Islands;is Iceland;pl Poland;cz Czech Republic|Czechia;sk Slovakia
 hu Hungary;ro Romania;bg Bulgaria;gr Greece|Dodecanese|Crete|Mount Athos;tr Turkey|Türkiye;cy Cyprus;mt Malta;mc Monaco;sm San Marino;va Vatican
 ad Andorra;gi Gibraltar;si Slovenia;hr Croatia;ba Bosnia-Herzegovina|Bosnia & Herzegovina;rs Serbia;me Montenegro;mk North Macedonia;xk Kosovo
-al Albania;lt Lithuania;lv Latvia;ee Estonia;by Belarus;md Moldova;ua Ukraine;ru Russia|Asiatic Russia|Kaliningrad;kz Kazakhstan;kg Kyrgyzstan
+al Albania;lt Lithuania;lv Latvia;ee Estonia;by Belarus;md Moldova;ua Ukraine;ru Russia|Asiatic Russia|Kaliningrad|Franz Josef Land;kz Kazakhstan;kg Kyrgyzstan
 tj Tajikistan;tm Turkmenistan;uz Uzbekistan;mn Mongolia;am Armenia;ge Georgia;az Azerbaijan;jp Japan|Ogasawara;kr South Korea;kp North Korea
-cn China;tw Taiwan;hk Hong Kong;mo Macao;in India|Andaman & Nicobar|Lakshadweep;pk Pakistan;bd Bangladesh;lk Sri Lanka;np Nepal;bt Bhutan
+cn China;tw Taiwan|Pratas Island;hk Hong Kong;mo Macao;in India|Andaman & Nicobar|Lakshadweep;pk Pakistan;bd Bangladesh;lk Sri Lanka;np Nepal;bt Bhutan
 mv Maldives;mm Myanmar;th Thailand;la Laos;kh Cambodia;vn Vietnam;my Malaysia|West Malaysia|East Malaysia;sg Singapore;bn Brunei;id Indonesia
-tl Timor-Leste;ph Philippines;au Australia|Australian territories;aq Antarctica|Antarctica / Heard Is.;cx Christmas Island;cc Cocos Islands
-nz New Zealand|Chatham Islands|Kermadec Islands|NZ Subantarctic Is.;pg Papua New Guinea;sb Solomon Islands;vu Vanuatu;nc New Caledonia;fj Fiji
-to Tonga;ws Samoa;ck Cook Islands;nu Niue;pf French Polynesia;wf Wallis & Futuna;tv Tuvalu;pn Pitcairn;nr Nauru;mh Marshall Islands;fm Micronesia;pw Palau
-ki Kiribati|Western Kiribati|Central Kiribati|Eastern Kiribati|Banaba;ar Argentina;br Brazil|Fernando de Noronha;cl Chile|Easter Island|Juan Fernandez
-co Colombia|San Andres;ve Venezuela;ec Ecuador|Galapagos;pe Peru;bo Bolivia;py Paraguay;uy Uruguay;sr Suriname;gy Guyana;gf French Guiana;fk Falkland Islands
+tl Timor-Leste;ph Philippines;au Australia|Australian territories|Lord Howe Island|Mellish Reef|Willis Island;nf Norfolk Island;aq Antarctica|Antarctica / Heard Is.;cx Christmas Island;cc Cocos Islands
+nz New Zealand|Chatham Islands|Kermadec Islands|NZ Subantarctic Is.;pg Papua New Guinea;sb Solomon Islands|Temotu;vu Vanuatu;nc New Caledonia;fj Fiji
+to Tonga;ws Samoa;ck Cook Islands;nu Niue;tk Tokelau;pf French Polynesia;wf Wallis & Futuna;tv Tuvalu;pn Pitcairn;nr Nauru;mh Marshall Islands;fm Micronesia;pw Palau
+ki Kiribati|Western Kiribati|Central Kiribati|Eastern Kiribati|Banaba;ar Argentina;br Brazil|Fernando de Noronha|St Peter & St Paul Rocks|Trindade & Martim Vaz;cl Chile|San Felix & San Ambrosio|Easter Island|Juan Fernandez
+co Colombia|San Andres|Malpelo Island;ve Venezuela|Aves Island;ec Ecuador|Galapagos;pe Peru;bo Bolivia;py Paraguay;uy Uruguay;sr Suriname;gy Guyana;gf French Guiana;fk Falkland Islands;gs South Georgia|South Sandwich Islands;io Chagos Islands;eh Western Sahara
 cr Costa Rica|Cocos Island;pa Panama;ni Nicaragua;hn Honduras;sv El Salvador;gt Guatemala;bz Belize;cu Cuba;do Dominican Republic;ht Haiti;jm Jamaica
 bs Bahamas;ky Cayman Islands;tc Turks & Caicos;bm Bermuda;ag Antigua & Barbuda;kn St Kitts & Nevis;gd Grenada;lc St Lucia;dm Dominica
 vc St Vincent|St Vincent & Grenadines;bb Barbados;tt Trinidad & Tobago;ai Anguilla;ms Montserrat;vg British Virgin Islands;gp Guadeloupe;mq Martinique
 bl St Barthelemy;mf St Martin;cw Curacao;bq Bonaire|St Eustatius|Saba;sx Sint Maarten;aw Aruba;pm St Pierre & Miquelon;za South Africa|Marion Island
-na Namibia;bw Botswana;zw Zimbabwe;zm Zambia;mw Malawi;mz Mozambique;sz Eswatini;ls Lesotho;mg Madagascar;mu Mauritius|Rodrigues;re Reunion|Réunion;yt Mayotte
+na Namibia;bw Botswana;zw Zimbabwe;zm Zambia;mw Malawi;mz Mozambique;sz Eswatini;ls Lesotho;mg Madagascar;mu Mauritius|Rodrigues|Agalega & St Brandon;re Reunion|Réunion;yt Mayotte
 km Comoros;sc Seychelles;tz Tanzania;ke Kenya;ug Uganda;rw Rwanda;bi Burundi;et Ethiopia;er Eritrea;dj Djibouti;so Somalia;sd Sudan;ss South Sudan
 eg Egypt;ly Libya;tn Tunisia;dz Algeria;ma Morocco;mr Mauritania;ml Mali;ne Niger;td Chad;sn Senegal;gm The Gambia|Gambia;gw Guinea-Bissau;gn Guinea
 sl Sierra Leone;lr Liberia;ci Cote d'Ivoire|Côte d’Ivoire;gh Ghana;tg Togo;bj Benin;ng Nigeria;bf Burkina Faso;cm Cameroon
-cf Central African Republic|Central African Rep.;ga Gabon;cg Congo;cd DR Congo;gq Equatorial Guinea;st Sao Tome & Principe|São Tomé & Príncipe;ao Angola
-cv Cape Verde|Cabo Verde;sh St Helena;ac Ascension Island|Ascension;ta Tristan da Cunha;tf Crozet Islands|Kerguelen Islands|Amsterdam & St Paul Is.|Adélie Land|St Paul & Amsterdam|Crozet|Kerguelen
+cf Central African Republic|Central African Rep.;ga Gabon;cg Congo;cd DR Congo;gq Equatorial Guinea|Annobon;st Sao Tome & Principe|São Tomé & Príncipe;ao Angola
+cv Cape Verde|Cabo Verde;sh St Helena;ac Ascension Island|Ascension;ta Tristan da Cunha;tf Crozet Islands|Kerguelen Islands|Glorioso Islands|Juan de Nova & Europa|Tromelin Island|Amsterdam & St Paul Is.|Adélie Land|St Paul & Amsterdam|Crozet|Kerguelen
 il Israel;ps Palestine;jo Jordan;lb Lebanon;sy Syria;iq Iraq;ir Iran;sa Saudi Arabia;kw Kuwait;bh Bahrain;qa Qatar;ae UAE;om Oman;ye Yemen;af Afghanistan`;
 const CODE = new Map<string, string>(), NAME = new Map<string, string>();
 for (const e of NAMES.split(/[;\n]/)) { const at = e.indexOf(' '), cc = e.slice(0, at), all = e.slice(at + 1).split('|'); NAME.set(cc, all[0]); for (const n of all) CODE.set(n, cc); }
