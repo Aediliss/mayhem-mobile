@@ -9,7 +9,7 @@ import { HOME_AREA } from '../src/home-area.js';
 
 // the apps as main.ts declares them (the test cannot import main.ts: it needs a page)
 const src = readFileSync(new URL('../src/main.ts', import.meta.url).pathname.replace('/.test-build/', '/'), 'utf8');
-const APPS = [...src.slice(src.indexOf('const APPS: AppDef[] = ['), src.indexOf('];', src.indexOf('const APPS: AppDef[] = ['))).matchAll(/\{ id: '([a-z0-9]+)', title: '([^']*)', blurb: '([^']*)'/g)].map(m => ({ id: m[1], title: m[2], blurb: m[3] }));
+const APPS = [...src.slice(src.indexOf('const APPS: AppDef[] = ['), src.indexOf('];', src.indexOf('const APPS: AppDef[] = ['))).matchAll(/\{ id: '([a-z0-9]+)', title: (?:\w+ \? '[^']*' : )?'([^']*)', blurb: '([^']*)'/g)].map(m => ({ id: m[1], title: m[2], blurb: m[3] }));
 const merged = ['vdl2', 'hfdl', 'settings'];   // vdl2 / hfdl open as bands of Flight Msgs; Settings is the gear
 const shown = APPS.filter(a => !merged.includes(a.id));
 
