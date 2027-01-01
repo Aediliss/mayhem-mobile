@@ -88,6 +88,7 @@ import { captureNamed, captureStarting, downloadSigmf, removeCaptureMeta } from 
 import { FORK_NAME, UPSTREAM_NAME, FORK_WORDMARK, FORK_REPO, FORK_REPO_LABEL } from './fork.js';   // FORK: build identity
 import { initWeatherRadio, localSameTag } from './local/weather-radio-ui.js';   // FORK: Wichita-area weather radio (local/)
 import { TIDY_WIDE, tidy, untidy } from './ui/tidy.js';   // FORK
+import { copyText, pageWords } from './ui/copy-text.js';   // FORK: COPY on a pager message
 import { initLocalRepeaters } from './local/repeaters-ui.js';   // FORK: Wichita-area repeaters and nets (local/)
 import { initLocalAirports } from './local/airports-ui.js';   // FORK: Wichita-area airports (local/)
 import { initBroadcast } from './local/broadcast-ui.js';   // FORK: Wichita-area FM and TV (local/)
@@ -5081,6 +5082,7 @@ const hunt = {
   channels: [] as HuntChan[], text: 'Waiting for the radio', hunting: true, pinned: [] as number[], heardHz: null as number | null,
   kind: 1, protocol: null as string | null, capcode: null as number | null, hz: null as number | null,
   fold: true, noise: false, full: false, drawn: 0,
+  copied: null as { id: number; ok: boolean } | null, html: '',   // FORK: the page just copied; the feed as last drawn
 };
 const FULL_SVG = '<svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>';
 const SEND_SVG = '<svg viewBox="0 0 24 24"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>';
@@ -5163,10 +5165,11 @@ function renderHunt(view: HTMLElement): void {
     if (hz) { const h = Number(hz.dataset.hhz); hunt.hz = hunt.hz === h ? null : h; refreshHunt(); return; }
     if (card) {
       const m = hunt.messages.find(x => x.id === Number(card.dataset.hid)); if (!m) return;
-      void navigator.clipboard?.writeText(m.page.text.trim() || `CAP ${m.page.cap}`).then(() => setStatus('copied', false), () => undefined);
+      if (!el.closest('[data-pgcopy]') && String(getSelection() ?? '')) return;   // FORK: part of it is being selected by hand
+      void copyText(m.page.text.trim() || `CAP ${m.page.cap}`).then(ok => { hunt.copied = { id: m.id, ok }; refreshHunt(); setTimeout(() => { if (hunt.copied?.id === m.id) { hunt.copied = null; refreshHunt(); } }, 1500); });   // FORK: the button says so (this used to mark the radio disconnected)
     }
   };
-  hunt.drawn = 0;
+  hunt.drawn = 0; hunt.html = '' /* FORK */;
   refreshHunt();
 }
 
@@ -5221,20 +5224,33 @@ function drawHunt(): void {
     if (t && hunt.fold) open.set(t, rows.length - 1);
   }
   const feed = q('#hfeed'); if (!feed) return;
+  if (feed.matches(':active')) return;   // FORK: not under a finger; the hunter's next report (twice a second) or the release draws it
   if (!rows.length) {
+    hunt.html = '';   // FORK
     feed.innerHTML = `<div class="hempty">${msgs.length ? '' : RADAR_SVG}<span>${msgs.length ? 'nothing matches these filters yet' : 'hunting the span for pager carriers…<br>pages land here the moment one decodes' + ampOffHint()}</span></div>`;
     return;
   }
   const atTop = feed.scrollTop < 8;
-  feed.innerHTML = rows.map(({ m, n, caps }) => {
+  const html = rows.map(({ m, n, caps }) => {   // FORK: drawn only when it changed, so a tap lands and text stays selected
     const p = m.page, kind = m.alert ? 'alert' : p.kind === 'ALPHA' ? 'alpha' : p.kind === 'NUM' ? 'num' : 'other';
     const body = p.text.trim() ? p.text : p.kind === 'TONE' ? 'tone only (beep)' : p.errors > 0 ? 'unreadable: too much of it was lost on the air' : 'no message';
     const time = new Date(m.at).toTimeString().slice(0, 8);
     return `<div class="pcard ${kind}" data-hid="${m.id}"><div class="pc-h"><span class="pc-b">${m.alert ? '⚠ CALL-OUT' : p.kind}</span><span class="pc-t">${time}</span>${n > 1 ? `<span class="pc-x">×${n}</span>` : ''}${p.errors > 0 && p.text.trim() ? '<span class="pill a2">PARTIAL</span>' : ''}<span class="pc-r">${p.protocol} ${p.rate}</span></div>`
-      + `<div class="pc-m">${p.cap >= 0 ? `<button class="${hunt.capcode === p.cap ? 'on' : ''}" data-hcap="${p.cap}">CAP ${p.cap}${caps.size > 1 ? ` +${caps.size - 1}` : ''}</button>` : `<span class="pc-w">${esc(p.where)}</span>`}<button class="hz ${hunt.hz === m.hz ? 'on' : ''}" data-hhz="${m.hz}">${(m.hz / 1e6).toFixed(4)}</button></div>`
+      + `<div class="pc-m">${p.cap >= 0 ? `<button class="${hunt.capcode === p.cap ? 'on' : ''}" data-hcap="${p.cap}">CAP ${p.cap}${caps.size > 1 ? ` +${caps.size - 1}` : ''}</button>` : `<span class="pc-w">${esc(p.where)}</span>`}<button class="hz ${hunt.hz === m.hz ? 'on' : ''}" data-hhz="${m.hz}">${(m.hz / 1e6).toFixed(4)}</button>${pgCopyHtml(hunt.copied?.id === m.id ? hunt.copied.ok : null) /* FORK */}</div>`
       + `<div class="pc-body ${p.text.trim() ? '' : 'muted'}">${esc(body)}</div></div>`;
   }).join('');
+  if (html === hunt.html) return;   // FORK
+  feed.innerHTML = hunt.html = html;   // FORK
   if (atTop) feed.scrollTop = 0;
+}
+// FORK: the COPY button on a page. MULTI's card finds its own page; a line of SINGLE's log carries its words in [data-words].
+const pgCopyLabel = (ok: boolean | null) => ok === null ? 'COPY' : ok ? 'COPIED' : "CAN'T COPY";
+const pgCopyHtml = (ok: boolean | null, words?: string) => `<button class="pgcopy${ok ? ' on' : ''}" data-pgcopy${words === undefined ? '' : ` data-words="${esc(words)}"`} title="copy this message">${pgCopyLabel(ok)}</button>`;
+function wirePagerLog(list: HTMLElement): void {
+  list.onclick = (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-pgcopy]'); if (!b) return;
+    void copyText(b.dataset.words ?? '').then(ok => { b.textContent = pgCopyLabel(ok); b.classList.toggle('on', ok); setTimeout(() => { b.textContent = pgCopyLabel(null); b.classList.remove('on'); }, 1500); });
+  };
 }
 setInterval(() => { if (state.app === 'pager' && state.pagerMulti) refreshHunt(); }, 20_000);
 
@@ -5254,6 +5270,7 @@ function renderPacket(view: HTMLElement, app: AppId): void {
   scope = attach(app === 'btle' ? new Scope($('scope'), 0, { rows: 80, spectrumHeight: 70 }) : tunableScope('scope', 80, 70));
   qa<HTMLButtonElement>('[data-pager]', view).forEach(b => { b.classList.toggle('on', b.dataset.pager === state.pager); b.onclick = () => { state.pager = b.dataset.pager as typeof state.pager; worker?.postMessage({ type: 'pager', which: state.pager }); qa('[data-pager]').forEach(x => x.classList.toggle('on', x === b)); }; });
   qa<HTMLButtonElement>('[data-btle]', view).forEach(b => b.onclick = () => { state.btleCh = Number(b.dataset.btle); worker?.postMessage({ type: 'btleChannel', ch: state.btleCh }); tune(btleChannelFreq(state.btleCh)); refreshBtle(); });
+  if (app === 'pager') wirePagerLog($('list-pager'));   // FORK
   refreshList(app); refreshAis(); refreshBtle();
 }
 
@@ -15240,6 +15257,10 @@ function refreshList(id: string): void {
   if (id === 'aprs') { el.innerHTML = hamLogHtml(); return; }
   const lines = logs[id] ?? [];
   const total = counts[id] ?? lines.length;
+  if (id === 'pager' && lines.length) {   // FORK: each page has its COPY button, and isn't moved from under a finger
+    if (el.matches(':active')) { scheduleList(id); return; }
+    el.innerHTML = lines.map((l, i) => `<div class="pgline">${logLineHtml(l, total - i)}${pgCopyHtml(null, pageWords(l))}</div>`).join(''); return;
+  }
   el.innerHTML = lines.length ? lines.map((l, i) => logLineHtml(l, total - i)).join('') : emptyState(id);
 }
 /** A log line's kind: the first all-caps word after its leading time ("12:01:02 MESHCORE ..."), or the first word
