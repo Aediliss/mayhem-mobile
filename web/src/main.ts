@@ -14883,6 +14883,7 @@ function renderSettings(view: HTMLElement): void {
     ${exportSettingsHtml(exportBus, { mqtt: true })}${voiceSettingsHtml(voiceRec)}${aliasSettingsHtml()}${'' /* FORK: Settings → EXPORT, VOICE RECORDING, ALIASES */}
     <section class="sset" id="sec-fw" data-keys="firmware update mayhem stable nightly netrf iphone flash backup restore dfu recovery brick"><div class="sset-h">FIRMWARE</div>${srow('Firmware', 'Update Mayhem, add iPhone support, back up and restore the flash, or recover a HackRF that will not start', '<button id="set-fw" class="tog">OPEN</button>')}</section>
     <section class="sset" id="sec-log"><div class="sset-h">LOG</div>${srow('Log', 'Everything the radio and the decoders reported, to read, save or share', '<button id="set-log" class="tog">OPEN</button>')}</section>
+    <section class="sset" id="sec-stats"><div class="sset-h">STATS</div>${srow('Stats', 'How many people use Mayhem, on every platform', '<a class="tog" href="https://rocketgod.dev/mayhem-stats/" target="_blank" rel="noopener">OPEN</a>', 'users installs downloads')}</section>
     <section class="sset" id="sec-about"><div class="sset-h">ABOUT</div>
     <div class="panel about">
       <div class="row"><button id="install" class="chip" ${installPrompt ? '' : 'disabled'}>${installPrompt ? 'INSTALL TO HOME SCREEN' : 'INSTALLED / NOT OFFERED'}</button><a class="chip primary" href="https://play.google.com/store/apps/details?id=com.rocketgod.mayhem" target="_blank" rel="noopener">GET IT ON GOOGLE PLAY</a></div>
@@ -14891,7 +14892,8 @@ function renderSettings(view: HTMLElement): void {
       <div class="kv"><span>Offline</span><span id="offline-state">${esc(offlineText)}</span></div>
       <div class="kv"><span>Device</span><span>${state.board ? esc(radio?.kind === 'rtlsdr' || radio?.kind === 'file' ? state.board : `${state.board} · fw ${state.firmware}`) : 'no radio attached'}${'' /* FORK: escaped (a recording's file name lands here) */}</span></div>
       <div class="kv"><span>What it is</span><span>PortaPack Mayhem's receivers ported to run in the browser from raw HackRF IQ over WebUSB</span></div>
-      ${'' /* FORK: this build's source (GPL-3.0) */}<div class="kv"><span>Source of this build</span><span><a href="${FORK_REPO}">${FORK_REPO_LABEL}</a></span></div>
+      <div class="kv"><span>Stats</span><span><a href="https://rocketgod.dev/mayhem-stats/" target="_blank" rel="noopener">How many people use Mayhem, on every platform</a></span></div>
+      ${'' /* FORK: this build's source (GPL-3.0); upstream's own Source row (RocketGod's repo) dropped in favour of it */}<div class="kv"><span>Source of this build</span><span><a href="${FORK_REPO}">${FORK_REPO_LABEL}</a></span></div>
       <div class="kv"><span>Upstream</span><span><a href="https://github.com/portapack-mayhem/mayhem-firmware">portapack-mayhem/mayhem-firmware</a></span></div>
       <div class="kv"><span>License</span><span>GPL-3.0 (Mayhem-derived)</span></div>
     </div>
