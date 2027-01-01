@@ -1425,6 +1425,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .pc-m button.on { background: var(--accent); color: #fff; }
 .pc-body { margin-top: 5px; font-size: 13.5px; line-height: 18px; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
 .pc-body.muted { color: var(--muted); }
+/* FORK: COPY on one pager message, on MULTI's cards and on the lines of SINGLE's log */
+.pgcopy, .pc-m button.pgcopy { flex: none; margin-left: auto; align-self: center; font: inherit; font-size: 10px; font-weight: 700; letter-spacing: 1px; color: var(--accent); background: none; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: var(--r); padding: 5px 12px; cursor: pointer; }
+.pgcopy.on, .pc-m button.pgcopy.on { color: #fff; background: var(--accent); }
+.pgline { display: flex; align-items: center; gap: 8px; } .pgline > .li { flex: 1; min-width: 0; }
 @media (max-width: 719.98px) {
   /* the card keeps its height; the waterfall and the feed split the rest */
   .view.pager:has(> .controls.hunt) .visual { flex: 1 1 0; }

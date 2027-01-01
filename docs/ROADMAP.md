@@ -2003,3 +2003,6 @@ for "or later" first.
   - **Countries** (`call-regions.ts`; `call-regions.test.ts`): whole ITU series and far-off islands the prefix table lacked (EB8 Canary Islands, RA9 Asiatic Russia, CS Portugal, VK9N Norfolk Island and so on). Compared with AD1C's country file; its license is not stated, so none of it is copied.
   - **The JS8 map on a phone opened on empty sea** (`geomap.ts`): it framed its stations while its tab was hidden and had no size.
   Verified: the tests, and the maps in Chrome with made-up stations. **Hardware test:** an HF antenna, evening, JS8 on 40 m: messages arrive, and lines appear once two stations in contact have both sent a grid; then FT8 on 20 m and look at Ham Map.
+- **Copy one pager message** (asked for on 2027-01-01; `web/src/ui/copy-text.ts`, `copy-text.test.ts`): a COPY button on each page, on MULTI's cards and on the lines of SINGLE's log. It copies the words alone; a page without words gives its capcode (MULTI) or its line (SINGLE).
+  Fixed with it: tapping a card marked the radio disconnected, and the feed was rebuilt twice a second, so taps could miss and selected text was lost.
+  Verified: the tests, and both modes in Chrome with made-up pages (also one arriving mid-press, and a browser without `navigator.clipboard`). **Hardware test:** Pagers on a busy FLEX channel, COPY a page on the iPhone and paste it in Notes.
